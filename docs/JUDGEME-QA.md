@@ -14,6 +14,12 @@ Status: **source implementation only**. This document is NOT a Judge.me approval
 - Existing PostgreSQL, accounts and Foundry API keys are reused. No new service is required.
 - The connector is available in code but remains inoperable until OAuth credentials and merchant consent are supplied.
 
+## Provider clarification — 2026-11-30
+- OAuth bearer token resolves the authorized shop; no legacy query credentials.
+- Negative product ID lookup returns 404 under the confirmed provider behavior. Resolve handle via the authenticated products collection; verify the actual collection schema and pagination against a live merchant.
+- Only literal boolean published=true is accepted. Filter published reviews by exact product_external_id; never include other product records from shop-wide fallback. Missing external identity is an explicit error.
+- Unit fixtures are not a live OAuth or QA receipt.
+
 ## Setup for real partner QA
 
 1. Create a Shopify Development Store, install Judge.me and create products with identifiable handles.
