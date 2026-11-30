@@ -1,3 +1,7 @@
+## Ecwid merchant-authorized catalog pilot (in development)
+
+TrustField inquiry #6522686: separate read-only Ecwid External App adapter, private account-bound `/mcp/ecwid`, merchant setup `/ecwid.html` and mocked unit tests. No provider credentials or live merchant validation asserted. [Pilot setup and acceptance](docs/ECWID-PILOT.md).
+
 ## Judge.me read-only Shopify pilot (in development)
 
 Dedicated merchant OAuth with `read_products read_reviews`, two read-only MCP tools and an account-bound private `/mcp/judgeme` endpoint are implemented on the feature branch. Until the provider credentials and a real development-store consent flow are tested, this is **not** a live integration or partner approval. [Merchant setup](docs/JUDGEME-INSTALL.md) · [QA matrix and submission artifacts](docs/JUDGEME-QA.md).
