@@ -221,6 +221,29 @@ export async function initDb(){
     updated_at timestamptz NOT NULL DEFAULT now()
   );
   CREATE INDEX IF NOT EXISTS prospect_accounts_stage_rank_idx ON prospect_accounts(stage,rank);
+  CREATE TABLE IF NOT EXISTS ecwid_install_intents (
+    nonce_hash text PRIMARY KEY,
+    account_id uuid NOT NULL UNIQUE REFERENCES accounts(id) ON DELETE CASCADE,
+    session_hash text NOT NULL,
+    store_id text NOT NULL,
+    expires_at timestamptz NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS ecwid_connections (
+    account_id uuid PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    store_id text NOT NULL UNIQUE,
+    access_cipher text NOT NULL,
+    scope text NOT NULL CHECK(scope='read_catalog'),
+    connection_id uuid NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE TABLE IF NOT EXISTS ecwid_tool_receipts (
+    id bigserial PRIMARY KEY,
+    account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    tool text NOT NULL,
+    outcome text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE INDEX IF NOT EXISTS ecwid_tool_receipts_account_idx ON ecwid_tool_receipts(account_id,created_at DESC);
   CREATE TABLE IF NOT EXISTS judgeme_oauth_flows (
     state_hash text PRIMARY KEY,
     account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
