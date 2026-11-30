@@ -57,13 +57,13 @@ export function ecwidRouter({auth}){
     try{
       const store=id(req.query.store_id);
       const request=tokenRequest(store,req.query.code,cfg);
-      const {rows}=await q('DELETE FROM ecwid_install_intents WHERE nonce_hash=$1 AND account_id=$2 AND session_hash=$3 AND store_id=$4 AND expires_at>now() RETURNING nonce_hash',[hash(nonce),req.user.id,hash(session(req)),store]);
+      const {rows}=await q('SELECT nonce_hash FROM ecwid_install_intents WHERE nonce_hash=$1 AND account_id=$2 AND session_hash=$3 AND store_id=$4 AND expires_at>now()',[hash(nonce),req.user.id,hash(session(req)),store]);
       if(!rows.length)return fail();
       const response=await fetch(request.url,request.options);
       if(!response.ok)return fail();
       const token=validateTokenResponse(await response.json(),store);
       const encrypted=seal(token,req.user.id,store,cfg.key);
-      const result=await q('INSERT INTO ecwid_connections(account_id,store_id,access_cipher,scope,connection_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT(account_id) DO UPDATE SET store_id=excluded.store_id,access_cipher=excluded.access_cipher,scope=excluded.scope,connection_id=excluded.connection_id,updated_at=now() RETURNING account_id',[req.user.id,store,encrypted,SCOPE,randomUUID()]);
+      const result=await q('WITH consumed AS (DELETE FROM ecwid_install_intents WHERE nonce_hash=$6 AND account_id=$1 AND session_hash=$7 AND store_id=$2 AND expires_at>now() RETURNING account_id) INSERT INTO ecwid_connections(account_id,store_id,access_cipher,scope,connection_id) SELECT account_id,$2,$3,$4,$5 FROM consumed ON CONFLICT(account_id) DO UPDATE SET store_id=excluded.store_id,access_cipher=excluded.access_cipher,scope=excluded.scope,connection_id=excluded.connection_id,updated_at=now() RETURNING account_id',[req.user.id,store,encrypted,SCOPE,randomUUID(),hash(nonce),hash(session(req))]);
       return result.rowCount?res.redirect(303,'/ecwid.html?result=connected'):fail();
     }catch{return fail();}
   });
