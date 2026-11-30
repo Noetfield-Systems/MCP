@@ -74,3 +74,6 @@ All transactions must be independently verified in the Noetfield Stripe account.
 
 ## Lifecycle operations
 Owners can edit server name/description, edit/remove GET tools, unpublish endpoints, or delete servers. Every changed tool returns the server to draft. All operations are scoped to the authenticated account, exercised in the external MCP SDK acceptance suite, and make no claims about independent human customers.
+
+## US-first Agent-Ready API engagement
+A separate US$2,490 starting quote for one eligible public HTTPS API, up to three supported read-only tools, two agreed workflows, documented handoff and evidence package. Target ten business days after agreed scope and access. The existing native Agent Launch enquiry and per-lead quote workflow handle commissioning. Existing CA$199 payment link and CA$799 starting Agent Launch remain unchanged. No new fixed USD checkout or payment claim. The buyer accepts the specific test evidence and handoff; subsequent hosting, maintenance and integration are separate scopes.
