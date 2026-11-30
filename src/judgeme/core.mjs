@@ -34,34 +34,44 @@ export function sanitizeReview(review,product){
   };
 }
 export function isPublished(review){
-  // An archived review may retain curated=ok; hidden must explicitly be false.
-  const status=String(review?.status||'').toLowerCase();
-  return review?.curated==='ok'&&review?.hidden===false&&
-    review?.published!==false&&!review?.archived&&(!status||status==='published');
+  // Judge.me Partnerships confirmed this is the authoritative publication flag.
+  return review?.published===true;
 }
+const externalId=value=>{
+  if(typeof value==='number'&&!Number.isSafeInteger(value))return null;
+  const id=typeof value==='string'||typeof value==='number'?String(value):'';
+  return /^[1-9][0-9]*$/.test(id)?id:null;
+};
 export function assertProductMatch(review,product){
-  let checked=false;
-  if(review?.product_handle!==undefined&&review.product_handle!==null){
-    checked=true;
-    if(review.product_handle!==product.handle)throw Error('PRODUCT_SCOPE_MISMATCH');
-  }
-  if(review?.product_external_id!==undefined&&review.product_external_id!==null&&product.external_id!==null){
-    checked=true;
-    if(String(review.product_external_id)!==product.external_id)throw Error('PRODUCT_SCOPE_MISMATCH');
-  }
-  if(review?.product_id!==undefined&&review.product_id!==null){
-    checked=true;
-    if(String(review.product_id)!==String(product.id))throw Error('PRODUCT_SCOPE_MISMATCH');
-  }
-  if(!checked)throw Error('PRODUCT_IDENTITY_UNVERIFIABLE');
+  const actual=externalId(review?.product_external_id),expected=externalId(product?.external_id);
+  if(!actual||!expected)throw Error('PRODUCT_IDENTITY_UNVERIFIABLE');
+  if(actual!==expected)throw Error('PRODUCT_SCOPE_MISMATCH');
 }
 export async function resolveJudgeProduct(handle,request,accessToken){
   productHandle(handle);
-  const data=await request('/products/-1',{handle},accessToken);
-  const item=data?.product, id=numeric(item?.id);
-  if(!id)throw Error('PRODUCT_NOT_FOUND');
-  if(item.handle!==handle)throw Error('PRODUCT_HANDLE_MISMATCH');
-  return {id,handle,external_id:item.external_id==null?null:String(item.external_id)};
+  // The negative-ID route returns 404 for OAuth according to the provider.
+  // Enumerate the authorized catalog using the documented products collection.
+  const seen=new Set();
+  for(let page=1;page<=JUDGEME_MAX_PAGES;page++){
+    const data=await request('/products',{page:String(page),per_page:String(JUDGEME_PAGE_SIZE)},accessToken);
+    if(!Array.isArray(data?.products)||data.products.length>JUDGEME_PAGE_SIZE)throw Error('INVALID_PRODUCT_PAGE');
+    if(data.current_page!==undefined&&Number(data.current_page)!==page)throw Error('PAGINATION_MISMATCH');
+    for(const item of data.products){
+      const id=numeric(item?.id);
+      if(!id)throw Error('INVALID_PRODUCT_DATA');
+      if(seen.has(id))throw Error('DUPLICATE_PRODUCT_PAGE');
+      seen.add(id);
+    }
+    const matches=data.products.filter(item=>item.handle===handle);
+    if(matches.length>1)throw Error('PRODUCT_HANDLE_AMBIGUOUS');
+    if(matches.length===1){
+      const item=matches[0],id=numeric(item.id),external_id=externalId(item.external_id);
+      if(!external_id)throw Error('PRODUCT_IDENTITY_UNVERIFIABLE');
+      return {id,handle,external_id};
+    }
+    if(data.products.length<JUDGEME_PAGE_SIZE)throw Error('PRODUCT_NOT_FOUND');
+  }
+  throw Error('PRODUCT_LOOKUP_INCOMPLETE');
 }
 export async function loadPublishedReviews(product,request,accessToken,{maxPages=JUDGEME_MAX_PAGES}={}){
   const results=[],seen=new Set();
@@ -72,8 +82,12 @@ export async function loadPublishedReviews(product,request,accessToken,{maxPages
     if(!data||!Array.isArray(data.reviews)||data.reviews.length>JUDGEME_PAGE_SIZE)throw Error('INVALID_REVIEW_PAGE');
     if(data.current_page!==undefined&&Number(data.current_page)!==page)throw Error('PAGINATION_MISMATCH');
     for(const review of data.reviews){
-      assertProductMatch(review,product);
       if(!isPublished(review))continue;
+      // Invalid product_id can return the entire shop. Never include a different product.
+      try{assertProductMatch(review,product);}catch(error){
+        if(error.message==='PRODUCT_SCOPE_MISMATCH')continue;
+        throw error;
+      }
       const cleaned=sanitizeReview(review,product);
       if(seen.has(cleaned.review_id))throw Error('DUPLICATE_REVIEW_PAGE');
       seen.add(cleaned.review_id);results.push(cleaned);
