@@ -7,11 +7,11 @@ const product={id:42,handle:'sample-product',external_id:'900'};
 const review=(id,rating=5,opts={})=>({
   id,rating,product_handle:'sample-product',product_external_id:900,
   title:'Great',body:'Useful product',created_at:'2026-11-20T10:00:00Z',
-  curated:'ok',hidden:false,verified:'buyer',...opts
+  curated:'ok',hidden:false,published:true,verified:'buyer',...opts
 });
 const source=(reviews,opts={})=>async(path,params,accessToken)=>{
   assert.equal(accessToken,'fake-test-token');
-  if(path==='/products/-1')return {product};
+  if(path==='/products')return {products:[product],current_page:1};
   assert.equal(path,'/reviews');
   assert.equal(params.product_id,'42');
   assert.equal(params.published,'true');
@@ -19,27 +19,46 @@ const source=(reviews,opts={})=>async(path,params,accessToken)=>{
 };
 test('read-only summary counts only published reviews; includes negative ratings',async()=>{
   const data=await productRatingSummary({product_handle:'sample-product'},source([
-    review(1,5),review(2,1),review(3,2,{curated:'spam'}),
-    review(4,4,{hidden:true}),review(5,3,{curated:'not-yet'})
+    review(1,5),review(2,1),review(3,2,{curated:'spam',published:false}),
+    review(4,4,{hidden:true,published:false}),review(5,3,{curated:'not-yet',published:false})
   ]),'fake-test-token');
   assert.equal(data.complete,true);assert.equal(data.published_review_count,2);
   assert.equal(data.average_rating,3);
   assert.deepEqual(data.rating_distribution,{'1':1,'2':0,'3':0,'4':0,'5':1});
 });
-test('archived review with curated ok is not published',()=>{
-  assert.equal(isPublished(review(1,5,{hidden:true})),false);
-  assert.equal(isPublished(review(1,5,{archived:true})),false);
-  assert.equal(isPublished(review(1,5,{status:'Archived'})),false);
-  assert.equal(isPublished(review(1,5,{status:'Hidden'})),false);
-  assert.equal(isPublished(review(1,5,{published:false})),false);
-  assert.equal(isPublished(review(1,5,{hidden:undefined})),false);
+test('publication requires explicit boolean true, independent of legacy fields',()=>{
+  for(const value of [false,undefined,null,'true',1])assert.equal(isPublished(review(1,5,{published:value})),false);
+  assert.equal(isPublished({published:true}),true);
+  assert.equal(isPublished(review(1,5,{archived:true,published:false})),false);
 });
-test('rejects fallback/store-wide/mismatching or identity-less reviews',async()=>{
-  await assert.rejects(productRatingSummary({product_handle:'sample-product'},
-    source([review(1,5,{product_handle:'other-product'})]),'fake-test-token'),/PRODUCT_SCOPE_MISMATCH/);
-  assert.throws(()=>assertProductMatch({id:1,curated:'ok',hidden:false},product),/PRODUCT_IDENTITY_UNVERIFIABLE/);
-  await assert.rejects(resolveJudgeProduct('sample-product',async()=>({product:{id:42,handle:'other-product'}}),'x'),/PRODUCT_HANDLE_MISMATCH/);
-  await assert.rejects(resolveJudgeProduct('../bad',async()=>({product}),'x'),/INVALID_PRODUCT_HANDLE/);
+test('shop-wide fallback is filtered by exact external product ID',async()=>{
+  const data=await productRatingSummary({product_handle:'sample-product'},source([
+    review(1,5),review(2,1,{product_external_id:901,product_handle:'other-product'}),
+    review(3,1,{product_external_id:900,product_handle:undefined})
+  ]),'fake-test-token');
+  assert.equal(data.published_review_count,2);assert.equal(data.average_rating,3);
+  assert.throws(()=>assertProductMatch({id:1,product_handle:'sample-product'},product),/PRODUCT_IDENTITY_UNVERIFIABLE/);
+  await assert.rejects(productRatingSummary({product_handle:'sample-product'},source([
+    review(1,5,{product_external_id:undefined})
+  ]),'fake-test-token'),/PRODUCT_IDENTITY_UNVERIFIABLE/);
+  await assert.rejects(resolveJudgeProduct('sample-product',async()=>({products:[{id:42,handle:'other-product'}]}),'x'),/PRODUCT_NOT_FOUND/);
+  await assert.rejects(resolveJudgeProduct('../bad',async()=>({products:[product]}),'x'),/INVALID_PRODUCT_HANDLE/);
+});
+test('catalog lookup paginates without using negative product IDs',async()=>{
+  const pages=[];
+  const result=await resolveJudgeProduct('sample-product',async(path,params)=>{
+    assert.equal(path,'/products');pages.push(params.page);
+    return {current_page:Number(params.page),products:params.page==='1'?
+      Array.from({length:50},(_,i)=>({id:i+100,handle:'other-'+i,external_id:i+1000})):
+      [product]};
+  },'x');
+  assert.deepEqual(pages,['1','2']);assert.deepEqual(result,{id:'42',handle:'sample-product',external_id:'900'});
+});
+test('catalog malformed, duplicate and missing external ID fail explicitly',async()=>{
+  await assert.rejects(resolveJudgeProduct('sample-product',async()=>({product}),'x'),/INVALID_PRODUCT_PAGE/);
+  await assert.rejects(resolveJudgeProduct('sample-product',async()=>({products:[{...product,external_id:null}]}),'x'),/PRODUCT_IDENTITY_UNVERIFIABLE/);
+  const page=Array.from({length:50},(_,i)=>({id:i+100,handle:'other-'+i}));
+  await assert.rejects(resolveJudgeProduct('sample-product',async()=>({products:page}),'x'),/DUPLICATE_PRODUCT_PAGE/);
 });
 test('when pagination cap is reached, aggregates are explicitly incomplete',async()=>{
   const fifty=Array.from({length:50},(_,i)=>review(i+1));

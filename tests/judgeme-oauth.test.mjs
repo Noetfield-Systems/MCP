@@ -27,7 +27,7 @@ test('Judge.me OAuth must have exactly needed read permissions, no write scopes'
 });
 test('Judge.me request allowlist denies arbitrary endpoints before networking',async()=>{
   await assert.rejects(judgeGet('/reviews/1',{},'some-secret'),/JUDGEME_ENDPOINT_NOT_ALLOWED/);
-  await assert.rejects(judgeGet('/products',{},'some-secret'),/JUDGEME_ENDPOINT_NOT_ALLOWED/);
+  await assert.rejects(judgeGet('/products/-1',{},'some-secret'),/JUDGEME_ENDPOINT_NOT_ALLOWED/);
 });
 
 test('provider authorization, not found, rate-limit and unknown errors are fail-closed',()=>{

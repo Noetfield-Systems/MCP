@@ -63,7 +63,7 @@ async function exchange(code,state){
   return {token:data.access_token,scopes:assertReadOnlyScopes(data.scope)};
 }
 export async function judgeGet(path,params,accessToken){
-  if(!['/products/-1','/reviews'].includes(path))throw Error('JUDGEME_ENDPOINT_NOT_ALLOWED');
+  if(!['/products','/reviews'].includes(path))throw Error('JUDGEME_ENDPOINT_NOT_ALLOWED');
   const url=new URL(apiOrigin+'/api/v1'+path);
   for(const [key,value] of Object.entries(params))url.searchParams.set(key,String(value));
   const response=await safeGet(url.href,{authorization:'Bearer '+accessToken,authorizedHost:'api.judge.me'});
@@ -145,7 +145,7 @@ export function mapJudgemeError(error){
 }
 export function judgemeMcp(principal){
   const handler=createMcpHandler(()=>{
-    const mcp=new McpServer({name:'MCP Foundry - Judge.me Reviews',version:'0.1.0'});
+    const mcp=new McpServer({name:'MCP Foundry - Judge.me Reviews',version:'0.1.1'});
     const invoke=fn=>async(args)=>{
       try{
         const access=await connectedToken(principal.id);

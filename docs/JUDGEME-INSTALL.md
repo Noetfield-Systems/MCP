@@ -27,7 +27,7 @@ Example prompts:
 - "For the product with handle sample-product, give the published review count, average rating and star distribution."
 - "Show the five most recent published reviews for sample-product; include critical feedback."
 
-Use product handles, not external Shopify product IDs. Judge.me uses a distinct internal product ID; the connector resolves the handle and verifies every returned review belongs to the resolved product.
+Use product handles, not external Shopify product IDs. Judge.me uses a distinct internal product ID; the connector resolves the handle through the authorized product catalog and filters published reviews using the exact external Shopify product ID. Catalog searches are bounded; an incomplete lookup returns an explicit error.
 
 ## Privacy and disconnect
 
