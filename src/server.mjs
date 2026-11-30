@@ -14,6 +14,7 @@ import {recordActivation} from './activation.mjs';
 import {expansionRouter,attachReferral,snapshotServer,applyPilotWebhook} from './expansion.mjs';
 import {oauthRouter,guardedManagedGet} from './oauth.mjs';
 import {judgemeRouter,judgemeMcp} from './judgeme/integration.mjs';
+import {ecwidRouter,ecwidMcp} from './ecwid/integration.mjs';
 import {opportunityRouter} from './opportunities.mjs';
 import {prospectRouter,seedProspectAccounts} from './prospects.mjs';
 import {resolveOpenapiInput,openapiPreview} from './openapi.mjs';
@@ -43,6 +44,13 @@ app.get('/healthz',async(_req,res)=>{try{await q('SELECT 1');res.json({ok:true,p
 app.get('/api/status',(_req,res)=>res.json({product:'MCP Foundry',protocol:'2026-07-28',features:{builder:true,openapi:true,directory:true,managed_mcp:true,billing_configured:!!(stripe&&process.env.STRIPE_PRICE_ID&&process.env.STRIPE_WEBHOOK_SECRET),custom_checkout_available:!!(stripe&&process.env.STRIPE_WEBHOOK_SECRET),published_revisions:true,private_upstream_key_configured:upstreamEncryptionReady()},deployment:{git_sha:process.env.RAILWAY_GIT_COMMIT_SHA||process.env.GIT_COMMIT_SHA||null}}));
 
 // Mount MCP endpoints BEFORE JSON body parsing. The official SDK owns HTTP content parsing.
+app.all('/mcp/ecwid',async(req,res,next)=>{
+  try{
+    const principal=await readKey(req.get('authorization')?.replace(/^Bearer /i,''));
+    if(!principal)return j(res,401,'MCP_API_KEY_REQUIRED');
+    return ecwidMcp(principal)(req,res,next);
+  }catch(error){next(error);}
+});
 app.all('/mcp/judgeme',async(req,res,next)=>{
   try{
     const bearer=req.get('authorization')?.replace(/^Bearer /i,'');
@@ -227,6 +235,7 @@ app.use(opportunityRouter({operator}));
 app.use(prospectRouter({operator}));
 app.use(oauthRouter({auth}));
 app.use(judgemeRouter({auth}));
+app.use(ecwidRouter({auth}));
 app.use(outcomeEvidenceRouter({operator,stripe}));
 app.get('/api/agent-commerce',(_req,res)=>{res.setHeader('Cache-Control','no-store');res.json(commercialOffers());});
 app.post('/api/agent-commerce/recommend',(req,res)=>{res.setHeader('Cache-Control','no-store');try{return res.json(recommendOffer(req.body));}catch{return res.status(400).json({error:'INVALID_SCOPE'});}});
