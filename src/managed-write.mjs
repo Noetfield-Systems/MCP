@@ -1,0 +1,72 @@
+import {randomUUID} from 'node:crypto';
+import {q} from './db.mjs';
+import {safeRequest,validatedTarget,sha} from './security.mjs';
+import {decryptUpstreamKey} from './upstream.mjs';
+import {explicitScope,writeScope} from './agent-access.mjs';
+const primitive=v=>v===null||typeof v==='string'||typeof v==='boolean'||(typeof v==='number'&&Number.isFinite(v));
+const pointerOk=s=>typeof s==='string'&&/^\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+$/.test(s)&&s.length<=250;
+function pointer(data,path){return path.slice(1).split('/').reduce((v,k)=>v!==null&&typeof v==='object'&&Object.hasOwn(v,k)?v[k]:undefined,data);}
+export function writeDefinition(tool){
+ const p=tool.write_policy,params=tool.params;
+ if(!['POST','PATCH'].includes(tool.method)||!p||!['internal_write','external_write'].includes(p.side_effect)||p.idempotency!=='required'||!pointerOk(p.readback_pointer)||!Array.isArray(params)||params.length>18)throw Error('INVALID_WRITE_POLICY');
+ const target=validatedTarget(tool.url),read=validatedTarget(p.readback_url);
+ if(target.hostname!==read.hostname||target.search||read.search||/%7b|%7d/i.test(target.pathname+read.pathname))throw Error('WRITE_TARGET_AND_READBACK_MUST_BE_FIXED_SAME_HOST');
+ const names=new Set();
+ for(const x of params){
+  if(!x||!(/^[a-zA-Z_][\w-]{0,63}$/.test(x.name||''))||['__proto__','constructor','prototype','request_id'].includes(x.name)||names.has(x.name)||x.in!=='body'||!['string','integer','number','boolean'].includes(x.type)||typeof x.required!=='boolean')throw Error('INVALID_WRITE_BODY_SCHEMA');
+  names.add(x.name);
+ }
+ const byArg=typeof p.expected_arg==='string';
+ if(byArg===Object.hasOwn(p,'expected_value')||(byArg&&!params.some(x=>x.name===p.expected_arg&&x.required))||(!byArg&&!primitive(p.expected_value)))throw Error('INVALID_WRITE_READBACK_EXPECTATION');
+ if(Object.keys(p).some(k=>!['side_effect','idempotency','readback_url','readback_pointer','expected_arg','expected_value'].includes(k)))throw Error('UNKNOWN_WRITE_POLICY_FIELD');
+ return {target:target.href,readback:read.href};
+}
+export function writeInput(tool,args){
+ const {target,readback}=writeDefinition(tool);
+ if(!args||typeof args!=='object'||Array.isArray(args)||typeof args.request_id!=='string'||! /^[A-Za-z0-9_-]{12,100}$/.test(args.request_id))throw Error('IDEMPOTENCY_REQUEST_ID_REQUIRED');
+ const body={};const names=new Set(tool.params.map(p=>p.name));
+ if(Object.keys(args).some(k=>k!=='request_id'&&!names.has(k)))throw Error('UNDECLARED_WRITE_ARGUMENT');
+ for(const p of tool.params){
+  const v=args[p.name];
+  if(v===undefined){if(p.required)throw Error('MISSING_WRITE_ARGUMENT');continue;}
+  if(p.type==='string'?(typeof v!=='string'||v.length>500):p.type==='integer'?!Number.isSafeInteger(v):p.type==='number'?(typeof v!=='number'||!Number.isFinite(v)):typeof v!=='boolean')throw Error('INVALID_WRITE_ARGUMENT_TYPE');
+  body[p.name]=v;
+ }
+ const expected=tool.write_policy.expected_arg?body[tool.write_policy.expected_arg]:tool.write_policy.expected_value;
+ return {target,readback,body,expected,requestId:args.request_id};
+}
+export function writeAllowed(server,tool,principal){return server.visibility==='private'&&principal?.id===server.owner_id&&explicitScope(principal,writeScope(server.id,tool.name));}
+export async function executeManagedWrite(server,tool,args,principal,{query=q,request=safeRequest}={}){
+ if(!writeAllowed(server,tool,principal))throw Error('MCP_WRITE_SCOPE_REQUIRED');
+ const data=writeInput(tool,args);
+ const binding=(await query('SELECT hostname,token_cipher FROM server_upstream_keys WHERE server_id=$1',[server.id])).rows[0];
+ if(!binding||new URL(data.target).hostname!==binding.hostname||new URL(data.readback).hostname!==binding.hostname)throw Error('WRITE_UPSTREAM_CREDENTIAL_REQUIRED');
+ if((await query('SELECT 1 FROM server_oauth_bindings WHERE server_id=$1',[server.id])).rowCount)throw Error('WRITE_UPSTREAM_OAUTH_NOT_SUPPORTED');
+ const auth={authorization:'Bearer '+decryptUpstreamKey(binding.token_cipher,server.id,binding.hostname),authorizedHost:binding.hostname};
+ const fingerprint=sha(JSON.stringify([tool.method,data.target,data.readback,tool.write_policy,tool.params,data.body]));
+ const receiptId=randomUUID(),idempotencyKey=sha(server.id+':'+tool.name+':'+data.requestId);
+ // Durable at-most-one dispatch: an uncertain external mutation is not retried.
+ const claim=await query("INSERT INTO managed_write_receipts(server_id,tool_name,request_id,request_hash,receipt_id,state) VALUES($1,$2,$3,$4,$5,'started') ON CONFLICT DO NOTHING RETURNING receipt_id",[server.id,tool.name,data.requestId,fingerprint,receiptId]);
+ if(!claim.rowCount){
+  const old=(await query('SELECT request_hash,state,receipt,receipt_id FROM managed_write_receipts WHERE server_id=$1 AND tool_name=$2 AND request_id=$3',[server.id,tool.name,data.requestId])).rows[0];
+  if(!old||old.request_hash!==fingerprint)throw Error('IDEMPOTENCY_PAYLOAD_CONFLICT');
+  if(old.state==='verified')return {...old.receipt,replayed:true};
+  return {receipt_id:old.receipt_id,state:'outcome_unknown',verified:false,replayed:true};
+ }
+ const receipt={receipt_id:receiptId,state:'outcome_unknown',verified:false,side_effect:tool.write_policy.side_effect,request_id:data.requestId};
+ try{
+  const write=await request(data.target,{...auth,method:tool.method,body:data.body,idempotencyKey});
+  receipt.write_status=write.status;
+  const read=await request(data.readback,{...auth,method:'GET'});
+  receipt.readback_status=read.status;
+  const value=pointer(JSON.parse(read.body),tool.write_policy.readback_pointer);
+  if(!primitive(value)||typeof value!==typeof data.expected||value!==data.expected)throw Error('READBACK_MISMATCH');
+  receipt.state='verified';receipt.verified=true;receipt.readback_hash=sha(JSON.stringify(value));receipt.upstream_response_hash=sha(write.body);
+  await query("UPDATE managed_write_receipts SET state='verified',receipt=$2,updated_at=now() WHERE receipt_id=$1",[receiptId,JSON.stringify(receipt)]);
+  return receipt;
+ }catch{
+  receipt.state='outcome_unknown';receipt.verified=false;
+  await query("UPDATE managed_write_receipts SET state='unknown',receipt=$2,updated_at=now() WHERE receipt_id=$1",[receiptId,JSON.stringify(receipt)]).catch(()=>{});
+  return receipt;
+ }
+}

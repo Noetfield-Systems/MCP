@@ -7,7 +7,8 @@ import {readFileSync} from 'node:fs';
 import {q,initDb,requireAuth,ownedServer,pool} from './db.mjs';
 import {token,sha,passwordHash,passwordMatches,validatedTarget,specTools,toolUrl,safeGet,enforceOrigin,throttle} from './security.mjs';
 import {managedMcp,foundryMcp} from './mcp.mjs';
-import {allows,keyGrant,bearerValue} from './agent-access.mjs';
+import {allows,keyGrant,bearerValue,operationGrant,explicitScope} from './agent-access.mjs';
+import {writeDefinition} from './managed-write.mjs';
 import {inboundOAuthRouter,oauthResource,oauthChallenge} from './inbound-oauth.mjs';
 import {activeTools,markDraftChanged,publishDraftServer} from './publication.mjs';
 import {upstreamKeyRouter,upstreamEncryptionReady} from './upstream.mjs';
@@ -42,6 +43,7 @@ const validSlug=s=>/^[a-z][a-z0-9-]{2,48}$/.test(s)&&!['foundry','authorized','j
 const cookie=(res,value)=>res.cookie('mcpf_session',value,{httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'lax',path:'/',maxAge:14*86400*1000});
 const auth=(...args)=>requireAuth(...args);
 const readKey=async(header,resource=null)=>{const raw=bearerValue(header);if(!raw)return null;const {rows}=await q('SELECT a.id,a.email,a.plan,k.id AS key_id,k.scopes,k.expires_at FROM api_keys k JOIN accounts a ON a.id=k.owner_id WHERE k.token_hash=$1 AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at>now()) AND (k.oauth_resource IS NULL OR k.oauth_resource=$2)',[sha(raw),resource]);return rows[0]||null;};
+const serverResourceAuth=operation=>async(req,res,next)=>{if(req.get('authorization')===undefined)return auth(req,res,next);const p=await readKey(req.get('authorization'));if(!p)return j(res,401,'MCP_INVALID_CREDENTIALS');if(!explicitScope(p,'studio:server:'+operation+':'+req.params.id))return j(res,403,'MCP_INSUFFICIENT_SCOPE');req.user=p;next();};
 const denied=(res,error='MCP_INVALID_CREDENTIALS')=>{res.set('WWW-Authenticate','Bearer error="invalid_token"');return j(res,401,error);};
 
 app.get('/healthz',async(_req,res)=>{try{await q('SELECT 1');res.json({ok:true,product:'MCP Foundry',store:'postgres',protocol:'2026-07-28'});}catch{res.status(503).json({ok:false,error:'DATABASE_UNAVAILABLE'});}});
@@ -319,7 +321,7 @@ app.post('/api/servers/from-template',auth,async(req,res)=>{
   }catch(error){await client.query('ROLLBACK');console.error('template_create_failed',error?.code||'UNKNOWN');j(res,500,'TEMPLATE_CREATE_FAILED');}
   finally{client.release();}
 });
-app.patch('/api/servers/:id',auth,async(req,res)=>{
+app.patch('/api/servers/:id',serverResourceAuth('edit'),async(req,res)=>{
  const server=await ownedServer(req.params.id,req.user.id);if(!server)return j(res,404,'SERVER_NOT_FOUND');
  const name=string(req.body?.name,100),description=string(req.body?.description,400);
  if(!name)return j(res,400,'SERVER_NAME_REQUIRED');
@@ -332,7 +334,7 @@ app.delete('/api/servers/:id',auth,async(req,res)=>{
  if(!rows.length)return j(res,404,'SERVER_NOT_FOUND');
  res.json({deleted:true,server:rows[0],endpoint_revoked:true});
 });
-app.get('/api/servers/:id',auth,async(req,res)=>{
+app.get('/api/servers/:id',serverResourceAuth('read'),async(req,res)=>{
  const server=await ownedServer(req.params.id,req.user.id);if(!server)return j(res,404,'SERVER_NOT_FOUND');
  const tools=(await q('SELECT * FROM tools WHERE server_id=$1 ORDER BY name',[server.id])).rows;res.json({server,tools});
 });
@@ -340,7 +342,7 @@ function validateTool(input){
  const name=string(input?.name,60).toLowerCase(),description=string(input?.description,280),url=string(input?.url,1500);
  if(!/^[a-z][a-z0-9_]{1,59}$/.test(name)||!description)return 'INVALID_TOOL_NAME_OR_DESCRIPTION';
  try{validatedTarget(url);}catch(e){return e.message;}
- if(input.method&&input.method!=='GET')return 'ONLY_GET_SUPPORTED';
+ if(input.method&&input.method!=='GET'){try{writeDefinition(input);return null;}catch(e){return e.message;}}
  if(!Array.isArray(input.params)||input.params.length>18)return 'INVALID_PARAMS';
  for(const p of input.params)if(!/^[a-zA-Z_][\w-]{0,63}$/.test(p.name)||!['path','query'].includes(p.in)||!['string','integer','number','boolean'].includes(p.type))return 'INVALID_PARAM_SCHEMA';
  return null;
@@ -350,7 +352,7 @@ app.post('/api/servers/:id/tools',auth,async(req,res)=>{
  const err=validateTool(req.body);if(err)return j(res,400,err);
  const count=await q('SELECT count(*)::int AS n FROM tools WHERE server_id=$1',[server.id]);
  if(req.user.plan!=='pro'&&count.rows[0].n>=10)return j(res,403,'FREE_TOOL_LIMIT_REACHED');
- try{const {rows}=await q('INSERT INTO tools(id,server_id,name,description,url,params) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',[randomUUID(),server.id,req.body.name.toLowerCase(),req.body.description,req.body.url,JSON.stringify(req.body.params)]);
+ try{const {rows}=await q('INSERT INTO tools(id,server_id,name,description,url,params,method,write_policy) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *',[randomUUID(),server.id,req.body.name.toLowerCase(),req.body.description,req.body.url,JSON.stringify(req.body.params),req.body.method||'GET',req.body.write_policy?JSON.stringify(req.body.write_policy):null]);
   await markDraftChanged(server.id);await recordActivation('tool_added',req.user.id,server.id);res.status(201).json({tool:rows[0]});
  }catch(e){return j(res,e.code==='23505'?409:500,e.code==='23505'?'DUPLICATE_TOOL_NAME':'TOOL_SAVE_FAILED');}
 });
@@ -399,11 +401,12 @@ app.post('/api/servers/:id/unpublish',auth,async(req,res)=>{
  await q("UPDATE servers SET status='draft',published_snapshot=NULL,has_unpublished_changes=false,updated_at=now() WHERE id=$1",[server.id]);
  res.json({status:'draft',endpoint_disabled:true,slug:server.slug});
 });
-app.post('/api/servers/:id/publish',auth,async(req,res)=>{
+app.post('/api/servers/:id/publish',serverResourceAuth('publish'),async(req,res)=>{
  const server=await ownedServer(req.params.id,req.user.id);if(!server)return j(res,404,'SERVER_NOT_FOUND');
  const count=await q('SELECT count(*)::int AS n FROM tools WHERE server_id=$1',[server.id]);
  if(!count.rows[0].n)return j(res,400,'ADD_A_TOOL_FIRST');
  const visibility=req.body?.visibility==='private'?'private':'public';
+ if(req.user.key_id&&visibility!=='private')return j(res,403,'SCOPED_PUBLISH_MUST_BE_PRIVATE');
  const oauthBinding=await q('SELECT 1 FROM server_oauth_bindings WHERE server_id=$1',[server.id]);
  if(oauthBinding.rowCount&&visibility!=='private')return j(res,409,'OAUTH_SERVER_MUST_REMAIN_PRIVATE');
  let published;try{published=await publishDraftServer(server.id,visibility);}catch(e){
@@ -416,6 +419,7 @@ app.post('/api/servers/:id/publish',auth,async(req,res)=>{
 app.patch('/api/tools/:id',auth,async(req,res)=>{
  const {rows}=await q('SELECT t.*,s.owner_id FROM tools t JOIN servers s ON s.id=t.server_id WHERE t.id=$1 AND s.owner_id=$2',[req.params.id,req.user.id]);
  const tool=rows[0];if(!tool)return j(res,404,'TOOL_NOT_FOUND');
+ if(tool.method!=='GET')return j(res,409,'WRITE_DEFINITION_IMMUTABLE_RECREATE');
  const input={name:req.body?.name??tool.name,description:req.body?.description??tool.description,
    url:req.body?.url??tool.url,method:'GET',params:req.body?.params??tool.params};
  const error=validateTool(input);if(error)return j(res,400,error);
@@ -434,6 +438,7 @@ app.delete('/api/tools/:id',auth,async(req,res)=>{
 });
 app.post('/api/tools/:id/test',auth,async(req,res)=>{
  const {rows}=await q('SELECT t.*,s.owner_id FROM tools t JOIN servers s ON s.id=t.server_id WHERE t.id=$1 AND s.owner_id=$2',[req.params.id,req.user.id]);const tool=rows[0];if(!tool)return j(res,404,'TOOL_NOT_FOUND');
+ if(tool.method!=='GET')return j(res,400,'READONLY_TEST_REQUIRES_GET');
  const started=Date.now();try{const source=toolUrl(tool,req.body?.args||{}),server=await ownedServer(tool.server_id,req.user.id),data=await guardedManagedGet(server,req.user,source);await recordActivation('tool_test_succeeded',req.user.id,tool.server_id);res.json({ok:true,source,duration_ms:Date.now()-started,response:data.body.slice(0,16000)});}
  catch(e){res.status(422).json({ok:false,error:e.message,duration_ms:Date.now()-started});}
 });
@@ -466,6 +471,7 @@ app.get('/api/keys',auth,async(req,res)=>{
 });
 app.post('/api/keys',auth,async(req,res)=>{
  let grant;try{grant=keyGrant(req.body||{});}catch(e){return j(res,400,e.message);}
+ for(const scope of grant.scopes||[]){if(!operationGrant(scope))continue;const parts=scope.split(':');const sid=parts[0]==='studio'?parts[3]:parts[2];if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(sid)||!await ownedServer(sid,req.user.id))return j(res,403,'OPERATION_GRANT_NOT_OWNED');if(parts[0]==='managed'&&!(await q("SELECT 1 FROM tools WHERE server_id=$1 AND name=$2 AND method IN ('POST','PATCH')",[sid,parts[3]])).rowCount)return j(res,400,'WRITE_OPERATION_NOT_FOUND');}
  const secret='fdy_'+token(),prefix=secret.slice(0,12);
  const {rows}=await q("INSERT INTO api_keys(id,owner_id,token_hash,prefix,label,scopes,expires_at) VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $7::integer IS NULL THEN NULL ELSE now()+$7::integer*interval '1 second' END) RETURNING id,prefix,label,created_at,scopes,expires_at",[randomUUID(),req.user.id,sha(secret),prefix,string(req.body?.label,50)||'Developer key',grant.scopes,grant.expiresIn]);
  await recordActivation('api_key_created',req.user.id);

@@ -25,7 +25,7 @@ export async function snapshotServer(serverId){
   await client.query('BEGIN');
   const lock=await client.query('SELECT id FROM servers WHERE id=$1 FOR UPDATE',[serverId]);
   if(!lock.rowCount)throw Error('SERVER_NOT_FOUND');
-  const tools=(await client.query('SELECT name,description,method,url,params FROM tools WHERE server_id=$1 ORDER BY name',[serverId])).rows;
+  const tools=(await client.query('SELECT name,description,method,url,params,write_policy FROM tools WHERE server_id=$1 ORDER BY name',[serverId])).rows;
   if(!tools.length)throw Error('ADD_A_TOOL_FIRST');
   const n=await client.query('SELECT coalesce(max(version),0)+1 AS next FROM server_revisions WHERE server_id=$1',[serverId]);
   const version=Number(n.rows[0].next);
@@ -127,8 +127,8 @@ export function expansionRouter({auth,operator,stripe}){
    await c.query('DELETE FROM tools WHERE server_id=$1',[server.id]);
    for(const tool of tools){
     validatedTarget(tool.url);
-    await c.query('INSERT INTO tools(id,server_id,name,description,url,params) VALUES($1,$2,$3,$4,$5,$6)',
-       [randomUUID(),server.id,tool.name,tool.description,tool.url,JSON.stringify(tool.params)]);
+    await c.query('INSERT INTO tools(id,server_id,name,description,url,params,method,write_policy) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
+       [randomUUID(),server.id,tool.name,tool.description,tool.url,JSON.stringify(tool.params),tool.method||'GET',tool.write_policy?JSON.stringify(tool.write_policy):null]);
    }
    await c.query("UPDATE servers SET has_unpublished_changes=(status='published'),updated_at=now() WHERE id=$1",[server.id]);
    await c.query('COMMIT');

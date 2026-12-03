@@ -40,7 +40,10 @@ export function pinnedPublicLookup(address){
     else cb(null,address,4);
   };
 }
-export async function safeGet(value,{authorization,authorizedHost='api.github.com'}={}){
+export async function safeGet(value,options={}){return safeRequest(value,{...options,method:'GET'});}
+export async function safeRequest(value,{authorization,authorizedHost='api.github.com',method='GET',body,idempotencyKey}={}){
+  if(!['GET','POST','PATCH'].includes(method))throw Error('UNSUPPORTED_UPSTREAM_METHOD');
+  if(method!=='GET'&&(!authorization||! /^[a-f0-9]{64}$/.test(idempotencyKey||'')||!body||typeof body!=='object'||Array.isArray(body)||Buffer.byteLength(JSON.stringify(body))>32768))throw Error('WRITE_AUTH_AND_SCHEMA_REQUIRED');
   const u=validatedTarget(value);
   // Token injection is server-side only, host-pinned and never redirected.
   // OAuth defaults to api.github.com; BYOK must explicitly declare its exact fixed host.
@@ -50,7 +53,7 @@ export async function safeGet(value,{authorization,authorizedHost='api.github.co
   const address=answers[0].address;
   const dispatcher=new Agent({connect:{lookup:pinnedPublicLookup(address)},connections:1,pipelining:0});
   try {
-    const response=await undiciFetch(u,{method:'GET',redirect:'manual',headers:{Accept:'application/json, text/plain;q=0.9',...(authorization?{Authorization:authorization}:{})},dispatcher,signal:AbortSignal.timeout(8000)});
+    const response=await undiciFetch(u,{method,redirect:'manual',headers:{Accept:'application/json, text/plain;q=0.9',...(authorization?{Authorization:authorization}:{}),...(method==='GET'?{}:{'Content-Type':'application/json','Idempotency-Key':idempotencyKey})},...(method==='GET'?{}:{body:JSON.stringify(body)}),dispatcher,signal:AbortSignal.timeout(8000)});
     if(response.status>=300&&response.status<400) throw new Error('Upstream redirects are disabled');
     const header=Number(response.headers.get('content-length')||'0');
     if(header>262144) throw new Error('Upstream response exceeds 256 KiB');

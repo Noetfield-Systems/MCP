@@ -114,6 +114,7 @@ export function verificationLabRouter({auth}){
       const {rows}=await q('SELECT id,name,params,url,method FROM tools WHERE id=$1 AND server_id=$2',[entry.tool_id,server.id]);
       if(!rows.length)return error(res,404,'TOOL_NOT_FOUND');
       const tool=rows[0],started=Date.now();
+      if(tool.method!=='GET')return error(res,400,'READONLY_TEST_REQUIRES_GET');
       let outcome='passed',code=null,shape=null,fingerprint=null,baselineHash=null,drift=false;
       try{
         const target=toolUrl(tool,entry.args);
