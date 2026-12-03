@@ -25,6 +25,7 @@ import {verificationLabRouter} from './verification-lab.mjs';
 import {openapiWatchRouter} from './openapi-watch.mjs';
 import {agencyRouter} from './agency.mjs';
 import {channelRouter} from './channel.mjs';
+import {compileIntegration} from './plugin-kit/integration-kit.mjs';
 import {safeRepairRouter} from './repair-draft.mjs';
 
 const app=express(),port=Number(process.env.PORT||3000);
@@ -476,6 +477,14 @@ app.post('/api/billing/checkout',auth,async(req,res)=>{
 const officialRegistryManifest=JSON.parse(readFileSync(new URL('../server.json',import.meta.url),'utf8'));
 app.get('/server.json',(_req,res)=>res.json(officialRegistryManifest));
 app.get('/.well-known/mcp/server.json',(req,res)=>res.redirect(307,'/server.json'));
+// Exact generated installation package from PLUGIN; no extra service or credentials.
+const pluginKit=compileIntegration(JSON.parse(readFileSync(new URL('./plugin-kit/capability.json',import.meta.url),'utf8')));
+app.get('/agent-kit',(_req,res)=>res.redirect(302,'/agent-kit/connect.html'));
+app.get('/agent-kit/:file',(req,res)=>{
+ const file=req.params.file;
+ if(!Object.hasOwn(pluginKit,file))return j(res,404,'KIT_FILE_NOT_FOUND');
+ res.set('Cache-Control','no-cache');res.type(file.endsWith('.md')?'text/plain':file.split('.').at(-1));res.send(pluginKit[file]);
+});
 app.use(express.static(ROOT,{extensions:['html'],maxAge:'5m'}));
 app.use((err,req,res,next)=>{console.error('request_error',err?.message);if(res.headersSent)return next(err);return j(res,500,'INTERNAL_ERROR');});
 await initDb();
