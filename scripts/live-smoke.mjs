@@ -60,6 +60,22 @@ const run=async()=>{
     const response=await client.callTool({name:'search_servers',arguments:{query:'nonexistent-smoke-search'}});
     assert.ok(Array.isArray(response.content),'actual MCP response content');
     assert.ok(!response.isError,'MCP directory tool succeeds');
+    assert.ok(listed.tools.some(t=>t.name==='agent_integration_evidence_check'),'specialist discovered on live MCP');
+    const observed=[{id:'happy_path',passed:true,evidence_ref:'smoke:01'},{id:'tool_schema_discovery',passed:true}];
+    const direct=await fetch('https://platform.noetfield.com/api/agent-integration-evidence-check',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({observed}),signal:AbortSignal.timeout(12000)});
+    assert.equal(direct.status,200,'native Platform API live');
+    const directReceipt=await direct.json();
+    const check=await client.callTool({name:'agent_integration_evidence_check',arguments:{observed}});
+    assert.ok(!check.isError,'actual live specialist invocation succeeded');
+    const receipt=check.structuredContent||JSON.parse(check.content[0].text);
+    assert.equal(receipt.operation,'reference_feature_coverage');
+    assert.equal(receipt.source_commit,'aefca75022aa044e9ca169f84cac3a08b3c556e6');
+    assert.equal(receipt.independent_verification,false);
+    assert.equal(receipt.result.coverage,1/7);
+    assert.equal(receipt.input_sha256,directReceipt.input_sha256);
+    assert.deepEqual(receipt.result,directReceipt.result);
+    assert.equal(receipt.offer_id,'agent-ready-api');
+    console.log(JSON.stringify({classification:'AUTOMATED_LIVE_SPECIALIST_TEST_NOT_CUSTOMER',receipt}));
     console.log(JSON.stringify({result:'PASS',endpoint:base+'/mcp/foundry',protocol:client.getProtocolEra?.(),tools:listed.tools.map(t=>t.name),health:'PASS',directory:'PASS'}));
   }finally{await client.close();}
 };
