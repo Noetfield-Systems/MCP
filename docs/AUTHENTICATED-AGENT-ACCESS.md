@@ -29,3 +29,6 @@ console.log(await c.callTool({name:'get_authenticated_identity',arguments:{}}));
 await c.close();
 ```
 Install npm install @modelcontextprotocol/client@^2.4.0. Existing production acceptance runs scripts/live-scoped-agent.mjs against the deployed SHA. Inspect actual Actions receipts before asserting live success. Upstream GitHub OAuth is separate; no MCP OAuth authorization server is introduced.
+
+## Inbound OAuth client connection
+Use the authenticated endpoint /mcp/authorized (public /mcp/foundry and its existing Bearer clients are unchanged). The protected-resource metadata advertises OAuth authorization-code PKCE S256, dynamic registration for public clients, refresh rotation and revocation. The account owner signs into the existing Foundry account and explicitly approves Builder read/write scopes. OAuth credentials are audience-bound to /mcp/authorized, not arbitrary managed endpoints or Founder OS. Client registration accepts the exact ChatGPT callback paths and RFC loopback acceptance callback. Native ChatGPT/Dot linking requires an actual user session and is not inferred from SDK conformance. Verify scripts/live-inbound-oauth.mjs on the deployed SHA before claiming protocol acceptance.

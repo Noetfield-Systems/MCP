@@ -48,3 +48,13 @@ jobs:
             sleep 12
           done
           exit 1
+
+      - name: Inbound OAuth authorization code PKCE and clean SDK interoperability
+        env:
+          FOUNDRY_BASE_URL: https://mcp-foundry-web-production.up.railway.app
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            if node scripts/live-inbound-oauth.mjs; then exit 0; fi
+            sleep 12
+          done
+          exit 1

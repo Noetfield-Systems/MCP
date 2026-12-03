@@ -1,0 +1,113 @@
+import express from 'express';
+import OAuth2Server from '@node-oauth/oauth2-server';
+import {randomUUID} from 'node:crypto';
+import {q,sessionAccount} from './db.mjs';
+import {token,sha} from './security.mjs';
+
+const origin=()=>String(process.env.PUBLIC_URL||'https://mcp-foundry-web-production.up.railway.app').replace(/\/$/,'');
+export const oauthResource=()=>origin()+'/mcp/authorized';
+const metadataPath='/.well-known/oauth-protected-resource/mcp/authorized';
+export const oauthChallenge=()=> 'Bearer resource_metadata="'+origin()+metadataPath+'"';
+export const OAUTH_SCOPES=Object.freeze(['builder:read','builder:write']);
+const defaults=['builder:read'];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+export function allowedRedirect(value){
+ try{
+  const u=new URL(value);
+  if(u.username||u.password||u.hash||u.search)return false;
+  if(u.protocol==='https:'&&u.hostname==='chatgpt.com'&&!u.port)return u.pathname==='/connector_platform_oauth_redirect'||/^\/connector\/oauth\/[a-zA-Z0-9_-]{1,180}$/.test(u.pathname);
+  return u.protocol==='http:'&&['127.0.0.1','[::1]'].includes(u.hostname)&&!!u.port&&u.pathname==='/callback';
+ }catch{return false;}
+}
+function scopesOf(s){const a=Array.isArray(s)?s:typeof s==='string'&&s.trim()?s.trim().split(/\s+/):defaults;return a.length&&a.every(v=>OAUTH_SCOPES.includes(v))?[...new Set(a)]:null;}
+const clientOf=r=>({id:r.id,type:'public',redirectUris:r.redirect_uris,grants:['authorization_code','refresh_token']});
+const model={
+ async getClient(id,secret){
+  if(secret||typeof id!=='string')return null;
+  const r=(await q('SELECT * FROM inbound_oauth_clients WHERE id=$1',[id])).rows[0];return r?clientOf(r):null;
+ },
+ async validateScope(_user,_client,scope){return scopesOf(scope)||false;},
+ async saveAuthorizationCode(code,client,user){
+  await q('INSERT INTO inbound_oauth_codes(code_hash,account_id,client_id,redirect_uri,scopes,challenge,resource,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[sha(code.authorizationCode),user.id,client.id,code.redirectUri,code.scope,code.codeChallenge,oauthResource(),code.expiresAt]);
+  return {...code,client,user};
+ },
+ async getAuthorizationCode(raw){
+  const r=(await q('SELECT * FROM inbound_oauth_codes WHERE code_hash=$1 AND resource=$2 AND expires_at>now()',[sha(raw),oauthResource()])).rows[0];if(!r)return null;
+  return {authorizationCode:raw,expiresAt:r.expires_at,redirectUri:r.redirect_uri,scope:r.scopes,codeChallenge:r.challenge,codeChallengeMethod:'S256',client:{id:r.client_id},user:{id:r.account_id}};
+ },
+ async revokeAuthorizationCode(code){return (await q('DELETE FROM inbound_oauth_codes WHERE code_hash=$1',[sha(code.authorizationCode)])).rowCount===1;},
+ async generateAccessToken(){return 'fdy_'+token();},
+ async generateRefreshToken(){return 'fdr_'+token();},
+ async saveToken(t,client,user){
+  await q('INSERT INTO api_keys(id,owner_id,token_hash,prefix,label,scopes,expires_at,oauth_resource,oauth_client_id,oauth_refresh_hash,oauth_refresh_expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[randomUUID(),user.id,sha(t.accessToken),t.accessToken.slice(0,12),'OAuth client '+client.id.slice(0,12),t.scope,t.accessTokenExpiresAt,oauthResource(),client.id,t.refreshToken?sha(t.refreshToken):null,t.refreshTokenExpiresAt||null]);
+  return {...t,client,user};
+ },
+ async getRefreshToken(raw){
+  const r=(await q('SELECT * FROM api_keys WHERE oauth_refresh_hash=$1 AND oauth_resource=$2 AND revoked_at IS NULL AND oauth_refresh_expires_at>now()',[sha(raw),oauthResource()])).rows[0];if(!r)return null;
+  return {refreshToken:raw,refreshTokenExpiresAt:r.oauth_refresh_expires_at,scope:r.scopes,client:{id:r.oauth_client_id},user:{id:r.owner_id}};
+ },
+ async revokeToken(t){return (await q('UPDATE api_keys SET revoked_at=now() WHERE oauth_refresh_hash=$1 AND revoked_at IS NULL',[sha(t.refreshToken)])).rowCount===1;}
+};
+const engine=new OAuth2Server({model,accessTokenLifetime:3600,refreshTokenLifetime:604800,authorizationCodeLifetime:300,requirePKCE:true,enablePlainPKCE:false,requireClientAuthentication:{authorization_code:false,refresh_token:false},alwaysIssueNewRefreshToken:true});
+const {Request,Response}=OAuth2Server;
+function page(res,html){res.set('Cache-Control','no-store');res.type('html').send('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Foundry authorization</title><body><main><h1>Authorize MCP Foundry</h1>'+html+'</main></body></html>');}
+function error(res,status,code){return res.status(status).json({error:code});}
+function redirect(res,uri,state,errorCode){const u=new URL(uri);u.searchParams.set('state',state);u.searchParams.set('iss',origin());if(errorCode)u.searchParams.set('error',errorCode);return res.redirect(303,u.href);}
+export function inboundOAuthRouter(){
+ const r=express.Router();
+ const form=express.urlencoded({extended:false,limit:'12kb'});
+ r.get([metadataPath,'/.well-known/oauth-protected-resource'],(_req,res)=>res.json({resource:oauthResource(),authorization_servers:[origin()],scopes_supported:OAUTH_SCOPES,bearer_methods_supported:['header']}));
+ r.get('/.well-known/oauth-authorization-server',(_req,res)=>res.json({issuer:origin(),authorization_endpoint:origin()+'/oauth/authorize',token_endpoint:origin()+'/oauth/token',registration_endpoint:origin()+'/oauth/register',revocation_endpoint:origin()+'/oauth/revoke',response_types_supported:['code'],grant_types_supported:['authorization_code','refresh_token'],token_endpoint_auth_methods_supported:['none'],revocation_endpoint_auth_methods_supported:['none'],code_challenge_methods_supported:['S256'],scopes_supported:OAUTH_SCOPES,authorization_response_iss_parameter_supported:true}));
+ r.post('/oauth/register',async(req,res)=>{
+  const b=req.body||{},uris=b.redirect_uris;
+  if(!Array.isArray(uris)||uris.length<1||uris.length>3||!uris.every(allowedRedirect)|| (b.token_endpoint_auth_method&&b.token_endpoint_auth_method!=='none')|| (b.grant_types&&(!Array.isArray(b.grant_types)||b.grant_types.some(v=>!['authorization_code','refresh_token'].includes(v))))|| (b.response_types&&(!Array.isArray(b.response_types)||b.response_types.some(v=>v!=='code'))))return error(res,400,'invalid_client_metadata');
+  const id='mcp_'+token(),name=String(b.client_name||'External MCP client').slice(0,100);
+  await q('INSERT INTO inbound_oauth_clients(id,redirect_uris,name) VALUES($1,$2,$3)',[id,uris,name]);
+  res.status(201).json({client_id:id,client_name:name,redirect_uris:uris,token_endpoint_auth_method:'none',grant_types:['authorization_code','refresh_token'],response_types:['code']});
+ });
+ r.get('/oauth/authorize',async(req,res)=>{
+  const b=req.query;const c=typeof b.client_id==='string'?(await q('SELECT * FROM inbound_oauth_clients WHERE id=$1',[b.client_id])).rows[0]:null;
+  if(!c||typeof b.redirect_uri!=='string'||!c.redirect_uris.includes(b.redirect_uri)||typeof b.state!=='string'||!b.state||b.state.length>512)return error(res,400,'invalid_request');
+  const scopes=scopesOf(b.scope);
+  if(!scopes||b.response_type!=='code'||b.resource!==oauthResource()||b.code_challenge_method!=='S256'||typeof b.code_challenge!=='string'||! /^[A-Za-z0-9_-]{43}$/.test(b.code_challenge))return redirect(res,b.redirect_uri,b.state,'invalid_request');
+  const session=await sessionAccount(req);
+  if(!session)return page(res,'<p>Sign in to your existing Foundry account to review this connection.</p><form id="oauth-login"><label>Email <input name="email" type="email" required></label><label>Password <input name="password" type="password" required></label><button type="submit">Sign in</button></form><p id="oauth-login-status" role="status"></p><script src="/oauth-consent.js" defer></script>');
+  const nonce=token();
+  const request={client_id:c.id,redirect_uri:b.redirect_uri,state:b.state,scope:scopes.join(' '),response_type:'code',code_challenge:b.code_challenge,code_challenge_method:'S256',resource:oauthResource()};
+  await q("INSERT INTO inbound_oauth_consents(nonce_hash,account_id,session_hash,request,expires_at) VALUES($1,$2,$3,$4,now()+interval '5 minutes')",[sha(nonce),session.account.id,session.sessionHash,JSON.stringify(request)]);
+  await q('DELETE FROM inbound_oauth_consents WHERE expires_at<=now()');
+  await q('DELETE FROM inbound_oauth_codes WHERE expires_at<=now()');
+  return page(res,'<p>Account: '+esc(session.account.email)+'</p><p>Client: '+esc(c.name)+'</p><p>Redirect: '+esc(b.redirect_uri)+'</p><p>Requested permissions: '+esc(scopes.join(', '))+'</p><p>This connection grants access only to your Foundry workspace. It does not grant Founder OS authority.</p><form method="post" action="/oauth/authorize"><input type="hidden" name="nonce" value="'+nonce+'"><button name="decision" value="allow">Authorize</button> <button name="decision" value="deny">Deny</button></form>');
+ });
+ r.post('/oauth/authorize',form,async(req,res)=>{
+  const session=await sessionAccount(req);if(!session)return error(res,401,'login_required');
+  if(!['allow','deny'].includes(req.body?.decision)||typeof req.body?.nonce!=='string'||req.body.nonce.length>128)return error(res,400,'invalid_request');
+  const row=(await q('DELETE FROM inbound_oauth_consents WHERE nonce_hash=$1 AND account_id=$2 AND session_hash=$3 AND expires_at>now() RETURNING request',[sha(req.body.nonce),session.account.id,session.sessionHash])).rows[0];if(!row)return error(res,400,'invalid_request');
+  const b=row.request;
+  if(req.body.decision==='deny')return redirect(res,b.redirect_uri,b.state,'access_denied');
+  const response=new Response();
+  try{
+   await engine.authorize(new Request({headers:req.headers,method:'POST',query:{},body:b}),response,{authenticateHandler:{handle:async()=>session.account},requirePKCE:true});
+   const u=new URL(response.headers.location);u.searchParams.set('iss',origin());return res.redirect(303,u.href);
+  }catch(e){
+   if(response.headers?.location){const u=new URL(response.headers.location);u.searchParams.set('iss',origin());return res.redirect(303,u.href);}
+   return error(res,400,'invalid_request');
+  }
+ });
+ r.post('/oauth/token',form,async(req,res)=>{
+  res.set('Cache-Control','no-store');res.set('Pragma','no-cache');
+  const b=req.body||{};
+  if(b.resource!==oauthResource()||!['authorization_code','refresh_token'].includes(b.grant_type)||req.get('authorization')||b.client_secret)return error(res,400,'invalid_request');
+  if(b.grant_type==='authorization_code'&&(!/^[A-Za-z0-9._~-]{43,128}$/.test(b.code_verifier||'')||!b.redirect_uri))return error(res,400,'invalid_request');
+  const response=new Response();
+  try{await engine.token(new Request({headers:req.headers,method:'POST',query:{},body:b}),response);return res.status(200).json(response.body);}
+  catch(e){return res.status(response.status>=400&&response.status<500?response.status:400).json({error:response.body?.error||'invalid_grant'});}
+ });
+ r.post('/oauth/revoke',form,async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  const b=req.body||{};if(typeof b.token!=='string'||b.token.length>512||typeof b.client_id!=='string')return error(res,400,'invalid_request');
+  await q('UPDATE api_keys SET revoked_at=now() WHERE oauth_client_id=$1 AND oauth_resource=$2 AND (token_hash=$3 OR oauth_refresh_hash=$3) AND revoked_at IS NULL',[b.client_id,oauthResource(),sha(b.token)]);
+  res.status(200).end();
+ });
+ return r;
+}

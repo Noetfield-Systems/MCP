@@ -8,6 +8,7 @@ import {q,initDb,requireAuth,ownedServer,pool} from './db.mjs';
 import {token,sha,passwordHash,passwordMatches,validatedTarget,specTools,toolUrl,safeGet,enforceOrigin,throttle} from './security.mjs';
 import {managedMcp,foundryMcp} from './mcp.mjs';
 import {allows,keyGrant,bearerValue} from './agent-access.mjs';
+import {inboundOAuthRouter,oauthResource,oauthChallenge} from './inbound-oauth.mjs';
 import {activeTools,markDraftChanged,publishDraftServer} from './publication.mjs';
 import {upstreamKeyRouter,upstreamEncryptionReady} from './upstream.mjs';
 import {publicTemplates,findTemplate} from './templates.mjs';
@@ -37,10 +38,10 @@ app.use((req,res,next)=>{res.setHeader('X-Content-Type-Options','nosniff');res.s
 app.use(throttle());
 const j=(res,code,error)=>res.status(code).json({error});
 const string=(v,max=240)=>typeof v==='string'?v.trim().slice(0,max):'';
-const validSlug=s=>/^[a-z][a-z0-9-]{2,48}$/.test(s)&&s!=='foundry';
+const validSlug=s=>/^[a-z][a-z0-9-]{2,48}$/.test(s)&&!['foundry','authorized','judgeme'].includes(s);
 const cookie=(res,value)=>res.cookie('mcpf_session',value,{httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'lax',path:'/',maxAge:14*86400*1000});
 const auth=(...args)=>requireAuth(...args);
-const readKey=async(header)=>{const raw=bearerValue(header);if(!raw)return null;const {rows}=await q('SELECT a.id,a.email,a.plan,k.id AS key_id,k.scopes,k.expires_at FROM api_keys k JOIN accounts a ON a.id=k.owner_id WHERE k.token_hash=$1 AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at>now())',[sha(raw)]);return rows[0]||null;};
+const readKey=async(header,resource=null)=>{const raw=bearerValue(header);if(!raw)return null;const {rows}=await q('SELECT a.id,a.email,a.plan,k.id AS key_id,k.scopes,k.expires_at FROM api_keys k JOIN accounts a ON a.id=k.owner_id WHERE k.token_hash=$1 AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at>now()) AND (k.oauth_resource IS NULL OR k.oauth_resource=$2)',[sha(raw),resource]);return rows[0]||null;};
 const denied=(res,error='MCP_INVALID_CREDENTIALS')=>{res.set('WWW-Authenticate','Bearer error="invalid_token"');return j(res,401,error);};
 
 app.get('/healthz',async(_req,res)=>{try{await q('SELECT 1');res.json({ok:true,product:'MCP Foundry',store:'postgres',protocol:'2026-07-28'});}catch{res.status(503).json({ok:false,error:'DATABASE_UNAVAILABLE'});}});
@@ -63,6 +64,14 @@ app.all('/mcp/foundry',async(req,res,next)=>{
     if(header!==undefined&&!principal)return denied(res);
     return foundryMcp(principal)(req,res,next);
   }catch(error){next(error);}
+});
+app.all('/mcp/authorized',async(req,res,next)=>{
+ try{
+   const resource=oauthResource();
+   const principal=await readKey(req.get('authorization'),resource);
+   if(!principal){res.set('WWW-Authenticate',oauthChallenge());return j(res,401,'MCP_AUTHORIZATION_REQUIRED');}
+   return foundryMcp(principal)(req,res,next);
+ }catch(e){next(e);}
 });
 app.all('/mcp/:slug',async(req,res,next)=>{
   try{
@@ -104,6 +113,7 @@ app.post('/api/stripe/webhook',express.raw({type:'application/json'}),async(req,
 });
 
 app.use(express.json({limit:'300kb'}));
+app.use(inboundOAuthRouter());
 app.use('/api',enforceOrigin);
 app.post('/api/auth/register',async(req,res)=>{
   const email=string(req.body?.email,180).toLowerCase();
@@ -452,7 +462,7 @@ app.get('/api/servers/:id/diagnostics',auth,async(req,res)=>{
   recent:recent.rows,redacted:true,note:'Owner-only observed executions; never stores arguments, bodies, tokens, hostnames or request URLs. Tests from the Studio playground are not counted as managed MCP invocations.'});
 });
 app.get('/api/keys',auth,async(req,res)=>{
- const {rows}=await q('SELECT id,prefix,label,created_at,revoked_at,scopes,expires_at FROM api_keys WHERE owner_id=$1 ORDER BY created_at DESC',[req.user.id]);res.json({keys:rows});
+ const {rows}=await q('SELECT id,prefix,label,created_at,revoked_at,scopes,expires_at,oauth_client_id FROM api_keys WHERE owner_id=$1 ORDER BY created_at DESC',[req.user.id]);res.json({keys:rows});
 });
 app.post('/api/keys',auth,async(req,res)=>{
  let grant;try{grant=keyGrant(req.body||{});}catch(e){return j(res,400,e.message);}
