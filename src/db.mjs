@@ -31,6 +31,24 @@ export async function initDb(){
   );
   ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS scopes text[];
   ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS expires_at timestamptz;
+  ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS oauth_resource text;
+  ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS oauth_client_id text;
+  ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS oauth_refresh_hash text;
+  ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS oauth_refresh_expires_at timestamptz;
+  CREATE UNIQUE INDEX IF NOT EXISTS api_keys_oauth_refresh_hash ON api_keys(oauth_refresh_hash) WHERE oauth_refresh_hash IS NOT NULL;
+  CREATE TABLE IF NOT EXISTS inbound_oauth_clients (
+    id text PRIMARY KEY, redirect_uris text[] NOT NULL, name text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE TABLE IF NOT EXISTS inbound_oauth_consents (
+    nonce_hash text PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    session_hash text NOT NULL, request jsonb NOT NULL, expires_at timestamptz NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS inbound_oauth_codes (
+    code_hash text PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    client_id text NOT NULL REFERENCES inbound_oauth_clients(id) ON DELETE CASCADE,
+    redirect_uri text NOT NULL, scopes text[] NOT NULL, challenge text NOT NULL,
+    resource text NOT NULL, expires_at timestamptz NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS tool_events (
     id bigserial PRIMARY KEY, server_id uuid NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
     tool_name text NOT NULL, account_id uuid REFERENCES accounts(id) ON DELETE SET NULL,
@@ -273,13 +291,18 @@ export async function initDb(){
   CREATE TABLE IF NOT EXISTS billing_events (event_id text PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now());
   `);
 }
-export async function requireAuth(req,res,next){
+export async function sessionAccount(req){
   const sid=req.headers.cookie?.split(';').map(s=>s.trim()).find(s=>s.startsWith('mcpf_session='))?.slice('mcpf_session='.length);
+  if(!sid)return null;
   const {sha}=await import('./security.mjs');
-  if(!sid)return res.status(401).json({error:'LOGIN_REQUIRED'});
-  const {rows}=await q('SELECT a.id,a.email,a.plan,a.stripe_customer_id FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token_hash=$1 AND s.expires_at>now()',[sha(sid)]);
-  if(!rows.length)return res.status(401).json({error:'SESSION_EXPIRED'});
-  req.user=rows[0]; next();
+  const sessionHash=sha(sid);
+  const {rows}=await q('SELECT a.id,a.email,a.plan,a.stripe_customer_id FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token_hash=$1 AND s.expires_at>now()',[sessionHash]);
+  return rows[0]?{account:rows[0],sessionHash}:null;
+}
+export async function requireAuth(req,res,next){
+  const session=await sessionAccount(req);
+  if(!session)return res.status(401).json({error:req.headers.cookie?.includes('mcpf_session=')?'SESSION_EXPIRED':'LOGIN_REQUIRED'});
+  req.user=session.account; next();
 }
 export async function ownedServer(id,ownerId){
  const {rows}=await q('SELECT * FROM servers WHERE id=$1 AND owner_id=$2',[id,ownerId]); return rows[0];
