@@ -29,3 +29,12 @@ test('Studio grants explicit scopes and expiry without creating legacy unrestric
  assert.match(js,/label:\$\('#key-label'\)\.value,scopes,expires_in_seconds/);
  assert.match(js,/clearKeyReveal\(\)/);
 });
+
+test('Studio revocation renders the actual persisted UUID, not a literal interpolation',()=>{
+ const js=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
+ const render=js.match(/async function loadKeys\(\)\{[^\n]+/)[0];
+ const body=render.slice(render.indexOf('$(\'#key-list\').innerHTML=')+'$(\'#key-list\').innerHTML='.length,-2);
+ const id='2a38eeff-8548-4786-a68b-285017e216d3';
+ const html=Function('x','esc','keyStatus','return '+body)({keys:[{id,label:'test',prefix:'fdy_x',scopes:['managed:invoke']}]},String,()=> 'Active');
+ assert.ok(html.includes('data-revoke="'+id+'"'));assert.ok(!html.includes('$'+'{esc(k.id)}'));
+});
