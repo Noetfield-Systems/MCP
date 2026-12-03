@@ -215,10 +215,18 @@ try{
  await click('[data-panel="servers"]');
  assert.equal(await page.locator('#key-reveal').textContent(),'','one-time reveal cleared after leaving panel');
  await click('[data-panel="keys"]');
+ const revokeButton=page.locator('[data-revoke="'+savedGrant.id+'"]');
+ await revokeButton.waitFor({state:'visible'});
+ assert.equal(await revokeButton.getAttribute('data-revoke'),savedGrant.id,'DOM revocation target equals persisted API key UUID');
+ const revokeResponse=page.waitForResponse(r=>r.url().endsWith('/api/keys/'+savedGrant.id)&&r.request().method()==='DELETE');
  await click('[data-revoke="'+savedGrant.id+'"]');
+ const revokeResult=await revokeResponse;
+ assert.equal(revokeResult.status(),200);
+ assert.equal((await revokeResult.json()).revoked,true,'actual server confirmed revocation');
  await page.waitForFunction(()=>document.querySelector('#key-list').textContent.includes('Revoked'),undefined,{timeout:15000});
  const revokedKeys=await page.request.get(base+'/api/keys');
  assert.ok((await revokedKeys.json()).keys.find(k=>k.id===savedGrant.id).revoked_at);
+ assert.equal(await revokeButton.count(),0,'revoked row no longer offers revoke');
  console.log('STUDIO_SCOPED_KEY_ISSUE_READBACK_REVOKE_PASS');
  await click('[data-panel="servers"]');
  await page.locator('[data-template="hacker_news"]').waitFor({state:'visible',timeout:15000});

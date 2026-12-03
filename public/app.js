@@ -136,7 +136,7 @@ function renderNewServer(){state.selected=null;$('#server-detail').classList.rem
 const keyScopes={read:['builder:read'],builder:['builder:read','builder:write','managed:invoke'],managed:['managed:invoke'],judgeme:['judgeme:invoke']};
 function clearKeyReveal(){const el=$('#key-reveal');el.textContent='';el.classList.add('hidden');}
 function keyStatus(k){return k.revoked_at?'Revoked':k.expires_at&&Date.parse(k.expires_at)<=Date.now()?'Expired':'Active';}
-async function loadKeys(){const x=await request('GET','/api/keys');$('#key-list').innerHTML=x.keys.length?x.keys.map(k=>`<div class="key-item"><span><b>${esc(k.label)}</b><br><small>${esc(k.prefix)}… · ${keyStatus(k)}<br>${esc(k.scopes?.join(', ')||'Legacy unrestricted')} · ${esc(k.expires_at?'Expires '+new Date(k.expires_at).toLocaleString():'No expiry')}</small></span>${k.revoked_at?'':'<button class="btn btn-outline btn-small danger" data-revoke="${esc(k.id)}">Revoke</button>'}</div>`).join(''):'<div class="empty-state">You have not created an API key.</div>';}
+async function loadKeys(){const x=await request('GET','/api/keys');$('#key-list').innerHTML=x.keys.length?x.keys.map(k=>`<div class="key-item"><span><b>${esc(k.label)}</b><br><small>${esc(k.prefix)}… · ${keyStatus(k)}<br>${esc(k.scopes?.join(', ')||'Legacy unrestricted')} · ${esc(k.expires_at?'Expires '+new Date(k.expires_at).toLocaleString():'No expiry')}</small></span>${k.revoked_at?'':`<button type="button" class="btn btn-outline btn-small danger" data-revoke="${esc(k.id)}">Revoke</button>`}</div>`).join(''):'<div class="empty-state">You have not created an API key.</div>';}
 async function loadBilling(){const x=await request('GET','/api/billing');$('#billing-panel').innerHTML=`<div class="usage-grid"><div class="usage-card"><b>${esc(x.plan.toUpperCase())}</b><small>Current plan</small></div><div class="usage-card"><b>${x.checkout_available?'Ready':'Offline'}</b><small>Checkout status</small></div></div>${x.checkout_available?'<button class="btn btn-primary btn-small" id="upgrade-plan">Open secure checkout</button>':'<p class="hint">Paid checkout is not yet configured. Free building and published endpoints are available without payment.</p>'}`;}
 function showPanel(panel){
  if(panel!=='keys')clearKeyReveal();
@@ -249,7 +249,7 @@ document.addEventListener('click',async e=>{
    }finally{b.disabled=false;}
    return;
  }
- if(b.dataset.revoke){await request('DELETE','/api/keys/'+b.dataset.revoke);clearKeyReveal();await loadKeys();msg('Key revoked');return;}
+ if(b.dataset.revoke){b.disabled=true;try{const out=await request('DELETE','/api/keys/'+encodeURIComponent(b.dataset.revoke));if(!out.revoked)throw Error('Key not found in your workspace');clearKeyReveal();await loadKeys();msg('Key revoked');}finally{b.disabled=false;}return;}
  if(b.id==='upgrade-plan'){const x=await request('POST','/api/billing/checkout',{});if(x.url){location.href=x.url;}return;}
  }catch(err){feedback(err.message);}
 });
