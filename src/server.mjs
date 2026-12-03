@@ -25,6 +25,7 @@ import {verificationLabRouter} from './verification-lab.mjs';
 import {openapiWatchRouter} from './openapi-watch.mjs';
 import {agencyRouter} from './agency.mjs';
 import {channelRouter} from './channel.mjs';
+import {renderOperational} from './plugin-kit/operational-render.mjs';
 import {compileIntegration} from './plugin-kit/integration-kit.mjs';
 import {safeRepairRouter} from './repair-draft.mjs';
 
@@ -480,6 +481,13 @@ app.get('/.well-known/mcp/server.json',(req,res)=>res.redirect(307,'/server.json
 // Exact generated installation package from PLUGIN; no extra service or credentials.
 const pluginKit=compileIntegration(JSON.parse(readFileSync(new URL('./plugin-kit/capability.json',import.meta.url),'utf8')));
 app.get('/agent-kit',(_req,res)=>res.redirect(302,'/agent-kit/connect.html'));
+const operationalKit=renderOperational(JSON.parse(readFileSync(new URL('./plugin-kit/operational.json',import.meta.url),'utf8')));
+app.get('/agent-kit/operational',(_req,res)=>res.redirect(302,'/agent-kit/operational/connect.html'));
+app.get('/agent-kit/operational/:file',(req,res)=>{
+ const file=req.params.file;
+ if(!Object.hasOwn(operationalKit,file))return j(res,404,'KIT_FILE_NOT_FOUND');
+ res.set('Cache-Control','no-cache');res.type(file.endsWith('.md')?'text/plain':file.split('.').at(-1));res.send(operationalKit[file]);
+});
 app.get('/agent-kit/:file',(req,res)=>{
  const file=req.params.file;
  if(!Object.hasOwn(pluginKit,file))return j(res,404,'KIT_FILE_NOT_FOUND');
