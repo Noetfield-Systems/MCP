@@ -12,22 +12,29 @@ import {guardedManagedGet} from './oauth.mjs';
 import {markDraftChanged,publishDraftServer} from './publication.mjs';
 import {classifyToolError} from './diagnostics.mjs';
 import {randomUUID} from 'node:crypto';
-import {allows,builderScope} from './agent-access.mjs';
+import {allows,builderScope,writeScope} from './agent-access.mjs';
+import {writeAllowed,executeManagedWrite} from './managed-write.mjs';
 
-function schemaFor(params){
+function schemaFor(params,write=false){
   const shape={};
   for(const p of params||[]){
     let entry=p.type==='integer'?z.number().int():p.type==='number'?z.number():p.type==='boolean'?z.boolean():z.string().max(500);
     shape[p.name]=p.required?entry:entry.optional();
   }
+  if(write){shape.request_id=z.string().regex(/^[A-Za-z0-9_-]{12,100}$/);return z.strictObject(shape);}
   return z.object(shape);
 }
 async function executeTool(server,tool,args,principal){
   const start=Date.now();let success=false,errorCode=null,upstreamStatus=null;
   try {
-    if(tool.method!=='GET')throw new Error('Only read-only GET tools are enabled');
+
     const count=await q('SELECT count(*)::int AS n FROM tool_events WHERE server_id=$1 AND created_at>now()-interval \'1 day\'',[server.id]);
     if(count.rows[0].n >= (server.owner_plan==='pro'?25000:500))throw new Error('Daily execution quota reached');
+    if(tool.method!=='GET'){
+      const result=await executeManagedWrite(server,tool,args,principal);
+      success=result.verified;upstreamStatus=result.write_status||null;errorCode=success?null:'WRITE_OUTCOME_UNKNOWN';
+      return {isError:!success,content:[{type:'text',text:JSON.stringify(result)}],structuredContent:result};
+    }
     const target=toolUrl(tool,args);
     const result=await guardedManagedGet(server,principal,target);
     success=true;upstreamStatus=result.status;
@@ -43,7 +50,8 @@ export function managedMcp(server,tools,principal){
   const handler=createMcpHandler(()=>{
     const mcp=new McpServer({name:server.name,version:'1.0.0'});
     for(const t of tools){
-      mcp.registerTool(t.name,{title:t.name,description:t.description,inputSchema:schemaFor(t.params)},async(args)=>executeTool(server,t,args,principal));
+      const write=t.method!=='GET';if(write&&!writeAllowed(server,t,principal))continue;
+      mcp.registerTool(t.name,{title:t.name,description:t.description,inputSchema:schemaFor(t.params,write),annotations:{readOnlyHint:!write,destructiveHint:write,idempotentHint:write,openWorldHint:true},...(write?{_meta:{side_effect:t.write_policy.side_effect,required_scope:writeScope(server.id,t.name),evidence_policy:'independent_get_readback',max_attempts:1}}:{})},async(args)=>executeTool(server,t,args,principal));
     }
     return mcp;
   });
@@ -114,7 +122,7 @@ export function foundryMcp(principal=null){
         description:'Create a new draft MCP server in your Foundry workspace. This does not publish it.',
         inputSchema:z.object({name:z.string().trim().min(2).max(100),slug:z.string().regex(/^[a-z][a-z0-9-]{2,48}$/),description:z.string().max(400).default('')})
       },guarded(async({name,slug,description})=>{
-        if(slug==='foundry')throw Error('Reserved server slug');
+        if(['foundry','authorized','judgeme'].includes(slug))throw Error('Reserved server slug');
         const total=await q('SELECT count(*)::int n FROM servers WHERE owner_id=$1',[principal.id]);
         if(principal.plan!=='pro'&&total.rows[0].n>=2)throw Error('Free server limit reached');
         try{const {rows}=await q('INSERT INTO servers(id,owner_id,slug,name,description) VALUES($1,$2,$3,$4,$5) RETURNING id,name,slug,status',[randomUUID(),principal.id,slug,name,description]);await recordActivation('server_created',principal.id,rows[0].id,'native_mcp');return {server:rows[0]};}
@@ -172,6 +180,7 @@ export function foundryMcp(principal=null){
         const server=await myServer(server_id);
         const {rows}=await q('SELECT * FROM tools WHERE server_id=$1 AND name=$2',[server.id,tool_name]);
         if(!rows.length)throw Error('Tool not found');
+        if(rows[0].method!=='GET')throw Error('READONLY_TEST_REQUIRES_GET');
         let args;try{args=JSON.parse(arguments_json);}catch{throw Error('Invalid tool argument JSON');}
         const source=toolUrl(rows[0],args);
         const data=await guardedManagedGet(server,principal,source);

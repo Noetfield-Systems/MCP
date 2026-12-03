@@ -1,9 +1,12 @@
 export const AGENT_SCOPES=Object.freeze(['builder:read','builder:write','managed:invoke','judgeme:invoke']);
+export const writeScope=(serverId,toolName)=>'managed:write:'+serverId+':'+toolName;
+export const explicitScope=(p,s)=>Array.isArray(p?.scopes)&&p.scopes.includes(s);
+export function operationGrant(s){return typeof s==='string'&&/^(?:managed:write:[0-9a-f-]{36}:[a-z][a-z0-9_]{1,59}|studio:server:(?:read|edit|publish):[0-9a-f-]{36})$/.test(s);}
 export function allows(p,s){return !!p&&(p.scopes==null||p.scopes.includes(s));}
 export function keyGrant(body={}){
  const {scopes,expires_in_seconds:seconds}=body;
  if(scopes===undefined&&seconds===undefined)return {scopes:null,expiresIn:null};
- if(!Array.isArray(scopes)||!scopes.length||scopes.some(s=>!AGENT_SCOPES.includes(s)))throw Error('INVALID_KEY_SCOPES');
+ if(!Array.isArray(scopes)||!scopes.length||scopes.some(s=>!AGENT_SCOPES.includes(s)&&!operationGrant(s)))throw Error('INVALID_KEY_SCOPES');
  const expiry=seconds===undefined?604800:seconds;
  if(!Number.isInteger(expiry)||expiry<1||expiry>2592000)throw Error('INVALID_KEY_EXPIRY');
  return {scopes:[...new Set(scopes)],expiresIn:expiry};

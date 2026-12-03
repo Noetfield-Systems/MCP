@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {pool,q} from './db.mjs';
 import {validatedTarget} from './security.mjs';
+import {writeDefinition} from './managed-write.mjs';
 
 /** Durable published definitions. Draft tool rows are never served to external MCP clients. */
 export function activeTools(server){
@@ -23,11 +24,12 @@ export async function publishDraftServer(serverId,visibility='public'){
   await c.query('BEGIN');
   const existing=await c.query('SELECT * FROM servers WHERE id=$1 FOR UPDATE',[serverId]);
   const server=existing.rows[0];if(!server)throw Error('SERVER_NOT_FOUND');
-  const tools=(await c.query('SELECT name,description,method,url,params FROM tools WHERE server_id=$1 ORDER BY name',[serverId])).rows;
+  const tools=(await c.query('SELECT name,description,method,url,params,write_policy FROM tools WHERE server_id=$1 ORDER BY name',[serverId])).rows;
   if(!tools.length)throw Error('ADD_A_TOOL_FIRST');
-  for(const t of tools){if(t.method!=='GET')throw Error('ONLY_GET_SUPPORTED');validatedTarget(t.url);}
+  for(const t of tools){if(t.method!=='GET')writeDefinition(t);validatedTarget(t.url);}
   const oauth=(await c.query('SELECT provider FROM server_oauth_bindings WHERE server_id=$1',[serverId])).rows[0];
   const byok=(await c.query('SELECT hostname FROM server_upstream_keys WHERE server_id=$1',[serverId])).rows[0];
+  if(tools.some(t=>t.method!=='GET')&&(visibility!=='private'||!byok||oauth))throw Error('WRITE_REQUIRES_PRIVATE_BOUND_UPSTREAM_KEY');
   if(oauth&&byok)throw Error('CONFLICTING_UPSTREAM_AUTH');
   if((oauth||byok)&&visibility!=='private')throw Error('UPSTREAM_AUTH_REQUIRES_PRIVATE');
   if(byok&&tools.some(t=>new URL(t.url).hostname.toLowerCase()!==byok.hostname))throw Error('UPSTREAM_KEY_HOST_MISMATCH');

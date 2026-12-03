@@ -49,6 +49,14 @@ export async function initDb(){
     redirect_uri text NOT NULL, scopes text[] NOT NULL, challenge text NOT NULL,
     resource text NOT NULL, expires_at timestamptz NOT NULL
   );
+  ALTER TABLE tools ADD COLUMN IF NOT EXISTS write_policy jsonb;
+  CREATE TABLE IF NOT EXISTS managed_write_receipts (
+    server_id uuid NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    tool_name text NOT NULL, request_id text NOT NULL, request_hash text NOT NULL,
+    receipt_id uuid NOT NULL UNIQUE, state text NOT NULL CHECK(state IN ('started','verified','unknown')),
+    receipt jsonb, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY(server_id,tool_name,request_id)
+  );
   CREATE TABLE IF NOT EXISTS tool_events (
     id bigserial PRIMARY KEY, server_id uuid NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
     tool_name text NOT NULL, account_id uuid REFERENCES accounts(id) ON DELETE SET NULL,
