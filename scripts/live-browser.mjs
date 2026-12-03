@@ -104,6 +104,23 @@ try{
      await page.screenshot({path:'artifacts/foundry-'+label+'-mobile.png',fullPage:true,animations:'disabled'});
    }
  }
+ // Commission C: deployed generated bundle and functional CSP-safe browser interaction.
+ await page.goto(base+'/connect',{waitUntil:'domcontentloaded',timeout:20000});
+ await page.locator('a[href="/agent-kit/connect.html"]').click();
+ await page.locator('#client').waitFor({state:'visible'});
+ await page.locator('#client').selectOption('vscode-mcp.json');
+ assert.equal(await page.locator('#install').getAttribute('href'),'vscode-mcp.json');
+ const manifest=await page.request.get(base+'/agent-kit/discovery-manifest.json');assert.equal(manifest.status(),200);
+ const contract=await manifest.json();assert.equal(contract.first_operation,'get_commercial_offers');
+ const config=await page.request.get(base+'/agent-kit/vscode-private.example.json');assert.equal(config.status(),200);assert.equal((await config.json()).inputs[0].password,true);
+ const missing=await page.request.get(base+'/agent-kit/unknown.json');assert.equal(missing.status(),404);
+ await page.locator('#check-api').click();
+ await page.waitForFunction(()=>document.querySelector('#api-status').textContent.startsWith('PASS:'),undefined,{timeout:15000});
+ const readback=JSON.parse(await page.locator('#api-result').textContent());
+ assert.ok(readback.offers.length>0);assert.equal(readback.payment_collected,false);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+3),'kit mobile no horizontal overflow');
+ await page.screenshot({path:'artifacts/foundry-agent-kit-mobile.png',fullPage:true,animations:'disabled'});
+ console.log('AGENT_KIT_DEPLOYED_BROWSER_PASS '+JSON.stringify({offers:readback.offers.length,first_operation:contract.first_operation}));
  // GA: check both new buyer-facing routes as functioning customer journeys.
  await page.goto(base+'/readiness',{waitUntil:'domcontentloaded',timeout:20000});
  assert.equal(await page.locator('#readiness-assessment fieldset').count(),6);
