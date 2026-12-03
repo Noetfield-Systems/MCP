@@ -8,7 +8,7 @@ const origin=()=>String(process.env.PUBLIC_URL||'https://mcp-foundry-web-product
 export const oauthResource=()=>origin()+'/mcp/authorized';
 const metadataPath='/.well-known/oauth-protected-resource/mcp/authorized';
 export const oauthChallenge=()=> 'Bearer resource_metadata="'+origin()+metadataPath+'"';
-export const OAUTH_SCOPES=Object.freeze(['builder:read','builder:write']);
+export const OAUTH_SCOPES=Object.freeze(['builder:read','builder:write','managed:invoke']);
 const defaults=['builder:read'];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function allowedRedirect(value){

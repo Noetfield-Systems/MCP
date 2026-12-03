@@ -12,7 +12,7 @@ import {guardedManagedGet} from './oauth.mjs';
 import {markDraftChanged,publishDraftServer} from './publication.mjs';
 import {classifyToolError} from './diagnostics.mjs';
 import {randomUUID} from 'node:crypto';
-import {allows,builderScope,writeScope} from './agent-access.mjs';
+import {allows,builderScope,writeScope,explicitScope} from './agent-access.mjs';
 import {writeAllowed,executeManagedWrite} from './managed-write.mjs';
 
 function schemaFor(params,write=false){
@@ -112,6 +112,24 @@ export function foundryMcp(principal=null){
         const {rows}=await q('SELECT * FROM servers WHERE id=$1 AND owner_id=$2',[id,principal.id]);
         if(!rows.length)throw Error('Server not found in your workspace');return rows[0];
       };
+      // Inbound OAuth clients use the existing published, owner-scoped runtime.
+      // No draft, arbitrary URL, or write operation may be invoked via this read bridge.
+      if(explicitScope(principal,'managed:invoke')){
+        mcp.registerTool('list_owned_read_tools',{description:'List published read-only operations in your own workspace.',inputSchema:z.object({}),annotations:{readOnlyHint:true}},guarded(async()=>{
+          const {rows}=await q("SELECT id,slug,name,published_snapshot FROM servers WHERE owner_id=$1 AND status='published' AND published_snapshot IS NOT NULL ORDER BY updated_at DESC LIMIT 100",[principal.id]);
+          return {servers:rows.map(s=>({server_id:s.id,slug:s.slug,name:s.name,tools:(s.published_snapshot.tools||[]).filter(t=>t.method==='GET').map(t=>({name:t.name,description:t.description,params:t.params}))}))};
+        }));
+        mcp.registerTool('invoke_owned_read_tool',{description:'Execute one published GET tool you own, using its declared argument schema and bound upstream identity. Returns the original upstream response.',inputSchema:z.object({server_id:z.string().uuid(),tool_name:z.string().max(60),arguments_json:z.string().max(10000).default('{}')}),annotations:{readOnlyHint:true,openWorldHint:true}},async({server_id,tool_name,arguments_json})=>{
+          try{
+            const {rows}=await q("SELECT s.*,a.plan AS owner_plan FROM servers s JOIN accounts a ON a.id=s.owner_id WHERE s.id=$1 AND s.owner_id=$2 AND s.status='published' AND s.published_snapshot IS NOT NULL",[server_id,principal.id]);
+            const server=rows[0],tool=server?.published_snapshot?.tools?.find(t=>t.name===tool_name&&t.method==='GET');
+            if(!tool)throw Error('Server not found in your workspace');
+            const args=JSON.parse(arguments_json);
+            if(!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).some(k=>!(tool.params||[]).some(p=>p.name===k)))throw Error('Invalid tool arguments');
+            return await executeTool(server,tool,schemaFor(tool.params).parse(args),principal);
+          }catch(e){return failed(e.message||e);}
+        });
+      }
       scoped('list_my_servers',{
         description:'List only MCP servers owned by your authenticated Foundry workspace.',
         inputSchema:z.object({})
