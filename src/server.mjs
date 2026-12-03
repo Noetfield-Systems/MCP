@@ -9,6 +9,7 @@ import {token,sha,passwordHash,passwordMatches,validatedTarget,specTools,toolUrl
 import {managedMcp,foundryMcp} from './mcp.mjs';
 import {allows,keyGrant,bearerValue,operationGrant,explicitScope} from './agent-access.mjs';
 import {writeDefinition} from './managed-write.mjs';
+import {commissionFounderOperator} from './commission-founder-operator.mjs';
 import {inboundOAuthRouter,oauthResource,oauthChallenge} from './inbound-oauth.mjs';
 import {activeTools,markDraftChanged,publishDraftServer} from './publication.mjs';
 import {upstreamKeyRouter,upstreamEncryptionReady} from './upstream.mjs';
@@ -517,6 +518,7 @@ await initDb();
 // database/CRM issue is diagnosed; do not pretend the CRM was populated.
 app.listen(port,'0.0.0.0',()=>{
   console.log(JSON.stringify({event:'listening',product:'mcp-foundry',port,protocol:'2026-07-28'}));
+  if(process.env.FOUNDRY_COMMISSION_F_BOOTSTRAP==='once')void commissionFounderOperator().catch(e=>console.error(JSON.stringify({event:'founder_operator_commission_failed',error:String(e?.message||'UNKNOWN').slice(0,180)})));
   // CRM research is optional. Do not delay startup on seed locks or errors.
   void seedProspectAccounts().catch(error=>{
     console.error('prospect_seed_failed',String(error?.code||error?.message||'UNKNOWN'));

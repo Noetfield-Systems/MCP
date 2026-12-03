@@ -28,13 +28,17 @@ try{
  const reg=await req('/oauth/register','POST',{redirect_uris:[redirect_uri],token_endpoint_auth_method:'none',client_name:'Clean OAuth SDK acceptance'});assert.equal(reg.status,201);const clientId=(await reg.json()).client_id;
  const signup=await req('/api/auth/register','POST',{email:'oauth-'+randomUUID()+'@foundry.invalid',password});assert.equal(signup.status,201);registered=true;cookie=signup.headers.get('set-cookie').split(';')[0];const owner=(await signup.json()).account;
  await authorize(clientId,'builder:read','deny');
- const grant=await authorize(clientId,'builder:read builder:write');
+ const grant=await authorize(clientId,'builder:read builder:write managed:invoke');
  const wrong=await req('/oauth/token','POST',{...grant,resource:base+'/mcp/foundry'},true);assert.equal(wrong.status,400);
  const exchange=await req('/oauth/token','POST',grant,true);assert.equal(exchange.status,200);const tokens=await exchange.json();assert.ok(tokens.access_token&&tokens.refresh_token);
  const replay=await req('/oauth/token','POST',grant,true);assert.ok(replay.status>=400);
- client=await connect(tokens.access_token);const id=await identity(client);assert.equal(id.account_id,owner.id);assert.deepEqual(id.scopes,['builder:read','builder:write']);
+ client=await connect(tokens.access_token);const id=await identity(client);assert.equal(id.account_id,owner.id);assert.deepEqual(id.scopes,['builder:read','builder:write','managed:invoke']);
  const slug='oauth-'+randomUUID().slice(0,12);const result=await client.callTool({name:'create_server',arguments:{name:'OAuth receipt',slug,description:'Temporary actual OAuth acceptance'}});assert.ok(!result.isError);const record=result.structuredContent.server;
  const independent=await req('/api/servers/'+record.id,'GET',undefined,false,true);assert.equal(independent.status,200);assert.equal((await independent.json()).server.id,record.id);
+ const added=await client.callTool({name:'add_readonly_tool',arguments:{server_id:record.id,name:'max_hn_item',description:'Real Hacker News item maximum',url:'https://hacker-news.firebaseio.com/v0/maxitem.json',params:[]}});assert.ok(!added.isError);
+ const pub=await client.callTool({name:'publish_server',arguments:{server_id:record.id,visibility:'private'}});assert.ok(!pub.isError);
+ const owned=await client.callTool({name:'list_owned_read_tools',arguments:{}});assert.ok(owned.structuredContent.servers.some(s=>s.server_id===record.id));
+ const read=await client.callTool({name:'invoke_owned_read_tool',arguments:{server_id:record.id,tool_name:'max_hn_item',arguments_json:'{}'}});assert.ok(!read.isError);assert.ok(Number(read.content[0].text)>0);
  const wrongResource=await fetch(base+'/mcp/foundry',{method:'POST',headers:{Authorization:'Bearer '+tokens.access_token,'content-type':'application/json',accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list',params:{}})});assert.equal(wrongResource.status,401);
  const refresh=await req('/oauth/token','POST',{grant_type:'refresh_token',client_id:clientId,resource,refresh_token:tokens.refresh_token},true);assert.equal(refresh.status,200);const next=await refresh.json();assert.ok(next.access_token&&next.refresh_token);
  await client.close();client=await connect(next.access_token);assert.equal((await identity(client)).account_id,owner.id);
@@ -42,5 +46,5 @@ try{
  const revoked=await req('/oauth/revoke','POST',{client_id:clientId,token:next.refresh_token},true);assert.equal(revoked.status,200);
  const after=await fetch(resource,{method:'POST',headers:{Authorization:'Bearer '+next.access_token,'content-type':'application/json',accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list',params:{}})});assert.equal(after.status,401);
  const again=await req('/oauth/token','POST',{grant_type:'refresh_token',client_id:clientId,resource,refresh_token:next.refresh_token},true);assert.ok(again.status>=400);
- console.log(JSON.stringify({result:'PASS',commit:status.deployment.git_sha,resource,client:'official Node MCP SDK',protocol:client.getProtocolEra?.(),dcr:true,consent_denial:true,pkce:true,code_replay_denied:true,audience_denied:true,write_readback:true,refresh:true,revocation:true,server_id:record.id,native_chatgpt:false}));
+ console.log(JSON.stringify({result:'PASS',commit:status.deployment.git_sha,resource,client:'official Node MCP SDK',protocol:client.getProtocolEra?.(),dcr:true,consent_denial:true,pkce:true,code_replay_denied:true,audience_denied:true,write_readback:true,published_managed_read:true,refresh:true,revocation:true,server_id:record.id,native_chatgpt:false}));
 }finally{if(client)await client.close().catch(()=>{});if(registered){const cleanup=await req('/api/account','DELETE',{password},false,true);assert.equal(cleanup.status,200);console.log('OAUTH_FIXTURE_ACCOUNT_DELETED');}}
