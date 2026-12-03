@@ -179,6 +179,31 @@ try{
  await page.locator('#auth-password').fill(password);
  await click('#auth-submit');
  await page.locator('#studio-app').waitFor({state:'visible',timeout:15000});
+ // Issue a scoped credential through Studio, then inspect the persisted grant and revoke it.
+ await click('[data-panel="keys"]');
+ await page.locator('#key-scope').waitFor({state:'visible'});
+ assert.equal(await page.locator('#key-scope').inputValue(),'read','least privilege default');
+ await page.locator('#key-label').fill('Browser scoped acceptance');
+ await page.locator('#key-scope').selectOption('managed');
+ await page.locator('#key-expiry').selectOption('86400');
+ await click('#create-key');
+ await page.locator('#key-reveal').waitFor({state:'visible',timeout:15000});
+ assert.ok((await page.locator('#key-reveal').textContent()).includes('fdy_'),'one-time key displayed');
+ const savedKeys=await page.request.get(base+'/api/keys');
+ assert.equal(savedKeys.status(),200);
+ const savedGrant=(await savedKeys.json()).keys.find(k=>k.label==='Browser scoped acceptance');
+ assert.deepEqual(savedGrant.scopes,['managed:invoke']);
+ assert.ok(Date.parse(savedGrant.expires_at)>Date.now());
+ assert.equal(Object.hasOwn(savedGrant,'secret'),false);
+ await click('[data-panel="servers"]');
+ assert.equal(await page.locator('#key-reveal').textContent(),'','one-time reveal cleared after leaving panel');
+ await click('[data-panel="keys"]');
+ await click('[data-revoke="'+savedGrant.id+'"]');
+ await page.waitForFunction(()=>document.querySelector('#key-list').textContent.includes('Revoked'),undefined,{timeout:15000});
+ const revokedKeys=await page.request.get(base+'/api/keys');
+ assert.ok((await revokedKeys.json()).keys.find(k=>k.id===savedGrant.id).revoked_at);
+ console.log('STUDIO_SCOPED_KEY_ISSUE_READBACK_REVOKE_PASS');
+ await click('[data-panel="servers"]');
  await page.locator('[data-template="hacker_news"]').waitFor({state:'visible',timeout:15000});
  await click('[data-template="hacker_news"]');
  await page.locator('#server-detail').waitFor({state:'visible',timeout:15000});
@@ -240,7 +265,7 @@ try{
  assert.ok(labViewport.content<=labViewport.screen+3,'Lab mobile layout has no horizontal overflow: '+JSON.stringify(labViewport));
  await page.screenshot({path:'artifacts/foundry-lab-mobile.png',fullPage:true,animations:'disabled'});
  assert.deepEqual(errors,[],'no uncaught production browser JavaScript error');
- console.log(JSON.stringify({result:'PASS',type:'REAL_CHROMIUM',signup:'PASS',starter:'PASS',overview:'PASS',source_test:'PASS',premium_hero:'PASS',canonical_12_page_design:'PASS',tablet_12_page_design:'PASS',two_market_growth:'PASS',partner_roles:'PASS',openapi_yaml_preview:'PASS',openapi_yaml_import:'PASS',faq:'PASS',mobile_menu:'PASS',published:'PASS',client_config:'PASS',observed_activation:'PASS',operator_scope:'PASS',mobile:'PASS',external_customer:false}));
+ console.log(JSON.stringify({result:'PASS',type:'REAL_CHROMIUM',signup:'PASS',starter:'PASS',overview:'PASS',source_test:'PASS',premium_hero:'PASS',canonical_12_page_design:'PASS',tablet_12_page_design:'PASS',two_market_growth:'PASS',partner_roles:'PASS',openapi_yaml_preview:'PASS',openapi_yaml_import:'PASS',faq:'PASS',mobile_menu:'PASS',published:'PASS',client_config:'PASS',scoped_key_studio:'PASS',observed_activation:'PASS',operator_scope:'PASS',mobile:'PASS',external_customer:false}));
 }finally{
  if(registered){
    try {

@@ -19,3 +19,13 @@ test('bearer parsing',()=>{
  assert.equal(bearerValue('Bearer fdy_example-12_3'),'fdy_example-12_3');
  for(const v of [undefined,'','Basic fdy_abc','fdy_abc','Bearer fdy_abc extra','Bearer fdy_'])assert.equal(bearerValue(v),null);
 });
+
+import {readFileSync} from 'node:fs';
+test('Studio grants explicit scopes and expiry without creating legacy unrestricted keys',()=>{
+ const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
+ const js=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
+ for(const id of ['key-scope','key-expiry','create-key'])assert.ok(html.includes('id="'+id+'"'));
+ assert.match(html,/<option value="read">Builder read and test/);
+ assert.match(js,/label:\$\('#key-label'\)\.value,scopes,expires_in_seconds/);
+ assert.match(js,/clearKeyReveal\(\)/);
+});

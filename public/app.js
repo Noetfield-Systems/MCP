@@ -20,7 +20,7 @@ function authMode(login){state.login=login;$('#auth-submit').innerHTML=login?'Si
 function updateWorkspace(){
  const logged=!!state.user;$('#studio-auth').classList.toggle('hidden',logged);$('#studio-app').classList.toggle('hidden',!logged);
  $('#sidebar-account').textContent=logged?state.user.email:'Guest access';$('#sidebar-plan').textContent=logged?state.user.plan.toUpperCase()+' PLAN':'Sign in to create servers';
- $('#nav-login').textContent=logged?'Sign out':'Sign in';if(logged){loadServers().catch(e=>feedback(e.message));loadTemplates().catch(e=>feedback(e.message));loadActivation().catch(e=>feedback(e.message));loadGrowth().catch(e=>feedback(e.message));}else{state.growth=null;}
+ $('#nav-login').textContent=logged?'Sign out':'Sign in';if(logged){loadServers().catch(e=>feedback(e.message));loadTemplates().catch(e=>feedback(e.message));loadActivation().catch(e=>feedback(e.message));loadGrowth().catch(e=>feedback(e.message));}else{state.growth=null;clearKeyReveal();}
 }
 async function loadGrowth(){
  if(!state.user)return;
@@ -133,9 +133,13 @@ function renderDetail(){
  }
 }
 function renderNewServer(){state.selected=null;$('#server-detail').classList.remove('hidden');$('#server-detail').innerHTML=`<div class="detail-header"><h4>Create MCP server</h4><button class="btn btn-outline btn-small" id="close-detail">Cancel</button></div><form id="new-server-form" class="tool-form" style="margin-top:23px"><label>Server name<input required name="name" placeholder="Commerce API"></label><label>Unique public slug<input required name="slug" pattern="[a-z][a-z0-9-]{2,48}" placeholder="commerce-api"></label><label>Description<input name="description" placeholder="Search and read our product catalog"></label><button class="btn btn-primary btn-small">Create server</button></form>`;}
-async function loadKeys(){const x=await request('GET','/api/keys');$('#key-list').innerHTML=x.keys.length?x.keys.map(k=>`<div class="key-item"><span><b>${esc(k.label)}</b><br><small>${esc(k.prefix)}… · ${k.revoked_at?'Revoked':'Active'}</small></span>${k.revoked_at?'':'<button class="btn btn-outline btn-small danger" data-revoke="${esc(k.id)}">Revoke</button>'}</div>`).join(''):'<div class="empty-state">You have not created an API key.</div>';}
+const keyScopes={read:['builder:read'],builder:['builder:read','builder:write','managed:invoke'],managed:['managed:invoke'],judgeme:['judgeme:invoke']};
+function clearKeyReveal(){const el=$('#key-reveal');el.textContent='';el.classList.add('hidden');}
+function keyStatus(k){return k.revoked_at?'Revoked':k.expires_at&&Date.parse(k.expires_at)<=Date.now()?'Expired':'Active';}
+async function loadKeys(){const x=await request('GET','/api/keys');$('#key-list').innerHTML=x.keys.length?x.keys.map(k=>`<div class="key-item"><span><b>${esc(k.label)}</b><br><small>${esc(k.prefix)}… · ${keyStatus(k)}<br>${esc(k.scopes?.join(', ')||'Legacy unrestricted')} · ${esc(k.expires_at?'Expires '+new Date(k.expires_at).toLocaleString():'No expiry')}</small></span>${k.revoked_at?'':'<button class="btn btn-outline btn-small danger" data-revoke="${esc(k.id)}">Revoke</button>'}</div>`).join(''):'<div class="empty-state">You have not created an API key.</div>';}
 async function loadBilling(){const x=await request('GET','/api/billing');$('#billing-panel').innerHTML=`<div class="usage-grid"><div class="usage-card"><b>${esc(x.plan.toUpperCase())}</b><small>Current plan</small></div><div class="usage-card"><b>${x.checkout_available?'Ready':'Offline'}</b><small>Checkout status</small></div></div>${x.checkout_available?'<button class="btn btn-primary btn-small" id="upgrade-plan">Open secure checkout</button>':'<p class="hint">Paid checkout is not yet configured. Free building and published endpoints are available without payment.</p>'}`;}
 function showPanel(panel){
+ if(panel!=='keys')clearKeyReveal();
  $$('.side-item').forEach(x=>x.classList.toggle('active',x.dataset.panel===panel));$$('.app-panel').forEach(x=>x.classList.add('hidden'));$('#panel-'+panel).classList.remove('hidden');$('#workspace-heading').textContent={servers:'Your MCP servers',keys:'API access',billing:'Billing'}[panel];$('#new-server').classList.toggle('hidden',panel!=='servers');
  if(panel==='keys')loadKeys().catch(e=>feedback(e.message));if(panel==='billing')loadBilling().catch(e=>feedback(e.message));
 }
@@ -232,8 +236,20 @@ document.addEventListener('click',async e=>{
   }
   await navigator.clipboard.writeText(value);msg(b.dataset.copy==='mcp-config'?'Client config copied':'Endpoint URL copied');return;
  }
- if(b.id==='create-key'){const x=await request('POST','/api/keys',{label:$('#key-label').value});$('#key-reveal').classList.remove('hidden');$('#key-reveal').textContent='Copy this key now. It will not be shown again: '+x.secret;await loadKeys();return;}
- if(b.dataset.revoke){await request('DELETE','/api/keys/'+b.dataset.revoke);await loadKeys();msg('Key revoked');return;}
+ if(b.id==='create-key'){
+   b.disabled=true;clearKeyReveal();
+   const owner=state.user?.id;
+   try{
+     const scopes=keyScopes[$('#key-scope').value],expires_in_seconds=Number($('#key-expiry').value);
+     if(!scopes||!expires_in_seconds)throw Error('Select a valid scope and expiry');
+     const x=await request('POST','/api/keys',{label:$('#key-label').value,scopes,expires_in_seconds});
+     if(state.user?.id===owner&&state.user&&!$('#panel-keys').classList.contains('hidden')){
+       $('#key-reveal').classList.remove('hidden');$('#key-reveal').textContent='Copy this key now. It will not be shown again: '+x.secret;await loadKeys();
+     }
+   }finally{b.disabled=false;}
+   return;
+ }
+ if(b.dataset.revoke){await request('DELETE','/api/keys/'+b.dataset.revoke);clearKeyReveal();await loadKeys();msg('Key revoked');return;}
  if(b.id==='upgrade-plan'){const x=await request('POST','/api/billing/checkout',{});if(x.url){location.href=x.url;}return;}
  }catch(err){feedback(err.message);}
 });
