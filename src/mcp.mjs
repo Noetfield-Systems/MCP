@@ -3,6 +3,7 @@ import {registerAppResource,registerAppTool,RESOURCE_MIME_TYPE} from '@modelcont
 import {readFileSync} from 'node:fs';
 import {toNodeHandler} from '@modelcontextprotocol/node';
 import * as z from 'zod/v4';
+import {evidenceInput,callEvidenceCheck} from './agent-evidence-check.mjs';
 import {q} from './db.mjs';
 import {recordActivation} from './activation.mjs';
 import {commercialOffers,recommendOffer} from './agent-commerce.mjs';
@@ -78,6 +79,11 @@ export function foundryMcp(principal=null){
       contents:[{uri:appUri,mimeType:RESOURCE_MIME_TYPE,text:readFileSync(new URL('../dist/index.html',import.meta.url),'utf8')}]
     }));
 
+    mcp.registerTool('agent_integration_evidence_check',{
+      title:'Agent Integration Evidence Check',
+      description:'Free Noetfield Engineering assessment of seven caller-reported acceptance items. No API scan, independent verification, customer record or purchase. Returns missing evidence and existing engineering offer reference. Submit nonconfidential evidence identifiers only.',
+      inputSchema:evidenceInput,annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}
+    },async args=>callEvidenceCheck(args));
     mcp.registerTool('search_servers',{description:'Search published public MCP servers in MCP Foundry',inputSchema:z.object({query:z.string().max(100).optional()})},async({query=''})=>{
       const {rows}=await q('SELECT slug,name,description FROM servers WHERE status=\'published\' AND visibility=\'public\' AND published_snapshot IS NOT NULL AND (name ILIKE $1 OR description ILIKE $1) ORDER BY updated_at DESC LIMIT 25',['%'+query+'%']);
       return {content:[{type:'text',text:JSON.stringify(rows)}]};
