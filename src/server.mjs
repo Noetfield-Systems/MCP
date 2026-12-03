@@ -7,6 +7,7 @@ import {readFileSync} from 'node:fs';
 import {q,initDb,requireAuth,ownedServer,pool} from './db.mjs';
 import {token,sha,passwordHash,passwordMatches,validatedTarget,specTools,toolUrl,safeGet,enforceOrigin,throttle} from './security.mjs';
 import {managedMcp,foundryMcp} from './mcp.mjs';
+import {allows,keyGrant,bearerValue} from './agent-access.mjs';
 import {activeTools,markDraftChanged,publishDraftServer} from './publication.mjs';
 import {upstreamKeyRouter,upstreamEncryptionReady} from './upstream.mjs';
 import {publicTemplates,findTemplate} from './templates.mjs';
@@ -37,7 +38,8 @@ const string=(v,max=240)=>typeof v==='string'?v.trim().slice(0,max):'';
 const validSlug=s=>/^[a-z][a-z0-9-]{2,48}$/.test(s)&&s!=='foundry';
 const cookie=(res,value)=>res.cookie('mcpf_session',value,{httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'lax',path:'/',maxAge:14*86400*1000});
 const auth=(...args)=>requireAuth(...args);
-const readKey=async(raw)=>{if(!raw?.startsWith('fdy_'))return null;const {rows}=await q('SELECT a.id,a.email,a.plan FROM api_keys k JOIN accounts a ON a.id=k.owner_id WHERE k.token_hash=$1 AND k.revoked_at IS NULL',[sha(raw)]);return rows[0]||null;};
+const readKey=async(header)=>{const raw=bearerValue(header);if(!raw)return null;const {rows}=await q('SELECT a.id,a.email,a.plan,k.id AS key_id,k.scopes,k.expires_at FROM api_keys k JOIN accounts a ON a.id=k.owner_id WHERE k.token_hash=$1 AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at>now())',[sha(raw)]);return rows[0]||null;};
+const denied=(res,error='MCP_INVALID_CREDENTIALS')=>{res.set('WWW-Authenticate','Bearer error="invalid_token"');return j(res,401,error);};
 
 app.get('/healthz',async(_req,res)=>{try{await q('SELECT 1');res.json({ok:true,product:'MCP Foundry',store:'postgres',protocol:'2026-07-28'});}catch{res.status(503).json({ok:false,error:'DATABASE_UNAVAILABLE'});}});
 app.get('/api/status',(_req,res)=>res.json({product:'MCP Foundry',protocol:'2026-07-28',features:{builder:true,openapi:true,directory:true,managed_mcp:true,billing_configured:!!(stripe&&process.env.STRIPE_PRICE_ID&&process.env.STRIPE_WEBHOOK_SECRET),custom_checkout_available:!!(stripe&&process.env.STRIPE_WEBHOOK_SECRET),published_revisions:true,private_upstream_key_configured:upstreamEncryptionReady()},deployment:{git_sha:process.env.RAILWAY_GIT_COMMIT_SHA||process.env.GIT_COMMIT_SHA||null}}));
@@ -45,16 +47,18 @@ app.get('/api/status',(_req,res)=>res.json({product:'MCP Foundry',protocol:'2026
 // Mount MCP endpoints BEFORE JSON body parsing. The official SDK owns HTTP content parsing.
 app.all('/mcp/judgeme',async(req,res,next)=>{
   try{
-    const bearer=req.get('authorization')?.replace(/^Bearer /i,'');
-    const principal=await readKey(bearer);
-    if(!principal)return j(res,401,'MCP_API_KEY_REQUIRED');
+    const header=req.get('authorization');
+    const principal=await readKey(header);
+    if(!principal)return denied(res,header===undefined?'MCP_API_KEY_REQUIRED':'MCP_INVALID_CREDENTIALS');
+    if(!allows(principal,'judgeme:invoke'))return j(res,403,'MCP_INSUFFICIENT_SCOPE');
     return judgemeMcp(principal)(req,res,next);
   }catch(error){next(error);}
 });
 app.all('/mcp/foundry',async(req,res,next)=>{
   try{
-    const bearer=req.get('authorization')?.replace(/^Bearer /i,'');
-    const principal=await readKey(bearer);
+    const header=req.get('authorization');
+    const principal=await readKey(header);
+    if(header!==undefined&&!principal)return denied(res);
     return foundryMcp(principal)(req,res,next);
   }catch(error){next(error);}
 });
@@ -62,9 +66,11 @@ app.all('/mcp/:slug',async(req,res,next)=>{
   try{
     const {rows}=await q("SELECT s.*,a.plan AS owner_plan FROM servers s JOIN accounts a ON a.id=s.owner_id WHERE s.slug=$1 AND s.status='published'",[req.params.slug]);
     const server=rows[0];if(!server)return j(res,404,'SERVER_NOT_FOUND');
-    const key=req.get('authorization')?.replace(/^Bearer /i,'');
-    const principal=await readKey(key);
-    if(server.visibility!=='public'&&principal?.id!==server.owner_id)return j(res,401,'MCP_API_KEY_REQUIRED');
+    const header=req.get('authorization');
+    const principal=await readKey(header);
+    if(header!==undefined&&!principal)return denied(res);
+    if(server.visibility!=='public'&&principal?.id!==server.owner_id)return denied(res,'MCP_API_KEY_REQUIRED');
+    if(principal&&!allows(principal,'managed:invoke'))return j(res,403,'MCP_INSUFFICIENT_SCOPE');
     const tools=activeTools(server);
     if(!tools)return j(res,503,'PUBLISHED_REVISION_UNAVAILABLE');
     return managedMcp(server,tools,principal)(req,res,next);
@@ -444,11 +450,12 @@ app.get('/api/servers/:id/diagnostics',auth,async(req,res)=>{
   recent:recent.rows,redacted:true,note:'Owner-only observed executions; never stores arguments, bodies, tokens, hostnames or request URLs. Tests from the Studio playground are not counted as managed MCP invocations.'});
 });
 app.get('/api/keys',auth,async(req,res)=>{
- const {rows}=await q('SELECT id,prefix,label,created_at,revoked_at FROM api_keys WHERE owner_id=$1 ORDER BY created_at DESC',[req.user.id]);res.json({keys:rows});
+ const {rows}=await q('SELECT id,prefix,label,created_at,revoked_at,scopes,expires_at FROM api_keys WHERE owner_id=$1 ORDER BY created_at DESC',[req.user.id]);res.json({keys:rows});
 });
 app.post('/api/keys',auth,async(req,res)=>{
+ let grant;try{grant=keyGrant(req.body||{});}catch(e){return j(res,400,e.message);}
  const secret='fdy_'+token(),prefix=secret.slice(0,12);
- const {rows}=await q('INSERT INTO api_keys(id,owner_id,token_hash,prefix,label) VALUES($1,$2,$3,$4,$5) RETURNING id,prefix,label,created_at',[randomUUID(),req.user.id,sha(secret),prefix,string(req.body?.label,50)||'Developer key']);
+ const {rows}=await q("INSERT INTO api_keys(id,owner_id,token_hash,prefix,label,scopes,expires_at) VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $7::integer IS NULL THEN NULL ELSE now()+$7::integer*interval '1 second' END) RETURNING id,prefix,label,created_at,scopes,expires_at",[randomUUID(),req.user.id,sha(secret),prefix,string(req.body?.label,50)||'Developer key',grant.scopes,grant.expiresIn]);
  await recordActivation('api_key_created',req.user.id);
  res.status(201).json({key:rows[0],secret});
 });
