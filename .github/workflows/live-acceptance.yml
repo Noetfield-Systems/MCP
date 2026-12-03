@@ -9,6 +9,7 @@ on:
       - "package.json"
       - "scripts/live-smoke.mjs"
       - "scripts/live-native-builder.mjs"
+      - "scripts/live-scoped-agent.mjs"
       - ".github/workflows/live-acceptance.yml"
 jobs:
   live-mcp:
@@ -34,6 +35,16 @@ jobs:
           for attempt in 1 2 3 4 5 6; do
             if node scripts/live-native-builder.mjs; then exit 0; fi
             echo "External acceptance failed or deployment not converged (attempt ${attempt}/6)"
+            sleep 12
+          done
+          exit 1
+
+      - name: Scoped external agent and independent write readback
+        env:
+          FOUNDRY_BASE_URL: https://mcp-foundry-web-production.up.railway.app
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            if node scripts/live-scoped-agent.mjs; then exit 0; fi
             sleep 12
           done
           exit 1

@@ -29,6 +29,8 @@ export async function initDb(){
     token_hash text NOT NULL UNIQUE, prefix text NOT NULL, label text NOT NULL,
     revoked_at timestamptz, created_at timestamptz NOT NULL DEFAULT now()
   );
+  ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS scopes text[];
+  ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS expires_at timestamptz;
   CREATE TABLE IF NOT EXISTS tool_events (
     id bigserial PRIMARY KEY, server_id uuid NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
     tool_name text NOT NULL, account_id uuid REFERENCES accounts(id) ON DELETE SET NULL,

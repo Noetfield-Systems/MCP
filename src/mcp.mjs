@@ -12,6 +12,7 @@ import {guardedManagedGet} from './oauth.mjs';
 import {markDraftChanged,publishDraftServer} from './publication.mjs';
 import {classifyToolError} from './diagnostics.mjs';
 import {randomUUID} from 'node:crypto';
+import {allows,builderScope} from './agent-access.mjs';
 
 function schemaFor(params){
   const shape={};
@@ -95,19 +96,21 @@ export function foundryMcp(principal=null){
     // Each tool checks the owner and persists changes in the existing Foundry database.
     if(principal){
       const ok=data=>({content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data});
-      const failed=message=>({isError:true,content:[{type:'text',text:String(message).slice(0,250)}]});
+      const failed=message=>{const text=String(message).slice(0,250);const code=text==='Server not found in your workspace'?'NOT_FOUND_OR_FORBIDDEN':/already taken|Duplicate tool name/.test(text)?'DUPLICATE_REQUEST':'BUILDER_REQUEST_FAILED';return {isError:true,content:[{type:'text',text}],structuredContent:{code,message:text}};};
+      mcp.registerTool('get_authenticated_identity',{description:'Return authenticated account and credential grant without exposing the secret.',inputSchema:z.object({}),annotations:{readOnlyHint:true}},async()=>ok({account_id:principal.id,key_id:principal.key_id,scopes:principal.scopes??null,expires_at:principal.expires_at??null,legacy_unscoped:principal.scopes==null}));
+      const scoped=(name,config,fn)=>{if(allows(principal,builderScope(name)))mcp.registerTool(name,config,fn);};
       const guarded=fn=>async args=>{try{return ok(await fn(args));}catch(e){return failed(e.message||e);}};
       const myServer=async id=>{
         const {rows}=await q('SELECT * FROM servers WHERE id=$1 AND owner_id=$2',[id,principal.id]);
         if(!rows.length)throw Error('Server not found in your workspace');return rows[0];
       };
-      mcp.registerTool('list_my_servers',{
+      scoped('list_my_servers',{
         description:'List only MCP servers owned by your authenticated Foundry workspace.',
         inputSchema:z.object({})
       },guarded(async()=>{
         const {rows}=await q('SELECT id,slug,name,status,visibility FROM servers WHERE owner_id=$1 ORDER BY updated_at DESC LIMIT 100',[principal.id]);return {servers:rows};
       }));
-      mcp.registerTool('create_server',{
+      scoped('create_server',{
         description:'Create a new draft MCP server in your Foundry workspace. This does not publish it.',
         inputSchema:z.object({name:z.string().trim().min(2).max(100),slug:z.string().regex(/^[a-z][a-z0-9-]{2,48}$/),description:z.string().max(400).default('')})
       },guarded(async({name,slug,description})=>{
@@ -123,7 +126,7 @@ export function foundryMcp(principal=null){
         type:z.enum(['string','integer','number','boolean']),
         required:z.boolean().default(false)
       });
-      mcp.registerTool('add_readonly_tool',{
+      scoped('add_readonly_tool',{
         description:'Add a GET-only HTTPS tool to a server that you own. Values are allowed only in declared query/path parameters. Editing a published server keeps its live revision running until the next publish.',
         inputSchema:z.object({
           server_id:z.string().uuid(),name:z.string().regex(/^[a-z][a-z0-9_]{1,59}$/),
@@ -142,7 +145,7 @@ export function foundryMcp(principal=null){
           return {tool:rows[0],status:server.status,unpublished_changes:server.status==='published'};
         }catch(e){if(e.code==='23505')throw Error('Duplicate tool name');throw e;}
       }));
-      mcp.registerTool('import_openapi',{
+      scoped('import_openapi',{
         description:'Import OpenAPI JSON or YAML GET operations as draft MCP tools. Only public HTTPS servers and read-only GET operations are supported.',
         inputSchema:z.object({
           server_id:z.string().uuid(),base_url:z.url(),openapi_json:z.string().min(5).max(262144)
@@ -162,7 +165,7 @@ export function foundryMcp(principal=null){
         if(added){await markDraftChanged(server.id);await recordActivation('tool_added',principal.id,server.id,'native_mcp');}
         return {found:entries.length,added,status:server.status,unpublished_changes:!!added&&server.status==='published'};
       }));
-      mcp.registerTool('test_readonly_tool',{
+      scoped('test_readonly_tool',{
         description:'Run one real read-only tool against its upstream HTTPS API, only for an MCP server you own. This is a test, not a customer invocation.',
         inputSchema:z.object({server_id:z.string().uuid(),tool_name:z.string().max(60),arguments_json:z.string().max(10000).default('{}')})
       },guarded(async({server_id,tool_name,arguments_json})=>{
@@ -175,7 +178,7 @@ export function foundryMcp(principal=null){
         await recordActivation('tool_test_succeeded',principal.id,server.id,'native_mcp');
         return {ok:true,source,status:data.status,content_type:data.contentType,response:data.body.slice(0,16000)};
       }));
-      mcp.registerTool('publish_server',{
+      scoped('publish_server',{
         description:'Publish one of your MCP servers after at least one tool has been registered. Visibility may be public or private.',
         inputSchema:z.object({server_id:z.string().uuid(),visibility:z.enum(['public','private']).default('public')})
       },guarded(async({server_id,visibility})=>{
@@ -189,7 +192,7 @@ export function foundryMcp(principal=null){
         const base=(process.env.PUBLIC_URL||'').replace(/\/$/,'');
         return {status:'published',slug:server.slug,endpoint:base+'/mcp/'+server.slug,visibility,published_revision:published.version};
       }));
-      mcp.registerTool('get_server_usage',{
+      scoped('get_server_usage',{
         description:'Get only observed real tool invocation metrics for a server in your workspace; does not infer customers or revenue.',
         inputSchema:z.object({server_id:z.string().uuid()})
       },guarded(async({server_id})=>{
