@@ -6,6 +6,7 @@ on:
       - "src/**"
       - "public/**"
       - "scripts/live-browser.mjs"
+      - "scripts/live-plugin-kit.mjs"
       - ".github/workflows/live-browser.yml"
   workflow_dispatch:
 permissions:
@@ -24,6 +25,15 @@ jobs:
           npm install --no-audit --no-fund
           npm install --no-save --no-audit --no-fund playwright
           npx playwright install --with-deps chromium
+      - name: Commission C — deployed installation browser acceptance
+        env:
+          FOUNDRY_BASE_URL: https://mcp-foundry-web-production.up.railway.app
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            if node scripts/live-plugin-kit.mjs; then exit 0; fi
+            sleep 15
+          done
+          exit 1
       - name: Real browser external acceptance after Railway convergence
         env:
           FOUNDRY_BASE_URL: https://mcp-foundry-web-production.up.railway.app
