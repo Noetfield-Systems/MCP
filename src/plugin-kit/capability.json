@@ -1,0 +1,240 @@
+{
+  "schema_version": "0.3.0",
+  "standard": "UHAIL-2.0",
+  "product": {
+    "id": "mcp-foundry",
+    "name": "MCP Foundry",
+    "version": "0.1.0",
+    "homepage": "https://mcp-foundry-web-production.up.railway.app/",
+    "connect": "https://mcp-foundry-web-production.up.railway.app/agent-kit/connect.html",
+    "privacy": "https://mcp-foundry-web-production.up.railway.app/privacy",
+    "support": "https://mcp-foundry-web-production.up.railway.app/developers"
+  },
+  "source": {
+    "repository": "https://github.com/Noetfield-Systems/MCP",
+    "commit": "bd504f890efa28df18d37091141d055881b9fff0",
+    "paths": [
+      "src/mcp.mjs",
+      "src/server.mjs",
+      "public/client-config.mjs",
+      "scripts/live-native-builder.mjs",
+      "src/agent-access.mjs",
+      "src/agent-commerce.mjs"
+    ]
+  },
+  "mcp": {
+    "url": "https://mcp-foundry-web-production.up.railway.app/mcp/foundry",
+    "transport": "streamable-http",
+    "authentication": {
+      "public": "none",
+      "private": "bearer_api_key",
+      "issue": "https://mcp-foundry-web-production.up.railway.app/#studio",
+      "revoke": "https://mcp-foundry-web-production.up.railway.app/#studio",
+      "scope_model": "Scoped bearer API key; builder:read for inventory, managed:invoke for managed servers; expiry and revocation enforced. Legacy keys are broader.",
+      "required_scope": "builder:read",
+      "expires_in_seconds": 604800
+    }
+  },
+  "capabilities": [
+    {
+      "id": "get_commercial_offers",
+      "description": "Read published Foundry offers, current stated prices, and purchase routes; no charge or order is created",
+      "permission": "public",
+      "effect": "read_only",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "required": [
+          "schema",
+          "merchant",
+          "currency",
+          "offers",
+          "payment_collected"
+        ],
+        "properties": {
+          "schema": {
+            "type": "string"
+          },
+          "merchant": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "offers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "price_type",
+                "purchase"
+              ]
+            }
+          },
+          "payment_collected": {
+            "type": "boolean"
+          }
+        }
+      },
+      "example": {},
+      "readback": {
+        "method": "GET",
+        "path": "/api/agent-commerce",
+        "response_schema": {
+          "type": "object",
+          "required": [
+            "schema",
+            "merchant",
+            "currency",
+            "offers",
+            "payment_collected"
+          ],
+          "properties": {
+            "offers": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "search_servers",
+      "description": "Search published public MCP servers",
+      "permission": "public",
+      "effect": "read_only",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "slug",
+            "name"
+          ],
+          "properties": {
+            "slug": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        }
+      },
+      "example": {
+        "query": ""
+      },
+      "readback": {
+        "method": "GET",
+        "path": "/api/catalog",
+        "query_parameter": "q"
+      }
+    },
+    {
+      "id": "get_server_tools",
+      "description": "Discover the published tools of a public server",
+      "permission": "public",
+      "effect": "read_only",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string",
+            "maxLength": 80
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "slug"
+        ]
+      },
+      "output_schema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "tool_name"
+          ],
+          "properties": {
+            "tool_name": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "example": null
+    },
+    {
+      "id": "list_my_servers",
+      "description": "List the authenticated owner's MCP servers",
+      "permission": "owner_workspace_key",
+      "effect": "read_only",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "required": [
+          "servers"
+        ],
+        "properties": {
+          "servers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "slug",
+                "name",
+                "status",
+                "visibility"
+              ]
+            }
+          }
+        }
+      },
+      "example": {},
+      "readback": {
+        "method": "GET",
+        "path": "/api/servers",
+        "authentication": "owner_session"
+      },
+      "scopes": [
+        "builder:read"
+      ]
+    }
+  ],
+  "errors": {
+    "protocol": "JSON-RPC and MCP isError; invalid, expired or revoked bearer keys receive HTTP 401; ungranted scoped operations are absent or receive HTTP 403.",
+    "remediation": "Reconnect with an unrevoked owner key; never retry writes blindly"
+  },
+  "billing": "Existing Foundry account and billing only; this kit creates no purchases or entitlements.",
+  "verification_status": "source_inspected_live_retest_required",
+  "first_operation": "get_commercial_offers"
+}
