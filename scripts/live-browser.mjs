@@ -107,9 +107,9 @@ try{
  // Commission C: deployed generated bundle and functional CSP-safe browser interaction.
  await page.goto(base+'/connect',{waitUntil:'domcontentloaded',timeout:20000});
  await page.locator('a[href="/agent-kit/connect.html"]').click();
- await page.locator('#client').waitFor({state:'visible'});
+ await page.waitForFunction(()=>document.documentElement.dataset.kitReady==='true',undefined,{timeout:15000});
  await page.locator('#client').selectOption('vscode-mcp.json');
- assert.equal(await page.locator('#install').getAttribute('href'),'vscode-mcp.json');
+ await page.waitForFunction(()=>document.querySelector('#install').getAttribute('href')==='vscode-mcp.json');
  const manifest=await page.request.get(base+'/agent-kit/discovery-manifest.json');assert.equal(manifest.status(),200);
  const contract=await manifest.json();assert.equal(contract.first_operation,'get_commercial_offers');
  const config=await page.request.get(base+'/agent-kit/vscode-private.example.json');assert.equal(config.status(),200);assert.equal((await config.json()).inputs[0].password,true);
