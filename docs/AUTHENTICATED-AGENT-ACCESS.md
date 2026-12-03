@@ -3,7 +3,7 @@ Remote Streamable HTTP: https://mcp-foundry-web-production.up.railway.app/mcp/fo
 
 Public discovery: initialize, list tools, call search_servers without credentials. This is the HTTP path reported working with Dot; authenticated Dot compatibility is not established.
 
-The account owner signs into existing Studio, then uses its authenticated session to POST /api/keys:
+The account owner signs into Studio → API keys, chooses the minimum permissions and 1, 7 or 30 days, and selects Generate scoped key. The default is Builder read and test. Programmatic installation uses the same authenticated session to POST /api/keys:
 ```json
 {"label":"External agent","scopes":["builder:read","builder:write","managed:invoke"],"expires_in_seconds":86400}
 ```
@@ -17,7 +17,7 @@ The response returns the secret once. Store it in secure client credential confi
 
 Supply Authorization: Bearer <key> on every HTTP request. Missing key permits public discovery only; invalid, revoked or expired keys return 401. Insufficient managed scope returns 403. Builder discovery exposes only granted operations; duplicate slug/tool requests cannot create additional records. The reversible write is a Foundry draft/publish, not an upstream write.
 
-Dot: configure the same HTTPS endpoint. If Dot supports a secure custom Authorization header, supply the scoped credential there, then call get_authenticated_identity. If not, authenticated access is unproven; never paste a credential into conversation.
+Dot: the public HTTPS connection remains supported by the previously demonstrated discovery path. For shared ChatGPT plugins, OpenAI documents that custom API keys are not supported ([authentication requirements](https://developers.openai.com/plugins/build/auth)); dots share existing plugin permissions ([Dots FAQ](https://help.openai.com/en/articles/20001529-dots-privacy-security-and-safety-faqs)). Inbound OAuth authorization and actual owner consent through the external client are required for that authenticated path. Foundry's existing GitHub OAuth is outbound upstream authorization, not inbound MCP authentication. Do not paste a credential into conversation. An independently authorized HTTP SDK client remains the verified authenticated path.
 
 Official Node SDK client (not a claim of native Dot/Cursor compatibility):
 ```js

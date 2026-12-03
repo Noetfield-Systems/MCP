@@ -31,7 +31,7 @@
     }
   }
 }</code></pre></div>
-<p>For private server access and builder tools, create a personal API key in Studio → API keys. Add its Authorization header through the client’s supported credentials configuration. Never put real tokens into public screenshots, GitHub commits or GET URLs.</p>
+<p>For private server access and builder tools, create a scoped key in Studio → API keys. Choose Builder read and test, Builder read/write, or private managed execution, and an expiry of 1, 7 or 30 days. Add its Authorization header through a client that supports custom Bearer credentials. Never put real tokens into public screenshots, GitHub commits or GET URLs.</p>
 <div class="docs-code"><div class="docs-code-title"><span>AUTHENTICATED CLIENT EXAMPLE</span><button type="button" class="docs-copy" data-docs-copy="private">Copy template</button></div><pre><code>{
   "mcpServers": {
     "foundry": {
@@ -42,7 +42,7 @@
       }
     }
   }
-}</code></pre></div></section>
+}</code></pre></div><p>For ChatGPT plugins and dots using those connections, custom API keys are not supported by the documented plugin authentication flow. Foundry currently provides Bearer key authentication, not an inbound OAuth authorization server. Public discovery remains available; authenticated plugin access has not been exercised. <a href="https://developers.openai.com/plugins/build/auth" target="_blank" rel="noopener noreferrer">Client authentication requirements</a>.</p></section>
 <section id="native" class="docs-section"><span class="section-kicker">03 / NATIVE BUILDER</span><h2>Foundry is <em>an MCP server itself.</em></h2><p>Use a client with the personal Foundry API key and the same remote directory endpoint. Public tools remain open; authenticated tools are restricted to your own workspace.</p><div class="docs-tool-grid">
 <div><code>search_servers</code><small>Public directory search</small></div><div><code>get_server_tools</code><small>Public published tools</small></div><div><code>create_server</code><small>Make a draft server</small></div><div><code>add_readonly_tool</code><small>Register a GET tool</small></div><div><code>import_openapi</code><small>Import JSON GET operations</small></div><div><code>test_readonly_tool</code><small>Call the real upstream API</small></div><div><code>publish_server</code><small>Activate public/private endpoint</small></div><div><code>get_server_usage</code><small>Read observed tool executions</small></div></div>
 <p>Tool creation and publishing do not automatically issue tokens, move funds or perform customer API write actions. Unpublish and lifecycle controls are also available in Studio.</p></section>
