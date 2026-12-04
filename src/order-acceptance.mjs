@@ -14,3 +14,13 @@ export function validateOrderAcceptance(body){
    throw Error('ACTUAL_DELIVERY_RECEIPT_REQUIRED');
  return {delivery_reference,customer_acceptance_reference,accepted_by};
 }
+
+// Calendar dates, not appointment times. No booking is implied by a preference.
+export function validateOrderStartDate(value,now=new Date()){
+ if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))throw Error('VALID_START_DATE_REQUIRED');
+ const day=new Date(value+'T00:00:00Z');
+ if(!Number.isFinite(day.getTime())||day.toISOString().slice(0,10)!==value)throw Error('VALID_START_DATE_REQUIRED');
+ const today=now.toISOString().slice(0,10);
+ if(value<today)throw Error('START_DATE_IN_PAST');
+ return value;
+}
