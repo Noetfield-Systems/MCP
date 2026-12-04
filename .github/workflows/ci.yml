@@ -14,3 +14,21 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: npm run check
       - run: npm test
+      - name: Build and inspect the actual publication
+        run: |
+          docker build --target foundry-editorial-build -t foundry-editorial-check .
+          id=$(docker create foundry-editorial-check)
+          mkdir -p publication-check
+          docker cp "$id:/app/publication/from-api-to-agent.pdf" publication-check/
+          docker rm "$id"
+          sudo apt-get update
+          sudo apt-get install -y poppler-utils
+          pdfinfo publication-check/from-api-to-agent.pdf | grep -E 'Pages: +28$'
+          pdftotext publication-check/from-api-to-agent.pdf publication-check/manuscript.txt
+          grep -q 'Use the final launch worksheet' publication-check/manuscript.txt
+          pdffonts publication-check/from-api-to-agent.pdf
+          pdftoppm -r 90 -png publication-check/from-api-to-agent.pdf publication-check/page
+      - uses: actions/upload-artifact@v4
+        with:
+          name: foundry-editorial-publication
+          path: publication-check/
