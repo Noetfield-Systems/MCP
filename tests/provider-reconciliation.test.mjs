@@ -36,3 +36,13 @@ test('source failures and missing bindings do not become zero revenue',async()=>
  assert.equal(r.state,'PARTIAL_UNVERIFIED');assert.equal(r.currency_groups.length,0);assert.equal(r.bank_settled_revenue,null);
  assert.equal((await reconcileOrder({...row,stripe_checkout_session_id:'cs_test_x'},fixture().stripe)).state,'MISSING_LIVE_SOURCE_BINDING');
 });
+
+test('exact live hosted assessment binding reconciles even without scoped order metadata',async()=>{
+ const order={...row,amount_cents:49000,currency:'usd'};
+ const opts={session:{payment_link:'plink_1UipbzJ03eJkL57JtBvlgetv',amount_total:49000,amount_subtotal:49000,currency:'usd',metadata:{product:'mcp-foundry',offer:'shopify-auth-assessment'}},intent:{amount_received:49000,currency:'usd'},charge:{amount_captured:49000,currency:'usd',amount_refunded:10000}};
+ const verified=await reconcileOrder(order,fixture(opts).stripe);
+ assert.equal(verified.state,'PROVIDER_LIVE_CHARGE_MATCHED');assert.equal(verified.retained_charge_minor,39000);assert.equal(verified.processor_net_minor,null);
+ for(const session of [{...opts.session,payment_link:'plink_other'},{...opts.session,metadata:{product:'mcp-foundry',offer:'gadget-assessment'}},{...opts.session,amount_subtotal:1}]){
+  assert.equal((await reconcileOrder(order,fixture({...opts,session}).stripe)).state,'SESSION_MISMATCH');
+ }
+});
