@@ -27,7 +27,7 @@ export function eligibleTools(id,tools){if(!Object.hasOwn(services,id)||!Array.i
 function encryptionKey(){if(!configured())throw Error('GOOGLE_AGENT_NOT_CONFIGURED');return Buffer.from(cfg().key,'hex')}
 export function seal(value,account){const iv=randomBytes(12),c=createCipheriv('aes-256-gcm',encryptionKey(),iv);c.setAAD(Buffer.from('google-agent:'+account));const body=Buffer.concat([c.update(JSON.stringify(value),'utf8'),c.final()]);return [iv,c.getAuthTag(),body].map(b=>b.toString('base64url')).join('.')}
 export function unseal(value,account){const [iv,tag,body]=value.split('.').map(s=>Buffer.from(s,'base64url'));const c=createDecipheriv('aes-256-gcm',encryptionKey(),iv);c.setAAD(Buffer.from('google-agent:'+account));c.setAuthTag(tag);return JSON.parse(Buffer.concat([c.update(body),c.final()]).toString('utf8'))}
-function errorCode(e){const m=String(e?.message||'');return /^(GOOGLE_[A-Z_]+|INVALID_SERVICES|INVALID_SERVICE|TOOL_NOT_ALLOWED|INVALID_ARGUMENTS)$/.test(m)?m:'GOOGLE_MCP_REQUEST_FAILED'}
+function errorCode(e){const m=String(e?.message||'');return /^(GOOGLE_[A-Z_0-9]+|INVALID_SERVICES|INVALID_SERVICE|TOOL_NOT_ALLOWED|INVALID_ARGUMENTS)$/.test(m)?m:'GOOGLE_MCP_REQUEST_FAILED'}
 async function exchange(params){const c=cfg();if(!configured())throw Error('GOOGLE_AGENT_NOT_CONFIGURED');const r=await fetch('https://oauth2.googleapis.com/token',{method:'POST',redirect:'error',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({...params,client_id:c.id,client_secret:c.secret}),signal:AbortSignal.timeout(15000)});const data=await r.json();if(!r.ok||typeof data.access_token!=='string'||!Number.isFinite(data.expires_in)||data.expires_in<1)throw Error(data.error==='invalid_grant'?'GOOGLE_RECONNECT_REQUIRED':'GOOGLE_TOKEN_EXCHANGE_FAILED');return data}
 function checkScopes(granted,ids){const actual=new Set(granted);if(scopesFor(ids).some(s=>!actual.has(s)))throw Error('GOOGLE_SCOPE_NOT_GRANTED')}
 async function access(account,service){const db=await pool.connect();try{await db.query('BEGIN');const row=(await db.query('SELECT * FROM google_agent_connections WHERE account_id=$1 FOR UPDATE',[account])).rows[0];if(!row||!row.services.includes(service))throw Error('GOOGLE_SERVICE_NOT_CONNECTED');checkScopes(row.scopes,[service]);let token=unseal(row.token_cipher,account);if(Date.parse(row.expires_at)<Date.now()+60000){const fresh=await exchange({grant_type:'refresh_token',refresh_token:token.refresh});const granted=fresh.scope?fresh.scope.split(/\s+/):row.scopes;checkScopes(granted,row.services);token={access:fresh.access_token,refresh:fresh.refresh_token||token.refresh};await db.query('UPDATE google_agent_connections SET token_cipher=$2,scopes=$3,expires_at=$4 WHERE account_id=$1',[account,seal(token,account),granted,new Date(Date.now()+fresh.expires_in*1000)])}await db.query('COMMIT');return token.access}catch(e){await db.query('ROLLBACK').catch(()=>{});throw e}finally{db.release()}}
@@ -40,15 +40,44 @@ export function decodeGoogleRpc(raw,contentType,id){
  }else{const value=JSON.parse(raw);messages=Array.isArray(value)?value:[value]}
  const match=messages.find(m=>m?.id===id&&m.jsonrpc==='2.0');if(!match||match.error||!match.result)throw Error('GOOGLE_MCP_REQUEST_FAILED');return match.result;
 }
+// Google explicitly supports public tools/list. Follow the documented minimal wire contract.
+export function googleRpcRequest(method,params={},token){
+ const headers={'Content-Type':'application/json',Accept:'application/json, text/event-stream'};
+ if(token)headers.Authorization='Bearer '+token;
+ const body={jsonrpc:'2.0',id:1,method};
+ if(method!=='tools/list'||Object.keys(params).length)body.params=params;
+ return {method:'POST',redirect:'error',headers,body:JSON.stringify(body),signal:AbortSignal.timeout(20000)};
+}
+export function googleHttpError(status,reason){
+ if(reason==='SERVICE_DISABLED')return 'GOOGLE_API_NOT_ENABLED';
+ if(status===400)return 'GOOGLE_MCP_BAD_REQUEST';
+ if(status===401)return 'GOOGLE_RECONNECT_REQUIRED';
+ if(status===403)return 'GOOGLE_SCOPE_OR_POLICY_DENIED';
+ if(status===404)return 'GOOGLE_MCP_ENDPOINT_NOT_FOUND';
+ if(status===429)return 'GOOGLE_RATE_LIMITED';
+ return 'GOOGLE_MCP_HTTP_'+status;
+}
 async function rpc(service,token,method,params){
- const id=randomUUID(),r=await fetch(services[service].url,{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',Accept:'application/json, text/event-stream','MCP-Protocol-Version':'2026-07-28'},body:JSON.stringify({jsonrpc:'2.0',id,method,params:{...params,_meta:{'io.modelcontextprotocol/protocolVersion':'2026-07-28','io.modelcontextprotocol/clientInfo':{name:'MCP Foundry',version:'1.0.0'},'io.modelcontextprotocol/clientCapabilities':{}}}}),signal:AbortSignal.timeout(20000)});
- if(!r.ok){await r.body?.cancel();throw Error(r.status===401?'GOOGLE_RECONNECT_REQUIRED':r.status===403?'GOOGLE_SCOPE_OR_POLICY_DENIED':r.status===429?'GOOGLE_RATE_LIMITED':'GOOGLE_MCP_REQUEST_FAILED')}
- const reader=r.body.getReader(),decoder=new TextDecoder();let size=0,raw='';try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>500000)throw Error('GOOGLE_RESULT_TOO_LARGE');raw+=decoder.decode(value,{stream:true});if((r.headers.get('content-type')||'').includes('text/event-stream')){try{return decodeGoogleRpc(raw,'text/event-stream',id)}catch{}}}raw+=decoder.decode();return decodeGoogleRpc(raw,r.headers.get('content-type')||'',id)}finally{await reader.cancel().catch(()=>{})}
+ let r;try{r=await fetch(services[service].url,googleRpcRequest(method,params,token))}catch(e){throw Error(e.name==='TimeoutError'?'GOOGLE_MCP_TIMEOUT':'GOOGLE_MCP_NETWORK_ERROR')}
+ const reader=r.body?.getReader();if(!reader)throw Error(googleHttpError(r.status));
+ const decoder=new TextDecoder();let size=0,raw='';
+ try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>500000)throw Error('GOOGLE_RESULT_TOO_LARGE');raw+=decoder.decode(value,{stream:true});if(r.ok&&(r.headers.get('content-type')||'').includes('text/event-stream')){try{return decodeGoogleRpc(raw,'text/event-stream',1)}catch{}}}
+ raw+=decoder.decode();
+ if(!r.ok){let reason;try{reason=JSON.parse(raw).error?.details?.find(d=>d.reason==='SERVICE_DISABLED')?.reason}catch{}throw Error(googleHttpError(r.status,reason))}
+ try{return decodeGoogleRpc(raw,r.headers.get('content-type')||'',1)}catch{throw Error('GOOGLE_MCP_INVALID_RPC_RESPONSE')}
+ }finally{await reader.cancel().catch(()=>{})}
+}
+export async function discoverGoogleTools(service){
+ if(!Object.hasOwn(services,service))throw Error('INVALID_SERVICE');
+ const live=await rpc(service,null,'tools/list',{});
+ if(!Array.isArray(live.tools))throw Error('GOOGLE_MCP_INVALID_TOOL_CATALOG');
+ return {service,tools:eligibleTools(service,live.tools),source:'Google Workspace MCP',mode:'read-only',partial:!!live.nextCursor,authorization_verified:false};
 }
 async function execute(account,service,tool,args){
  if(!Object.hasOwn(services,service))throw Error('INVALID_SERVICE');if(tool&&!services[service].tools.includes(tool))throw Error('TOOL_NOT_ALLOWED');if(tool&&(!args||typeof args!=='object'||Array.isArray(args)||JSON.stringify(args).length>30000))throw Error('INVALID_ARGUMENTS');
- try{const token=await access(account,service),live=await rpc(service,token,'tools/list',{}),tools=eligibleTools(service,live.tools);
- if(!tool){await receipt(account,service,'tools/list','success');return {service,tools,source:'Google Workspace MCP',mode:'read-only',partial:!!live.nextCursor}}
+ try{const row=(await q('SELECT services FROM google_agent_connections WHERE account_id=$1',[account])).rows[0];if(!row?.services.includes(service))throw Error('GOOGLE_SERVICE_NOT_CONNECTED');const discovery=await discoverGoogleTools(service),tools=discovery.tools;
+ if(!tool){await receipt(account,service,'tools/list','success');return discovery}
+ const token=await access(account,service);
  if(!tools.some(t=>t.name===tool))throw Error('TOOL_NOT_ALLOWED');const result=await rpc(service,token,'tools/call',{name:tool,arguments:args});
  if(result.resultType==='input_required')throw Error('GOOGLE_APPROVAL_REQUIRED');
  if(JSON.stringify(result).length>300000)throw Error('GOOGLE_RESULT_TOO_LARGE');await receipt(account,service,tool,result.isError?'provider_error':'success');return {service,tool,result,source:'Google Workspace MCP',untrusted_content:true};
@@ -56,6 +85,7 @@ async function execute(account,service,tool,args){
 }
 export function googleAgentRouter({auth}){const r=express.Router();const base='/api/integrations/google-agent';r.use(base,(_req,res,next)=>{res.set('Cache-Control','no-store');next()});
  r.get(base+'/catalog',(_req,res)=>res.json({configured:configured(),services:Object.values(services),mcp_endpoint:origin+'/mcp/google-workspace',mode:'read-only',approval_mode:'provider-limited-self-mode'}));
+ r.get(base+'/discovery/:service',async(req,res)=>{try{res.json(await discoverGoogleTools(req.params.service))}catch(e){res.status(502).json({error:errorCode(e)})}});
  r.get(base+'/status',auth,async(req,res)=>{const row=(await q('SELECT services,scopes,expires_at,updated_at FROM google_agent_connections WHERE account_id=$1',[req.user.id])).rows[0];const receipts=(await q('SELECT service,operation,outcome,created_at FROM google_agent_receipts WHERE account_id=$1 ORDER BY created_at DESC LIMIT 12',[req.user.id])).rows;res.json({configured:configured(),connection:row||null,receipts})});
  r.post(base+'/connect',auth,async(req,res)=>{if(!configured())return res.status(503).json({error:'GOOGLE_AGENT_NOT_CONFIGURED'});if(req.get('host')!=='mcp.noetfield.com')return res.status(409).json({error:'USE_CANONICAL_DOMAIN'});let ids;try{ids=selectServices(req.body?.services)}catch{return res.status(400).json({error:'INVALID_SERVICES'})}const session=await sessionAccount(req);if(!session)return res.status(401).json({error:'LOGIN_REQUIRED'});const state=random(),verifier=random();await q('DELETE FROM google_agent_flows WHERE expires_at<now() OR account_id=$1',[req.user.id]);await q("INSERT INTO google_agent_flows(state_hash,account_id,session_hash,verifier,services,expires_at) VALUES($1,$2,$3,$4,$5,now()+interval '10 minutes')",[digest(state),req.user.id,session.sessionHash,verifier,ids]);const url=new URL('https://accounts.google.com/o/oauth2/v2/auth');url.search=new URLSearchParams({client_id:cfg().id,redirect_uri:callback,response_type:'code',scope:scopesFor(ids).join(' '),state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',access_type:'offline',prompt:'consent select_account',include_granted_scopes:'false'});res.json({authorize_url:url.href})});
  r.get(base+'/callback',async(req,res)=>{res.set('Referrer-Policy','no-referrer');const redirect=code=>res.redirect(303,'/google-workspace?status='+code);try{if(req.get('host')!=='mcp.noetfield.com')return redirect('INVALID_HOST');const session=await sessionAccount(req);const state=req.query.state;if(!session||typeof state!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(state))return redirect('INVALID_STATE');const flow=(await q('DELETE FROM google_agent_flows WHERE state_hash=$1 AND account_id=$2 AND session_hash=$3 AND expires_at>now() RETURNING *',[digest(state),session.account.id,session.sessionHash])).rows[0];if(!flow)return redirect('INVALID_STATE');if(req.query.error||typeof req.query.code!=='string'||req.query.code.length>2048)return redirect('AUTH_CANCELLED');const data=await exchange({code:req.query.code,code_verifier:flow.verifier,grant_type:'authorization_code',redirect_uri:callback});const granted=typeof data.scope==='string'?data.scope.split(/\s+/):scopesFor(flow.services);checkScopes(granted,flow.services);if(typeof data.refresh_token!=='string'||!data.refresh_token)throw Error('GOOGLE_RECONNECT_REQUIRED');await q('INSERT INTO google_agent_connections(account_id,services,scopes,token_cipher,expires_at) VALUES($1,$2,$3,$4,$5) ON CONFLICT(account_id) DO UPDATE SET services=excluded.services,scopes=excluded.scopes,token_cipher=excluded.token_cipher,expires_at=excluded.expires_at,updated_at=now()',[session.account.id,flow.services,granted,seal({access:data.access_token,refresh:data.refresh_token},session.account.id),new Date(Date.now()+data.expires_in*1000)]);return redirect('CONNECTED')}catch(e){return redirect(errorCode(e))}});
