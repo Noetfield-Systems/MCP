@@ -10,7 +10,7 @@ The guided [Agent Launch Kit](/launch) reuses existing authenticated APIs for re
 
 **Your API. Everywhere AI Works.** An independent commercial developer platform for building, hosting, testing, publishing, operating, and ultimately selling real Model Context Protocol integrations.
 
-[Production application](https://mcp-foundry-web-production.up.railway.app) · [Public directory MCP](https://mcp-foundry-web-production.up.railway.app/mcp/foundry) · [Product strategy](docs/PRODUCT.md) · [Architecture](docs/ARCHITECTURE.md) · [Strategy V3: commercial and execution priorities](docs/STRATEGY-PRIORITIES-2026-11-18.md) · [legacy 100-initiative backlog](docs/GROWTH-AND-ROADMAP.md)
+[Production application](https://mcp.noetfield.com) · [Public directory MCP](https://mcp.noetfield.com/mcp/foundry) · [Product strategy](docs/PRODUCT.md) · [Architecture](docs/ARCHITECTURE.md) · [Strategy V3: commercial and execution priorities](docs/STRATEGY-PRIORITIES-2026-11-18.md) · [legacy 100-initiative backlog](docs/GROWTH-AND-ROADMAP.md)
 
 ## GA acceptance: customer delivery, real restore drill and named hosts (18 Nov 2026)
 
@@ -44,12 +44,12 @@ Our commercial wedge is the **working AI integration delivered to an API busines
 ## Commercial Clinic V4 — buyer outcomes, reliability and distribution (18 Nov 2026)
 The current product is an independent **AI-access integration service**, not a generic promise to convert every website. The [Commercial Clinic strategic blueprint](docs/MCP-FOUNDRY-COMMERCIAL-CLINIC-2026-11-18.md) documents 10 hypothetical buyer scenarios, competitor patterns, bounded offers, honest current limits and a revenue-first operating scorecard. The [Sales Clinic Playbook](docs/SALES-CLINIC-PLAYBOOK.md) defines diagnostic selling, qualification, negotiation and service acceptance. The [Reliability and Delivery Contract](docs/RELIABILITY-AND-DELIVERY.md) separates stored PostgreSQL state from MCP transport sessions, third-party source uptime and unverified backup/SLA promises.
 
-**New customer acquisition asset:** [Free API Agent Readiness Assessment](https://mcp-foundry-web-production.up.railway.app/readiness) (route added on this branch; only call it live once deployed): no registration needed, six-step browser-only self-assessment, 12-point printable checklist and an optional consented enquiry through the **existing** pilot lead pipeline. This does not automatically create a paid order. Existing CA$199 Quickstart and scoped from CA$799 Launch stay unchanged.
+**New customer acquisition asset:** [Free API Agent Readiness Assessment](https://mcp.noetfield.com/readiness) (route added on this branch; only call it live once deployed): no registration needed, six-step browser-only self-assessment, 12-point printable checklist and an optional consented enquiry through the **existing** pilot lead pipeline. This does not automatically create a paid order. Existing CA$199 Quickstart and scoped from CA$799 Launch stay unchanged.
 
 ## ICP Research CRM & Solution Blueprints (18 Nov 2026)
 - [Twenty real researched API business accounts](data/researched-prospects.json) with public API docs, contact channels, native MCP position and individual outreach drafts. **Research records are not customer endorsements, active leads, messages sent, or paid contracts.**
-- [Private Operator Desk](https://mcp-foundry-web-production.up.railway.app/operator) now has an operator-protected prospect CRM backed by the existing Foundry PostgreSQL service. Research rows are upserted only once and never overwrite manual outreach stages. CSV export is operator-protected; marking `contacted` requires a recorded real contact receipt.
-- [Ten industry Solution Blueprints](https://mcp-foundry-web-production.up.railway.app/blueprints) (route introduced in this release) explain candidate tools, customer task and acceptance, without pretending client projects exist.
+- [Private Operator Desk](https://mcp.noetfield.com/operator) now has an operator-protected prospect CRM backed by the existing Foundry PostgreSQL service. Research rows are upserted only once and never overwrite manual outreach stages. CSV export is operator-protected; marking `contacted` requires a recorded real contact receipt.
+- [Ten industry Solution Blueprints](https://mcp.noetfield.com/blueprints) (route introduced in this release) explain candidate tools, customer task and acceptance, without pretending client projects exist.
 - [MCP Doctor engineering and commercial manual](docs/MCP-DOCTOR-ENGINEERING-2026-11-18.md) converts study into a reusable codebase inspection, tool-curation, evaluation and buyer-discovery practice.
 
 ## What is real now?
@@ -64,7 +64,7 @@ The current product is an independent **AI-access integration service**, not a g
 
 ## Commercial and builder growth surfaces
 
-Foundry now has focused, English-only paths for [business API owners](https://mcp-foundry-web-production.up.railway.app/solutions), [Web3 and onchain data builders](https://mcp-foundry-web-production.up.railway.app/web3), and [developers, agencies and community partners](https://mcp-foundry-web-production.up.railway.app/collaborate). These pages use the same isolated Foundry product and authenticated Studio—no other Noetfield venture is merged.
+Foundry now has focused, English-only paths for [business API owners](https://mcp.noetfield.com/solutions), [Web3 and onchain data builders](https://mcp.noetfield.com/web3), and [developers, agencies and community partners](https://mcp.noetfield.com/collaborate). These pages use the same isolated Foundry product and authenticated Studio—no other Noetfield venture is merged.
 
 Two additional source-backed onboarding templates use **DEX Screener's public read-only API** and the **World Bank public country metadata API**. Provider rate limits and terms apply; these are examples, not a claim of API-provider sponsorship or a customer deployment.
 
@@ -86,18 +86,18 @@ The backend never silently uses an in-memory customer database. `/healthz` check
 ## Build in two ways
 **Browser** — open Studio, register, create server, import or add GET tool, test and publish.
 
-**From an MCP client** — register in Studio and generate an API key in the API keys tab; then attach `https://mcp-foundry-web-production.up.railway.app/mcp/foundry` with Bearer authentication. The authenticated tool list enables natural-language server creation, importing and publishing. Public discovery requires no key.
+**From an MCP client** — register in Studio and generate an API key in the API keys tab; then attach `https://mcp.noetfield.com/mcp/foundry` with Bearer authentication. The authenticated tool list enables natural-language server creation, importing and publishing. Public discovery requires no key.
 
 ## Fastest path to a working MCP server
-1. Create a free account in [Studio](https://mcp-foundry-web-production.up.railway.app/#studio).
+1. Create a free account in [Studio](https://mcp.noetfield.com/#studio).
 2. Choose one real-source GitHub / Hacker News starter template. This atomically creates an owned draft server with the appropriate tool and schema.
 3. Open **Test**, run the example input against the live upstream API, then **Publish** and copy your own remote MCP URL.
-4. For a custom API integration, use the public [implementation enquiry](https://mcp-foundry-web-production.up.railway.app/#implementation). It stores the requested scope and permission to contact; it is not a checkout or an invented paid order.
+4. For a custom API integration, use the public [implementation enquiry](https://mcp.noetfield.com/#implementation). It stores the requested scope and permission to contact; it is not a checkout or an invented paid order.
 
-See [Commercial Launch Contract](docs/COMMERCIAL-LAUNCH.md) for the qualified lead workflow and the verified-payment boundary. [Privacy notice](https://mcp-foundry-web-production.up.railway.app/privacy).
+See [Commercial Launch Contract](docs/COMMERCIAL-LAUNCH.md) for the qualified lead workflow and the verified-payment boundary. [Privacy notice](https://mcp.noetfield.com/privacy).
 
 ## Official MCP Registry distribution
-The canonical remote-only manifest is [server.json](server.json), also served unchanged from [the live manifest](https://mcp-foundry-web-production.up.railway.app/server.json) and [well-known discovery](https://mcp-foundry-web-production.up.railway.app/.well-known/mcp/server.json).
+The canonical remote-only manifest is [server.json](server.json), also served unchanged from [the live manifest](https://mcp.noetfield.com/server.json) and [well-known discovery](https://mcp.noetfield.com/.well-known/mcp/server.json).
 The workflow [publish-registry.yml](.github/workflows/publish-registry.yml) uses the official publisher pinned to v1.8.1, Sigstore artifact verification, GitHub Actions OIDC and an exact official Registry API readback. No long-lived GitHub PAT or fictional npm package is required. An unsuccessful Registry action does **not** affect the existing production MCP endpoint or customer tools.
 Verify a listed release only via the real Registry API record for `io.github.Noetfield-Systems/mcp-foundry` (version `0.1.0`). A GitHub manifest, passing unit tests or a CI run that never reached the readback stage are not proof of registry publication.
 
@@ -105,7 +105,7 @@ Verify a listed release only via the real Registry API record for `io.github.Noe
 Your Studio can now rename and describe servers, edit/remove tools, unpublish a public or private endpoint instantly, and delete no-longer-needed MCP servers. Changing a tool stages an editable draft while the last published revision stays live. Explicit republish swaps to the tested draft; Unpublish and Delete deliberately revoke access. The directory lists only published tool snapshots.
 
 ## Private commercial operations
-[Operator Desk](https://mcp-foundry-web-production.up.railway.app/operator) shows genuine account/server usage counts and consented implementation enquiry records. Configure a long random `FOUNDRY_ADMIN_TOKEN` in the Railway service (never in GitHub), then enter it once into the Desk. The token stays in page memory and is not stored in browser storage. Lead status is an operator classification, not a paid receipt. Without the secret the endpoint fails closed.
+[Operator Desk](https://mcp.noetfield.com/operator) shows genuine account/server usage counts and consented implementation enquiry records. Configure a long random `FOUNDRY_ADMIN_TOKEN` in the Railway service (never in GitHub), then enter it once into the Desk. The token stays in page memory and is not stored in browser storage. Lead status is an operator classification, not a paid receipt. Without the secret the endpoint fails closed.
 
 ## OAuth connections and MCP Apps\n\nA constrained GitHub OAuth authorization-code PKCE connector exists for explicitly private MCP servers with encrypted server-side tokens. It remains disabled until a dedicated Foundry GitHub OAuth App client ID/secret and an AES-GCM encryption key are configured. No third-party consent or live account connection is simulated. See [OAuth Connections](docs/OAUTH-CONNECTIONS.md).\n\nThe Foundry MCP endpoint also implements the official MCP Apps Tool + UI Resource extension and returns a self-contained interactive host View. It requires a compatible MCP Apps host. See [MCP Apps](docs/MCP-APPS.md).\n\n## Premium product experience and 100-question acceptance
 
