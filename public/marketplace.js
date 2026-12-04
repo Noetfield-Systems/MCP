@@ -44,10 +44,18 @@ $('#market-form').addEventListener('submit',async e=>{e.preventDefault();const f
  const r=await api('/api/servers/'+encodeURIComponent(id)+'/listing',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  $('#market-publish-status').textContent='Your published server is now listed. Publisher identity is not independently verified.';await refresh();await showDetails(r.slug);
  }catch(x){$('#market-publish-status').textContent='Listing not saved: '+x.message;}finally{button.disabled=false;}});
+let curatedKind='all';
+function filterCurated(){
+ const query=$('#curated-query').value.trim().toLowerCase();let total=0;
+ document.querySelectorAll('.fd-curated-grid .integration-card[data-curated-kind]').forEach(card=>{const visible=(curatedKind==='all'||card.dataset.curatedKind===curatedKind)&&card.textContent.toLowerCase().includes(query);card.hidden=!visible;if(visible)total++});
+ $('#curated-count').textContent=total?total+' matching catalog item'+(total===1?'':'s'):'No matching catalog items. Try another search or filter.';
+}
+$('#curated-query').addEventListener('input',filterCurated);
+document.querySelectorAll('[data-curated-filter]').forEach(button=>button.addEventListener('click',()=>{curatedKind=button.dataset.curatedFilter;document.querySelectorAll('[data-curated-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));filterCurated()}));
 async function loadCurated(){
  const target=$('#curated-starters');if(!target)return;
  const marks={hacker_news:'HN',github_repository:'GH',github_profile:'GH',dexscreener_market:'DEX',world_bank_countries:'WB',currency_reference:'FX',npm_package:'npm',pypi_package:'Py',book_catalog:'ISBN'};
- try{const data=await api('/api/templates');target.innerHTML=data.templates.map(t=>'<article class="integration-card"><div class="integration-card-top"><span class="integration-mark mark-dev" aria-hidden="true">'+esc(marks[t.id]||'API')+'</span><span class="integration-state starter">API starter</span></div><span class="integration-type">'+esc(t.category)+'</span><h3>'+esc(t.name)+'</h3><p>'+esc(t.description)+'</p><a href="/?starter='+encodeURIComponent(t.id)+'#studio">Build from starter ↗</a></article>').join('');}
+ try{const data=await api('/api/templates');target.innerHTML=data.templates.map(t=>'<article class="integration-card" data-curated-kind="starter"><div class="integration-card-top"><span class="integration-mark mark-dev" aria-hidden="true">'+esc(marks[t.id]||'API')+'</span><span class="integration-state starter">API starter</span></div><span class="integration-type">'+esc(t.category)+'</span><h3>'+esc(t.name)+'</h3><p>'+esc(t.description)+'</p><a href="/?starter='+encodeURIComponent(t.id)+'#studio">Build from starter ↗</a></article>').join('');}
  catch{target.innerHTML='<p role="status">Starter catalog is temporarily unavailable. <a href="/#studio">Open Studio</a> to try again.</p>';}
 }
-loadCurated();load();
+filterCurated();loadCurated().then(filterCurated);load();

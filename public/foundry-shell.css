@@ -61,3 +61,5 @@ html[data-foundry-theme] .integration-grid:has(>.integration-card:nth-child(5)){
 html[data-foundry-theme] .integration-grid:has(>.integration-card:nth-child(5))>.integration-featured{grid-column:span 1}
 @media(max-width:760px){html[data-foundry-theme] .market-search{grid-template-columns:1fr 1fr}html[data-foundry-theme] .market-search>#market-query{grid-column:1/-1}html[data-foundry-theme] .integration-grid:has(>.integration-card:nth-child(5)){grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:440px){html[data-foundry-theme] .market-search{grid-template-columns:1fr}html[data-foundry-theme] .integration-grid:has(>.integration-card:nth-child(5)){grid-template-columns:1fr}}
+
+/* V5 page-specific craft lives in product-craft.css; the common shell stays authoritative. */
