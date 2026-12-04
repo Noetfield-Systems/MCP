@@ -160,6 +160,11 @@ async function load(){
  displayStats(stats);displayLeads(leads.leads);displayFunnel(funnel);displayOrders(orders.orders);displayOpportunities(opportunities.applications,opportunities.counts);
  displayInvestorEvidence(evidence);
  displayProspects(prospects.prospects||[]);
+ const readerBody=$('#operator-publication-readers');
+ try{
+  const {readers}=await operatorRequest('GET','/api/admin/publication-readers');
+  readerBody.innerHTML=readers.length?readers.map(r=>'<tr><td>'+escapeHtml(r.full_name)+'<small>'+escapeHtml(r.email)+'</small></td><td>'+escapeHtml(r.company)+'<small>'+escapeHtml(r.job_title)+'</small></td><td>'+escapeHtml(r.publication)+'<small>'+escapeHtml(r.updated_at)+'</small></td><td>'+escapeHtml(Object.entries(r.attribution||{}).map(([k,v])=>k+': '+v).join(' / '))+'</td><td>'+escapeHtml(r.marketing_consent?'Opted in':'No opt in')+'</td></tr>').join(''):'<tr><td colspan="5">No recorded publication requests</td></tr>';
+ }catch{readerBody.textContent='Publication reader records unavailable.';}
  $('#order-lead-id').innerHTML=leads.leads.map(l=>'<option value="'+escapeHtml(l.id)+'">'+escapeHtml(l.contact_name)+' — '+escapeHtml(l.company||l.email)+'</option>').join('');
  $('#operator-order-form button[type=submit]').disabled=!leads.leads.length;
  $('#operator-action-feedback').textContent='Observed as of '+new Date().toLocaleString();
