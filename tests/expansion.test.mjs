@@ -120,3 +120,17 @@ test('delivery scheduling accepts real future calendar dates and rejects impossi
  for(const v of ['2026-02-30','2027-02-29','2027-13-01','2027-01-01T12:00:00Z',null,123])assert.throws(()=>validateOrderStartDate(v,now),/VALID_START_DATE_REQUIRED/);
  assert.throws(()=>validateOrderStartDate('2026-12-03',now),/START_DATE_IN_PAST/);
 });
+
+test('signed live charge refund events record cumulative partial and full amounts without arithmetic double counting',async()=>{
+ const calls=[];const client={query:async(sql,args)=>{calls.push({sql,args});return {rowCount:1}}};
+ const charge={livemode:true,payment_intent:'pi_reference',currency:'usd',amount:49000,amount_refunded:10000,refunded:false};
+ const event=(x={},live=true)=>({type:'charge.refunded',livemode:live,data:{object:{...charge,...x}}});
+ assert.equal(await applyPilotWebhook(client,event()),true);
+ assert.match(calls[0].sql,/GREATEST\(COALESCE\(refunded_cents,0\),\$2\)/);
+ assert.deepEqual(calls[0].args,['pi_reference',10000,'usd',49000]);
+ await applyPilotWebhook(client,event({amount_refunded:49000,refunded:true}));
+ assert.equal(calls[1].args[1],49000);assert.match(calls[1].sql,/CASE WHEN \$2=amount_cents THEN 'refunded'/);
+ assert.equal(await applyPilotWebhook(client,event({amount_refunded:49001})),false);
+ assert.equal(await applyPilotWebhook(client,event({},false)),false);
+ assert.equal(calls.length,2);
+});
