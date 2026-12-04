@@ -289,6 +289,34 @@ try{
  const labViewport=await page.evaluate(()=>({screen:innerWidth,content:document.documentElement.scrollWidth}));
  assert.ok(labViewport.content<=labViewport.screen+3,'Lab mobile layout has no horizontal overflow: '+JSON.stringify(labViewport));
  await page.screenshot({path:'artifacts/foundry-lab-mobile.png',fullPage:true,animations:'disabled'});
+ // Judge.me activation: test the actual account handoff without claiming merchant consent.
+ await page.request.post(base+'/api/auth/logout',{data:{}});
+ await page.goto(base+'/judgeme.html',{waitUntil:'domcontentloaded',timeout:20000});
+ await page.locator('#jm-auth').waitFor({state:'visible',timeout:15000});
+ assert.equal(await page.locator('#mode-login').getAttribute('aria-pressed'),'true');
+ await page.locator('#mode-register').click();
+ assert.equal(await page.locator('#jm-password').getAttribute('autocomplete'),'new-password');
+ await page.locator('#mode-login').click();
+ await page.screenshot({path:'artifacts/judgeme-mobile-signin.png',fullPage:true,animations:'disabled'});
+ const jmViewport=await page.evaluate(()=>({screen:innerWidth,content:document.documentElement.scrollWidth}));
+ assert.ok(jmViewport.content<=jmViewport.screen+3,'Judge.me mobile layout has no horizontal overflow');
+ await page.locator('#jm-email').fill(email);
+ await page.locator('#jm-password').fill(password);
+ await page.locator('#auth-submit').click();
+ await page.locator('#store-action').waitFor({state:'visible',timeout:15000});
+ await page.waitForFunction(()=>/Authorize Judge.me|temporarily unavailable/.test(document.querySelector('#status')?.textContent||''),undefined,{timeout:15000});
+ assert.equal(new URL(page.url()).pathname,'/judgeme.html','login stays in integration setup');
+ assert.equal(await page.locator('#account-action').isVisible(),false);
+ const jm=await (await page.request.get(base+'/api/integrations/judgeme/status')).json();
+ assert.equal(jm.connected,false,'fresh fixture has no merchant grant');
+ assert.equal(await page.locator('#connect').isEnabled(),jm.configured);
+ for(const width of [390,768,1440]){
+   await page.setViewportSize({width,height:900});
+   const sizes=await page.evaluate(()=>({screen:innerWidth,content:document.documentElement.scrollWidth}));
+   assert.ok(sizes.content<=sizes.screen+3,'Judge.me no overflow at '+width);
+ }
+ await page.screenshot({path:'artifacts/judgeme-desktop-store.png',fullPage:true,animations:'disabled'});
+ console.log('JUDGEME_INLINE_AUTH_BROWSER_PASS '+JSON.stringify({configured:jm.configured,connected:false,viewports:[390,768,1440],same_page:true}));
  assert.deepEqual(errors,[],'no uncaught production browser JavaScript error');
  console.log(JSON.stringify({result:'PASS',type:'REAL_CHROMIUM',signup:'PASS',starter:'PASS',overview:'PASS',source_test:'PASS',premium_hero:'PASS',canonical_12_page_design:'PASS',tablet_12_page_design:'PASS',two_market_growth:'PASS',partner_roles:'PASS',openapi_yaml_preview:'PASS',openapi_yaml_import:'PASS',faq:'PASS',mobile_menu:'PASS',published:'PASS',client_config:'PASS',scoped_key_studio:'PASS',observed_activation:'PASS',operator_scope:'PASS',mobile:'PASS',external_customer:false}));
 }finally{
