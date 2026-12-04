@@ -97,8 +97,8 @@ app.all('/mcp/:slug',async(req,res,next)=>{
 });
 
 app.post('/api/stripe/webhook',express.raw({type:'application/json'}),async(req,res)=>{
-  if(!stripe||!process.env.STRIPE_WEBHOOK_SECRET)return j(res,503,'BILLING_NOT_CONFIGURED');
-  let event;try{event=stripe.webhooks.constructEvent(req.body,req.get('stripe-signature')||'',process.env.STRIPE_WEBHOOK_SECRET);}catch{return j(res,400,'INVALID_WEBHOOK_SIGNATURE');}
+  if(!process.env.STRIPE_WEBHOOK_SECRET)return j(res,503,'BILLING_NOT_CONFIGURED');
+  let event;try{event=Stripe.webhooks.constructEvent(req.body,req.get('stripe-signature')||'',process.env.STRIPE_WEBHOOK_SECRET);}catch{return j(res,400,'INVALID_WEBHOOK_SIGNATURE');}
   const client=await pool.connect();
   try{
     await client.query('BEGIN');
