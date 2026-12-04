@@ -104,6 +104,57 @@ try{
      await page.screenshot({path:'artifacts/foundry-'+label+'-mobile.png',fullPage:true,animations:'disabled'});
    }
  }
+ // Commerce release acceptance: exercise canonical public identity, not just infrastructure URL.
+ // This reads the four published checkout destinations; it does not create a checkout or charge.
+ const commerceBase='https://mcp.noetfield.com';
+ const commerceExpected=[
+  ['shopify_token_review','shopify-auth-assessment','USD',49000,'https://buy.stripe.com/28E9AU6v6ci84ie7iY1Nu0k','US$490'],
+  ['shopify_token_review','shopify-auth-assessment','CAD',69000,'https://buy.stripe.com/9B64gAf1Cfuk3ea9r61Nu0m','CA$690'],
+  ['gadget_dependency_review','gadget-assessment','USD',75000,'https://buy.stripe.com/9B6eVebPq5TKcOKbze1Nu0l','US$750'],
+  ['gadget_dependency_review','gadget-assessment','CAD',105000,'https://buy.stripe.com/28EcN6cTugyoaGCfPu1Nu0n','CA$1,050']
+ ];
+ for(const width of [1440,390]){
+  await page.setViewportSize({width,height:844});
+  const response=await page.goto(commerceBase+'/commerce',{waitUntil:'domcontentloaded',timeout:30000});
+  assert.equal(response.status(),200,'canonical commerce is live');
+  assert.equal(new URL(page.url()).origin,commerceBase,'branded production identity retained');
+  assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'),commerceBase+'/commerce');
+  const offerSection=page.locator('#commerce-offers');
+  await offerSection.waitFor({state:'visible',timeout:15000});
+  for(const [,,currency,,url,label] of commerceExpected){
+   const cta=offerSection.locator('a[href="'+url+'"]');
+   assert.equal(await cta.count(),1,'one prominent '+currency+' checkout handoff per assessment');
+   assert.ok(await cta.isVisible(),'checkout handoff visible at viewport '+width);
+   assert.ok((await cta.innerText()).includes(label),'human display price matches '+label);
+  }
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+3),'commerce horizontal overflow at '+width);
+  await page.screenshot({path:'artifacts/foundry-commerce-'+width+'.png',fullPage:true,animations:'disabled'});
+ }
+ const commerceCatalogResponse=await page.request.get(commerceBase+'/api/agent-commerce');
+ assert.equal(commerceCatalogResponse.status(),200);
+ const commerceCatalog=await commerceCatalogResponse.json();
+ assert.equal(commerceCatalog.payment_collected,false);
+ const commerceDiscoveryResponse=await page.request.get(commerceBase+'/llms.txt');
+ assert.equal(commerceDiscoveryResponse.status(),200);
+ assert.match(commerceDiscoveryResponse.headers()['content-type']??'',/^text\/plain/i);
+ const commerceDiscovery=await commerceDiscoveryResponse.text();
+ for(const [problem,id,currency,price,url] of commerceExpected){
+  const offer=commerceCatalog.commerce_offers.find(o=>o.id===id);
+  assert.ok(offer,'catalog includes '+id);
+  const option=offer.currency_options.find(o=>o.currency===currency);
+  assert.equal(option.price_minor,price);
+  assert.equal(option.purchase.url,url);
+  assert.ok(commerceDiscovery.includes(url),'public discovery includes checkout handoff');
+  const response=await page.request.post(commerceBase+'/api/agent-commerce/recommend',{data:{commerce_problem:problem,currency}});
+  assert.equal(response.status(),200);
+  const result=await response.json();
+  assert.equal(result.route,id);assert.equal(result.selected_currency,currency);
+  assert.equal(result.price_minor,price);assert.equal(result.next_url,url);
+  assert.equal(result.payment_collected,false);assert.equal(result.booking_confirmed,false);
+ }
+ const badCommerce=await page.request.post(commerceBase+'/api/agent-commerce/recommend',{data:{commerce_problem:'unknown',currency:'USD'}});
+ assert.equal(badCommerce.status(),400,'invalid commercial recommendation rejected');
+ console.log('COMMERCE_CANONICAL_READBACK_PASS '+JSON.stringify({offers:2,checkout_handoffs:4,viewports:[1440,390],catalog:true,recommendation:true,discovery:true,hosted_checkout_opened:false,payment_collected:false}));
  // Commission C: deployed generated bundle and functional CSP-safe browser interaction.
  await page.goto(base+'/connect',{waitUntil:'domcontentloaded',timeout:20000});
  await page.locator('a[href="/agent-kit/connect.html"]').click();
