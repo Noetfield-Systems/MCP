@@ -50,9 +50,9 @@ const run=async()=>{
   assert.equal(manifestResponse.status,200,'official manifest HTTP 200');
   const expected=JSON.parse(readFileSync(new URL('../server.json',import.meta.url),'utf8'));
   assert.deepEqual(await manifestResponse.json(),expected,'live manifest byte-equivalent JSON to repository canonical metadata');
-  assert.equal(expected.remotes[0].url,base+'/mcp/foundry','remote URL matches deployed MCP endpoint');
+  assert.equal(expected.remotes[0].url,'https://mcp.noetfield.com/mcp/foundry','registry URL is the branded public endpoint');
   const client=new Client({name:'foundry-live-smoke',version:'0.1.0'},{versionNegotiation:{mode:'auto'}});
-  const transport=new StreamableHTTPClientTransport(new URL(base+'/mcp/foundry'));
+  const transport=new StreamableHTTPClientTransport(new URL(expected.remotes[0].url));
   try{
     await client.connect(transport);
     const listed=await client.listTools();
