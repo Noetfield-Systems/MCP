@@ -80,5 +80,10 @@ test('hosted assessment reconciliation admits only exact paid live payment links
  assert.equal(await applyHostedAssessmentWebhook(client,event(session)),true);
  assert.ok(statements[0].sql.includes('ON CONFLICT(email) DO NOTHING'));
  assert.ok(statements[2].sql.includes('ON CONFLICT(stripe_checkout_session_id) DO NOTHING'));
- assert.equal(statements[2].args[3],49000);assert.equal(statements[2].args[5],session.id);
+ assert.equal(statements[2].args[3],49000);assert.equal(statements[2].args[5],session.id);assert.equal(statements[2].args[7],'usd');
+ statements.length=0;
+ const canadian={...session,payment_link:'plink_1UipkkJ03eJkL57JfqBLOKmt',currency:'cad',amount_total:69000,amount_subtotal:69000};
+ await assert.rejects(()=>applyHostedAssessmentWebhook(client,event({...canadian,currency:'usd'})),/PAYMENT_MISMATCH/);
+ assert.equal(await applyHostedAssessmentWebhook(client,event(canadian)),true);
+ assert.equal(statements[2].args[3],69000);assert.equal(statements[2].args[7],'cad');
 });
