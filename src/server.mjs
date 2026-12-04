@@ -3,7 +3,7 @@ import Stripe from 'stripe';
 import {randomUUID,timingSafeEqual} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
-import {readFileSync} from 'node:fs';
+import {readFileSync,existsSync} from 'node:fs';
 import {q,initDb,requireAuth,ownedServer,pool} from './db.mjs';
 import {token,sha,passwordHash,passwordMatches,validatedTarget,specTools,toolUrl,safeGet,enforceOrigin,throttle} from './security.mjs';
 import {managedMcp,foundryMcp} from './mcp.mjs';
@@ -198,6 +198,30 @@ const operator=(req,res,next)=>{
  if(!token||token.length>512||!timingSafeEqual(a,b))return j(res,403,'OPERATOR_AUTH_REQUIRED');
  next();
 };
+// Publication requests are not sales enquiries or evidence of completed file transfer.
+app.post('/api/publications/from-api-to-agent',async(req,res)=>{
+ const full_name=string(req.body?.full_name,120), email=string(req.body?.email,180).toLowerCase();
+ const company=string(req.body?.company,160), job_title=string(req.body?.job_title,120);
+ if(req.body?.nickname)return j(res,400,'INVALID_REQUEST');
+ if(!full_name||!company||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||req.body?.delivery_consent!==true)return j(res,400,'NAME_COMPANY_EMAIL_AND_DELIVERY_CONSENT_REQUIRED');
+ const file=path.resolve(ROOT,'../publication/from-api-to-agent.pdf');
+ if(!existsSync(file))return j(res,503,'PUBLICATION_TEMPORARILY_UNAVAILABLE');
+ const attribution=Object.fromEntries(['utm_source','utm_medium','utm_campaign','utm_content','utm_term'].map(k=>[k,string(req.body?.attribution?.[k],120)]).filter(([,v])=>v));
+ try{
+  const {rows}=await q(`INSERT INTO publication_readers(id,publication,email,full_name,company,job_title,marketing_consent,attribution,privacy_version)
+   VALUES($1,'from-api-to-agent',$2,$3,$4,$5,$6,$7,'2026-12-03')
+   ON CONFLICT(publication,email) DO UPDATE SET full_name=excluded.full_name,company=excluded.company,job_title=excluded.job_title,
+    marketing_consent=excluded.marketing_consent,attribution=excluded.attribution,privacy_version=excluded.privacy_version,updated_at=now()
+   RETURNING id`,[randomUUID(),email,full_name,company,job_title,req.body?.marketing_consent===true,JSON.stringify(attribution)]);
+  res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Publication-Reference',rows[0].id);
+  return res.download(file,'MCP-Foundry-From-API-to-Agent.pdf');
+ }catch(error){console.error('publication_write_failed',error?.code||'UNKNOWN');return j(res,503,'PUBLICATION_REQUEST_SAVE_UNAVAILABLE');}
+});
+app.get('/api/admin/publication-readers',operator,async(_req,res)=>{
+ res.setHeader('Cache-Control','private, no-store');
+ const {rows}=await q('SELECT id,publication,email,full_name,company,job_title,marketing_consent,attribution,created_at,updated_at FROM publication_readers ORDER BY updated_at DESC LIMIT 200');
+ res.json({readers:rows});
+});
 app.get('/api/admin/pilot-interest',operator,async(req,res)=>{
   const {rows}=await q('SELECT id,contact_name,email,company,website,project_brief,service_package,marketing_consent,status,created_at,updated_at FROM pilot_leads ORDER BY updated_at DESC LIMIT 100');
   res.json({leads:rows});
