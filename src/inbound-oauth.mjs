@@ -94,7 +94,7 @@ function redirect(res,uri,state,errorCode){const u=new URL(uri);u.searchParams.s
  r.post(prefix+'/authorize',form,async(req,res)=>{
   const session=await sessionAccount(req);if(!session)return error(res,401,'login_required');
   if(!['allow','deny'].includes(req.body?.decision)||typeof req.body?.nonce!=='string'||req.body.nonce.length>128)return error(res,400,'invalid_request');
-  const row=(await q('DELETE FROM inbound_oauth_consents WHERE nonce_hash=$1 AND account_id=$2 AND session_hash=$3 AND expires_at>now() RETURNING request',[sha(req.body.nonce),session.account.id,session.sessionHash])).rows[0];if(!row)return error(res,400,'invalid_request');
+  const row=(await q('DELETE FROM inbound_oauth_consents WHERE nonce_hash=$1 AND account_id=$2 AND session_hash=$3 AND request->>\'resource\'=$4 AND expires_at>now() RETURNING request',[sha(req.body.nonce),session.account.id,session.sessionHash,oauthResource()])).rows[0];if(!row)return error(res,400,'invalid_request');
   const b=row.request;
   if(req.body.decision==='deny')return redirect(res,b.redirect_uri,b.state,'access_denied');
   const response=new Response();
