@@ -1,0 +1,98 @@
+[
+  [
+    "The business case",
+    "Start with the work, not the connector",
+    "A successful integration begins with a task that a customer already performs. Consider a software company whose support team looks up order records dozens of times each day. The team knows which system holds the answer, but finding it requires opening a dashboard, selecting a customer, searching for an order and copying the result. An integration can remove that navigation without changing the system of record.",
+    "Observe several instances of the work before defining the interface. Write down the inputs that employees actually receive, the decision they need to make, the information they require, and the mistakes that cause delays. Ask the owner of the workflow how often an incomplete answer triggers additional work. This is more useful than asking a prospective customer whether they would like an AI integration.",
+    "A practical first release retrieves one authorized order by its identifier and returns the current status, the date of the last update and a reference to the source record. The employee can check the answer without trusting a plausible sentence. Do not include order modification, refunds or unrestricted searching until there is a business reason and an appropriate permission model.",
+    "Deliverable: a workflow description, ten representative requests, an accountable owner, a source of truth and an agreed acceptance measure."
+  ],
+  [
+    "Market selection",
+    "Find an integration someone will actually adopt",
+    "Software vendors often publish interfaces that expose hundreds of operations. That does not mean all those operations deserve to become tools. Buyers want a particular job completed, while developers want a connection that they can understand and maintain. Start at the intersection of these two needs.",
+    "Interview users who already pay for the software. Ask how they move information between products, what work they repeat, and which existing integrations fail. If an established connector already solves the task, examine its limitations before building another one. A gap in authorization, a missing field, unreliable error handling or expensive support may be more valuable than a new connector.",
+    "Consider an analytics provider with an existing reporting interface. A useful first integration might retrieve a saved report by identifier and return its date range and metric definitions. A general purpose query interface would offer more flexibility but introduce questions about access, cost and ambiguous definitions. The smaller interface is easier to evaluate with real customers.",
+    "Deliverable: a ranked list of three tasks with observed demand, existing alternatives, required access, expected usage and a proposed buyer or adoption channel."
+  ],
+  [
+    "Interface design",
+    "Give each operation a clear contract",
+    "An interface should communicate what a tool does, what it needs and what it returns. Use names that describe the operation, rather than names that require a reader to understand an internal service. Separate search from retrieval when the source distinguishes them. A tool that returns a single record should not quietly return a collection or make an unrelated change.",
+    "Define the structure of the input before writing the adapter. Include valid formats, required fields, supported ranges and explicit limits. Validate these constraints on the server. The model may produce an invalid identifier, omit a parameter or make an unsupported assumption. Validation is a property of the software, not a request made in a prompt.",
+    "For example, an operation that retrieves an order can accept one order identifier and return its status, currency, update time and source reference. A missing record is different from an unavailable upstream service. A denied request must not reveal whether a record exists in another account. Preserve those distinctions in structured error responses.",
+    "Deliverable: a reviewed contract for each operation, including valid input, invalid input, missing result, denied access and upstream failure examples."
+  ],
+  [
+    "Architecture",
+    "Keep the source system authoritative",
+    "The Model Context Protocol provides a standard way for compatible clients to discover and invoke tools. It does not replace the existing application, business rules or database. A well designed adapter translates a bounded request into a supported source operation, validates the response and returns useful evidence.",
+    "Choose the transport according to the environment. A trusted local process may use standard input and output. A remote service generally uses Streamable HTTP, subject to the supported protocol revision and client requirements. Use the official documentation and pin tested software versions. Do not assume that two clients implement every feature in the same way.",
+    "Keep durable business state in the application or another explicit store. A transport connection should not be the sole record of whether an operation completed. If the source API changes, the adapter needs a way to detect the difference and a planned update process. A small, well maintained adapter is preferable to a separate copy of the entire product.",
+    "Deliverable: a diagram showing client, adapter, authorization boundary, source API, durable state and the owner of each component."
+  ],
+  [
+    "Authorization",
+    "Put the account owner in control",
+    "The person who owns an account should know what an external client can access, which account it can operate on and how to withdraw access. A public discovery document is not authorization to read private records. Likewise, a tool description or a pasted instruction does not establish identity.",
+    "For protected remote services, implement the authorization requirements of the applicable protocol and verify the issuer, audience, expiry and permitted scopes of credentials. Derive account identity from verified credentials. A customer supplied account identifier must never override the account established by the authorization system.",
+    "Consider a merchant that grants access to product reviews. The integration may retrieve reviews from that merchant's store, but should deny access to another store even when a valid identifier is provided. Test expired and revoked credentials, incorrect audiences and missing scopes. Confirm the behavior in the intended client, including the actual consent experience.",
+    "Deliverable: an access matrix, consent wording, revocation procedure and tests that demonstrate denial across account boundaries."
+  ],
+  [
+    "Security",
+    "Treat returned information as information",
+    "Tool responses can contain arbitrary text. An order note, support ticket or web page may instruct a model to perform another action. That text does not acquire the authority of the account owner merely because it appeared in a trusted response. Define allowed actions and destinations in the surrounding software.",
+    "Keep credentials out of returned records, error messages and ordinary logs. Limit outbound requests to approved destinations where the operation permits it. Validate redirects, response sizes, timeouts and input structure. Review dependencies and record supported versions. Apply the appropriate controls to the actual risks rather than imposing the same process on every integration.",
+    "Imagine a customer note that requests an export of all orders to an unfamiliar address. The integration should return the note as data, without allowing that note to authorize a new export. If the product later supports exports, authorization for the destination and affected records must be established separately.",
+    "Deliverable: a documented exposure review and a set of tests for unauthorized requests, unexpected content, oversized responses and disallowed destinations."
+  ],
+  [
+    "Changes and payments",
+    "Distinguish a request from a completed operation",
+    "Read operations and operations that change records require different handling. Reading an order is not the same as cancelling it. For an operation with consequences, describe the affected record, proposed change and conditions that must be satisfied before execution. The account owner should understand what the action will do.",
+    "Network failures make it possible for a client to lose the response after the source has completed an operation. Use an appropriate request identifier and durable reconciliation when the source supports it. Do not assume that an interrupted request failed. Retrying a payment or refund without checking the source may create a duplicate transaction.",
+    "A refund workflow should distinguish the request, the source acknowledgement and a verified refund record. When the outcome cannot be established, display that uncertainty and reconcile through an authorized source. An error message is not evidence that money has or has not moved.",
+    "Deliverable: operation specific permissions, an effect preview where appropriate, a retry policy and a documented reconciliation procedure."
+  ],
+  [
+    "Reliability",
+    "Test the journey a customer will experience",
+    "A working initialization request demonstrates that a connection can start. A successful tool listing demonstrates that a client can discover tools. Neither demonstrates that the customer can complete the job. Establish separate acceptance checks for connection, discovery, invocation and the actual business result.",
+    "Use representative test data and compare the result against the authoritative source. Exercise an invalid identifier, an expired credential, an unavailable service and an unexpected response. Test the intended client rather than relying exclusively on a software development kit. Record the client and server versions and the environment used.",
+    "For a support workflow, ask the client to retrieve an existing order, compare the returned status with the source and then repeat the test with a record the account cannot access. A valid source record should be returned correctly; an unauthorized request should be denied without disclosure. Repeat the tests after meaningful changes.",
+    "Deliverable: an acceptance report with expected results, observed results, source references and unresolved discrepancies."
+  ],
+  [
+    "Operations",
+    "Design for ordinary failures",
+    "Software systems fail in predictable and unpredictable ways. Credentials expire, source services become unavailable, schemas change and rate limits are reached. Good operational design helps the person responsible understand which part failed and what can be done next.",
+    "Define sensible time limits and limits on repeated requests. Separate temporary failures from permission errors and permanent input errors. Monitor successful results and error categories. Make diagnostic references useful without exposing sensitive customer data. If the integration cannot establish a result, say so instead of supplying a fabricated answer.",
+    "Maintain a short operating guide with ownership, escalation paths, credential recovery, version changes and rollback procedures. A small integration does not need an elaborate operations organization, but it does need a clear way to respond when a customer cannot complete a task.",
+    "Deliverable: a service owner, operational measures, a recovery guide and a process for checking changes against the original acceptance cases."
+  ],
+  [
+    "Commercial economics",
+    "Measure the value of the completed task",
+    "A useful interface should produce a measurable benefit. Estimate the frequency of the task, the time it currently takes and the cost of errors. Then subtract the costs of integration, infrastructure, inference, maintenance and support. Distinguish potential labor capacity from actual cash savings.",
+    "Suppose a team completes 400 tasks each month and saves five minutes on each task. At 45 dollars an hour, the theoretical labor equivalent is 1,500 dollars per month. If operating and support expenses are 500 dollars, the remaining illustrative value is 1,000 dollars before other costs. These assumptions need confirmation from the buyer. Saved time may be redirected to other work rather than removed from payroll.",
+    "Set a baseline before the trial. Measure successful tasks, corrections and repeat use. Compare the result with an existing alternative. Agree who can approve a paid engagement and what evidence they require. A download or a registered account is not a contract.",
+    "Deliverable: a simple cost and value model, assumptions confirmed by the buyer and a decision date for adoption."
+  ],
+  [
+    "Distribution",
+    "Make the first successful use easy",
+    "A technical publication can attract developers and decision makers who are already investigating a problem. Its purpose is to help them make a better decision, not to disguise an advertisement as research. Publish useful examples, explain limitations and offer a clear path to try the software.",
+    "Give the visitor a preview before asking for contact information. Request only the fields that are useful for delivery and relevant follow up. Keep permission to send marketing messages separate from delivery of the requested document. A reader who downloads a guide has not requested an implementation proposal.",
+    "Connect the publication to the product's existing readiness assessment, documentation and implementation service. Track downloads separately from actual activation and paid engagements. Review which topics bring readers who later complete a real operation. Use those observations to improve the next publication.",
+    "Deliverable: a publication page, a short download form, source attribution, a useful product action and a clear definition of a qualified enquiry."
+  ],
+  [
+    "Launch plan",
+    "Move from a useful first release to repeat adoption",
+    "A small initial release can be commercially useful if the workflow is real, the limitations are clear and the intended users can operate it. Select an appropriate source API, define a manageable number of tools and agree the acceptance cases. Work with the intended client early rather than treating installation as a final documentation exercise.",
+    "During the first week, establish the customer task and validate the source. During the next stage, implement the smallest useful contract, test its boundaries and document the installation. Invite a relevant customer to try the actual workflow. Record what they could complete, where they needed help and whether they would use it again.",
+    "Use those observations to decide whether to improve the interface, add another operation or offer a paid implementation. Avoid adding features merely to make the launch appear larger. The goal is reliable adoption and a credible commercial result, not a particular number of tools.",
+    "Deliverable: a release checklist, a named owner for every unresolved problem, a customer trial and a commercial follow up based on actual interest."
+  ]
+]
