@@ -111,3 +111,12 @@ test('scoped checkout reuses open sessions, safely replaces expired sessions, an
  assert.equal(created.at(-1).opts.idempotencyKey,'foundry-pilot-'+order.id+'-v1');
  assert.equal(created.length,3);
 });
+
+import {validateOrderStartDate} from '../src/order-acceptance.mjs';
+test('delivery scheduling accepts real future calendar dates and rejects impossible or past dates',()=>{
+ const now=new Date('2026-12-04T00:00:00Z');
+ assert.equal(validateOrderStartDate('2026-12-04',now),'2026-12-04');
+ assert.equal(validateOrderStartDate('2028-02-29',now),'2028-02-29');
+ for(const v of ['2026-02-30','2027-02-29','2027-13-01','2027-01-01T12:00:00Z',null,123])assert.throws(()=>validateOrderStartDate(v,now),/VALID_START_DATE_REQUIRED/);
+ assert.throws(()=>validateOrderStartDate('2026-12-03',now),/START_DATE_IN_PAST/);
+});
