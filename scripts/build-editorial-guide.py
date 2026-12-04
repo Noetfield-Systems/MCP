@@ -40,14 +40,18 @@ para('A practical guide to building software that people can use through AI clie
 for i in range(6):
     y=230-i*20; c.setStrokeColor(HexColor('#52748A'));c.setLineWidth(.8);p=c.beginPath();p.moveTo(165,y);p.lineTo(355,y+103);p.lineTo(546,y);p.lineTo(355,y-103);p.close();c.drawPath(p)
 text(54,49,'DECEMBER 2026  /  PROFESSIONAL EDITION','Label',10,pale);c.showPage()
-page(2,'Contents');para('A guide for software teams.',52,678,508,'Editorial',40,42)
-y=605
-for i,(k,t,*_) in enumerate(chapters,1):
-    text(52,y,str(i).zfill(2),'Label',10,muted);text(85,y,t,'Editorial',18)
-    c.setFillColor(muted);c.setFont('Label',9);c.drawRightString(560,y,str(i+2).zfill(2));line(52,y-10,560,y-10,HexColor('#CFD5D6'));y-=41
-text(52,85,'Examples are illustrative. This publication is not a certification.','Text',10,muted);c.showPage()
+for part in range(2):
+    page(part+2,'Contents / '+('Foundations' if part==0 else 'Implementation workbook'))
+    para('Foundations.' if part==0 else 'Implementation workbook.',52,678,508,'Editorial',39,42)
+    y=605
+    for i,(k,t,*_) in enumerate(chapters[part*12:(part+1)*12],part*12+1):
+        text(52,y,str(i).zfill(2),'Label',10,muted)
+        para(t,85,y+11,442,'Editorial',17,19)
+        c.setFillColor(muted);c.setFont('Label',9);c.drawRightString(560,y,str(i+3).zfill(2))
+        line(52,y-15,560,y-15,HexColor('#CFD5D6'));y-=41
+    text(52,85,'Examples are illustrative. This publication is not a certification.','Text',10,muted);c.showPage()
 for i,(k,title,p1,p2,p3,outcome) in enumerate(chapters,1):
-    page(i+2,f'{i:02d} / {k}')
+    page(i+3,f'{i:02d} / {k}')
     y=para(title,52,680,508,'Editorial',37,39)-26
     for p in (p1,p2,p3):y=para(p,52,y,508,'Text',12.1,18.4)-17
     boxh=82;assert y-boxh>65,(i,y)
@@ -55,7 +59,7 @@ for i,(k,title,p1,p2,p3,outcome) in enumerate(chapters,1):
     bottom=para(outcome.removeprefix('Deliverable: '),65,y-30,482,'Text',11,15,ink)
     assert bottom>y-boxh+5,(i,bottom)
     c.showPage()
-page(len(chapters)+3,'Practical next steps');y=para('Put the guide to work.',52,680,508,'Editorial',43,46)-30
+page(len(chapters)+4,'Practical next steps');y=para('Put the guide to work.',52,680,508,'Editorial',43,46)-30
 for title,body,url in [('Assess your API','Use the existing readiness assessment to identify an appropriate integration path.','/readiness'),('Explore business workflows','Review examples of bounded tool contracts and acceptance cases.','/blueprints'),('Discuss an implementation','Review the existing commercial offers and their scope.','/solutions')]:
     text(52,y,title,'Editorial',24);y=para(body,52,y-14,508)-24;link(52,y,'Explore on MCP Foundry', 'https://mcp-foundry-web-production.up.railway.app'+url);y-=55
 text(52,y,'Technical references','Editorial',24);y-=28
