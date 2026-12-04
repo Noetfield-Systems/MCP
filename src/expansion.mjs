@@ -89,6 +89,47 @@ export async function applyPilotWebhook(client,event){
    await client.query("UPDATE pilot_orders SET status='paid',stripe_payment_intent_id=$2,completed_at=now(),updated_at=now() WHERE id=$1",[id,s.payment_intent||null]);
  return true;
 }
+// Called while holding the existing order row lock. Never issue another Checkout
+// when Stripe reports a completed session, even if its webhook has not arrived.
+export async function resolvePilotCheckout(stripe,order,base,token){
+ if(!['offered','checkout_pending'].includes(order.status))throw Error('ORDER_NOT_PAYABLE');
+ const opts={timeout:10000,maxNetworkRetries:0};
+ const previous=order.stripe_checkout_session_id;
+ const validate=session=>{
+  if(!session||typeof session.id!=='string'||!session.id.startsWith('cs_')||
+    session.mode!=='payment'||session.currency!==order.currency||
+    session.amount_total!==order.amount_cents||
+    session.metadata?.foundry_pilot_order_id!==order.id)throw Error('CHECKOUT_SESSION_MISMATCH');
+ };
+ const open=session=>{
+  validate(session);
+  if(session.status==='complete'||session.payment_status==='paid'||session.payment_status==='no_payment_required')
+    throw Error('PAYMENT_CONFIRMATION_PENDING');
+  if(session.status!=='open'||session.payment_status!=='unpaid'||typeof session.url!=='string'||
+    !session.url.startsWith('https://checkout.stripe.com/'))throw Error('CHECKOUT_SESSION_UNAVAILABLE');
+  return session;
+ };
+ if(previous){
+  const existing=await stripe.checkout.sessions.retrieve(previous,{},opts);
+  validate(existing);
+  if(existing.id!==previous)throw Error('CHECKOUT_SESSION_MISMATCH');
+  if(existing.status!=='expired'||existing.payment_status!=='unpaid')return open(existing);
+ }
+ // Keep the original key for a first attempt; derive a new stable key only
+ // after Stripe confirms the previously persisted session expired unpaid.
+ const key='foundry-pilot-'+order.id+(previous?'-after-'+hash(previous).slice(0,32):'-v1');
+ const session=await stripe.checkout.sessions.create({
+  mode:'payment',customer_email:order.email,
+  line_items:[{price_data:{currency:order.currency,unit_amount:order.amount_cents,
+    product_data:{name:'MCP Foundry — scoped integration delivery',description:order.description.slice(0,300)}},quantity:1}],
+  metadata:{foundry_pilot_order_id:order.id,product:'mcp-foundry',offer_type:order.offer_type||'custom'},
+  client_reference_id:order.id,
+  success_url:base+'/order/'+token+'?checkout=returned',
+  cancel_url:base+'/order/'+token+'?checkout=cancelled',
+  billing_address_collection:'required'
+ },{...opts,idempotencyKey:key});
+ return open(session);
+}
 export function expansionRouter({auth,operator,stripe}){
  const router=express.Router();
  router.get('/api/growth/me',auth,async(req,res)=>{
@@ -249,27 +290,30 @@ export function expansionRouter({auth,operator,stripe}){
  router.post('/api/orders/:token/checkout',async(req,res)=>{
   if(!stripe||!process.env.STRIPE_WEBHOOK_SECRET)return fail(res,503,'CHECKOUT_CONFIGURATION_REQUIRED');
   const t=str(req.params.token,128);if(!/^[a-zA-Z0-9_-]{32,80}$/.test(t))return fail(res,404,'ORDER_NOT_FOUND');
-  const {rows}=await q(`SELECT o.*,l.email FROM pilot_orders o JOIN pilot_leads l ON l.id=o.lead_id
-    WHERE o.payment_token_hash=$1`,[hash(t)]);
-  if(!rows.length)return fail(res,404,'ORDER_NOT_FOUND');
-  const order=rows[0];
-  if(!['offered','checkout_pending'].includes(order.status))return fail(res,409,'ORDER_NOT_PAYABLE');
+  const client=await pool.connect();
   try{
-   const base=(process.env.PUBLIC_URL||('https://'+req.get('host'))).replace(/\/$/,'');
-   const session=await stripe.checkout.sessions.create({
-    mode:'payment',customer_email:order.email,
-    line_items:[{price_data:{currency:order.currency,unit_amount:order.amount_cents,
-       product_data:{name:'MCP Foundry — scoped integration delivery',description:order.description.slice(0,300)}},quantity:1}],
-    metadata:{foundry_pilot_order_id:order.id,product:'mcp-foundry',offer_type:order.offer_type||'custom'},
-    client_reference_id:order.id,
-    success_url:base+'/order/'+t+'?checkout=returned',
-    cancel_url:base+'/order/'+t+'?checkout=cancelled',
-    billing_address_collection:'required'
-   },{idempotencyKey:'foundry-pilot-'+order.id+'-v1'});
-   await q(`UPDATE pilot_orders SET status='checkout_pending',stripe_checkout_session_id=$2,updated_at=now()
-     WHERE id=$1 AND status IN ('offered','checkout_pending')`,[order.id,session.id]);
+   await client.query('BEGIN');
+   await client.query("SET LOCAL lock_timeout = '5s'");
+   const {rows}=await client.query(`SELECT o.*,l.email FROM pilot_orders o JOIN pilot_leads l ON l.id=o.lead_id
+    WHERE o.payment_token_hash=$1 FOR UPDATE OF o`,[hash(t)]);
+   if(!rows.length){await client.query('ROLLBACK');return fail(res,404,'ORDER_NOT_FOUND');}
+   const order=rows[0];
+   const base=(process.env.PUBLIC_URL||'https://mcp.noetfield.com').replace(/\/$/,'');
+   const session=await resolvePilotCheckout(stripe,order,base,t);
+   if(order.stripe_checkout_session_id!==session.id||order.status!=='checkout_pending'){
+    await client.query(`UPDATE pilot_orders SET status='checkout_pending',stripe_checkout_session_id=$2,updated_at=now()
+      WHERE id=$1 AND status IN ('offered','checkout_pending')`,[order.id,session.id]);
+   }
+   await client.query('COMMIT');
+   res.setHeader('Cache-Control','no-store');
    res.json({url:session.url,checkout_session_id:session.id,payment_collected:false});
-  }catch(e){console.error('foundry_pilot_checkout_failed',e?.code||e?.type||'UNKNOWN');return fail(res,502,'CHECKOUT_UNAVAILABLE');}
+  }catch(e){
+   await client.query('ROLLBACK');
+   if(['ORDER_NOT_PAYABLE','PAYMENT_CONFIRMATION_PENDING'].includes(e.message))return fail(res,409,e.message);
+   if(e.code==='55P03')return fail(res,409,'CHECKOUT_IN_PROGRESS');
+   console.error('foundry_pilot_checkout_failed',e?.code||e?.type||'UNKNOWN');
+   return fail(res,502,'CHECKOUT_UNAVAILABLE');
+  }finally{client.release();}
  });
  router.post('/api/admin/pilot-orders/:id/fulfill',operator,async(req,res)=>{
   let acceptance;
