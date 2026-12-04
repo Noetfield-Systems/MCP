@@ -1,0 +1,84 @@
+import {Router} from 'express';
+import {randomBytes,randomUUID,createHash} from 'node:crypto';
+import {pool,q,sessionAccount,requireAuth} from './db.mjs';
+import {sha,token,passwordHash} from './security.mjs';
+import {recordActivation} from './activation.mjs';
+const providers={
+ google:{authorize:'https://accounts.google.com/o/oauth2/v2/auth',exchange:'https://oauth2.googleapis.com/token',scope:'openid email profile'},
+ github:{authorize:'https://github.com/login/oauth/authorize',exchange:'https://github.com/login/oauth/access_token',scope:'read:user user:email'}
+};
+const random=()=>randomBytes(32).toString('base64url');
+export function safeReturn(value){
+ if(typeof value!=='string'||value.length>4096||!value.startsWith('/')||value.startsWith('//')||value.includes('\\'))return '/#studio';
+ try{const u=new URL(value,'https://foundry.invalid');if(u.origin!=='https://foundry.invalid')return '/#studio';
+ if(u.pathname==='/judgeme.html')return '/judgeme.html';
+ if(u.pathname==='/oauth/authorize')return u.pathname+u.search;
+ if(u.pathname==='/account.html')return '/account.html';
+ return '/#studio';}catch{return '/#studio'}
+}
+function root(){const value=(process.env.PUBLIC_URL||'').replace(/\/$/,'');try{const u=new URL(value);return u.protocol==='https:'&&u.origin===value?value:null}catch{return null}}
+export function providerConfig(name){if(!Object.hasOwn(providers,name))return null;const p=providers[name],prefix='FOUNDRY_'+name.toUpperCase();const id=process.env[prefix+'_CLIENT_ID'],secret=process.env[prefix+'_CLIENT_SECRET'],origin=root();return id&&secret&&origin?{...p,id,secret,callback:origin+'/api/auth/social/'+name+'/callback'}:null}
+export const pkceChallenge=verifier=>createHash('sha256').update(verifier).digest('base64url');
+function cookieValue(req,name){return req.headers.cookie?.split(';').map(x=>x.trim()).find(x=>x.startsWith(name+'='))?.slice(name.length+1)||''}
+const cookieOptions={httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'lax',path:'/',maxAge:600000};
+const identityCookie='mcpf_identity_flow';
+function destination(path,error){const u=new URL(safeReturn(path),'https://foundry.invalid');if(error)u.searchParams.set('auth_error',error);return u.pathname+u.search+u.hash}
+async function begin(req,res,name,intent,returnTo){
+ const cfg=providerConfig(name);if(!cfg)return res.status(503).json({error:'IDENTITY_PROVIDER_UNAVAILABLE'});
+ const session=intent==='link'?await sessionAccount(req):null;if(intent==='link'&&!session)return res.status(401).json({error:'LOGIN_REQUIRED'});
+ const state=random(),browser=random(),verifier=random();
+ await q('DELETE FROM identity_flows WHERE expires_at<now()');
+ await q("INSERT INTO identity_flows(state_hash,browser_hash,provider,verifier,return_to,session_hash,account_id,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,now()+interval '10 minutes')",[sha(state),sha(browser),name,verifier,safeReturn(returnTo),session?.sessionHash||null,session?.account.id||null]);
+ res.cookie(identityCookie,browser,cookieOptions);
+ const u=new URL(cfg.authorize);for(const [k,v] of Object.entries({client_id:cfg.id,redirect_uri:cfg.callback,response_type:'code',scope:cfg.scope,state,code_challenge:pkceChallenge(verifier),code_challenge_method:'S256'}))u.searchParams.set(k,v);if(name==='google')u.searchParams.set('prompt','select_account');
+ res.set('Cache-Control','no-store');return intent==='link'?res.json({authorize_url:u.href}):res.redirect(303,u.href)
+}
+async function requestJson(url,options={}){const response=await fetch(url,{...options,redirect:'error',signal:AbortSignal.timeout(12000)});if(!response.ok)throw Error('PROVIDER_REQUEST_FAILED');return response.json()}
+export function verifiedIdentity(name,profile,emails=[]){
+ const email=name==='google'?(profile.email_verified===true?profile.email:null):emails.find(x=>x.primary===true&&x.verified===true)?.email;
+ const subject=name==='google'?profile.sub:profile.id;
+ if(typeof email!=='string'||email.length>180||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!subject||String(subject).length>200)throw Error('VERIFIED_EMAIL_REQUIRED');
+ return {subject:String(subject),email:email.toLowerCase()}
+}
+async function identify(name,cfg,code,verifier){
+ const data=await requestJson(cfg.exchange,{method:'POST',headers:{Accept:'application/json','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:cfg.id,client_secret:cfg.secret,code,code_verifier:verifier,redirect_uri:cfg.callback,grant_type:'authorization_code'})});
+ if(typeof data.access_token!=='string'||!data.access_token)throw Error('PROVIDER_TOKEN_MISSING');
+ const headers={Authorization:'Bearer '+data.access_token,Accept:'application/json','User-Agent':'MCP-Foundry'};
+ if(name==='google')return verifiedIdentity(name,await requestJson('https://openidconnect.googleapis.com/v1/userinfo',{headers}));
+ const [profile,emails]=await Promise.all([requestJson('https://api.github.com/user',{headers}),requestJson('https://api.github.com/user/emails',{headers})]);return verifiedIdentity(name,profile,emails)
+}
+async function resolveAccount(name,identity,flow,req){
+ const current=flow.account_id?await sessionAccount(req):null;
+ if(flow.account_id&&(!current||current.account.id!==flow.account_id||current.sessionHash!==flow.session_hash))throw Error('LINK_SESSION_EXPIRED');
+ const db=await pool.connect();try{await db.query('BEGIN');
+ const linked=(await db.query('SELECT account_id FROM account_identities WHERE provider=$1 AND subject=$2',[name,identity.subject])).rows[0];
+ let accountId,created=false;
+ if(flow.account_id){if(linked&&linked.account_id!==flow.account_id)throw Error('IDENTITY_ALREADY_LINKED');accountId=flow.account_id;
+ if(!linked){if(current.account.email!==identity.email)throw Error('IDENTITY_EMAIL_MISMATCH');await db.query('INSERT INTO account_identities(provider,subject,account_id) VALUES($1,$2,$3)',[name,identity.subject,accountId])}}
+ else if(linked)accountId=linked.account_id;
+ else{
+ // Existing email/password accounts are not auto-linked: they were not email-verified.
+ if((await db.query('SELECT 1 FROM accounts WHERE email=$1',[identity.email])).rowCount)throw Error('SIGN_IN_TO_LINK');
+ accountId=randomUUID();await db.query('INSERT INTO accounts(id,email,password_hash) VALUES($1,$2,$3)',[accountId,identity.email,'SOCIAL_ONLY']);await db.query('INSERT INTO account_identities(provider,subject,account_id) VALUES($1,$2,$3)',[name,identity.subject,accountId]);created=true}
+ const sid=token();await db.query("INSERT INTO sessions(token_hash,account_id,expires_at) VALUES($1,$2,now()+interval '14 days')",[sha(sid),accountId]);await db.query('COMMIT');if(created)await recordActivation('account_created',accountId).catch(()=>{});return sid
+ }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e}finally{db.release()}
+}
+export function socialIdentityRouter(){const router=Router();
+ router.get('/api/auth/providers',(_req,res)=>{res.set('Cache-Control','no-store');res.json({google:!!providerConfig('google'),github:!!providerConfig('github')})});
+ router.get('/api/auth/social/:provider/start',(req,res)=>begin(req,res,req.params.provider,'login',req.query.return_to));
+ router.post('/api/auth/social/:provider/link',requireAuth,(req,res)=>begin(req,res,req.params.provider,'link','/account.html'));
+ router.get('/api/auth/social/:provider/callback',async(req,res)=>{
+ res.set('Cache-Control','no-store');res.set('Referrer-Policy','no-referrer');
+ let back='/#studio';try{const name=req.params.provider,cfg=providerConfig(name),state=req.query.state,browser=cookieValue(req,identityCookie);
+ if(!cfg||typeof state!=='string'||state.length>128||!browser)throw Error('INVALID_STATE');
+ const flow=(await q('DELETE FROM identity_flows WHERE state_hash=$1 AND browser_hash=$2 AND provider=$3 AND expires_at>now() RETURNING *',[sha(state),sha(browser),name])).rows[0];
+ if(!flow)throw Error('INVALID_STATE');back=flow.return_to;res.clearCookie(identityCookie,{path:'/'});
+ if(req.query.error||typeof req.query.code!=='string'||req.query.code.length>2048)throw Error('AUTH_CANCELLED');
+ const identity=await identify(name,cfg,req.query.code,flow.verifier);
+ const sid=await resolveAccount(name,identity,flow,req);res.cookie('mcpf_session',sid,{...cookieOptions,maxAge:14*86400000});return res.redirect(303,destination(back))
+ }catch(e){const code=['INVALID_STATE','AUTH_CANCELLED','SIGN_IN_TO_LINK','IDENTITY_EMAIL_MISMATCH','IDENTITY_ALREADY_LINKED','LINK_SESSION_EXPIRED','VERIFIED_EMAIL_REQUIRED'].includes(e.message)?e.message:'SOCIAL_LOGIN_FAILED';return res.redirect(303,destination(back,code))}
+ });
+ router.get('/api/auth/identities',requireAuth,async(req,res)=>{const rows=(await q('SELECT provider FROM account_identities WHERE account_id=$1 ORDER BY provider',[req.user.id])).rows;const a=(await q('SELECT password_hash FROM accounts WHERE id=$1',[req.user.id])).rows[0];res.json({providers:rows.map(x=>x.provider),has_password:a?.password_hash!=='SOCIAL_ONLY'})});
+ router.post('/api/auth/set-initial-password',requireAuth,async(req,res)=>{let hash;try{hash=passwordHash(req.body?.password)}catch{return res.status(400).json({error:'INVALID_PASSWORD'})}const result=await q("UPDATE accounts SET password_hash=$1 WHERE id=$2 AND password_hash='SOCIAL_ONLY'",[hash,req.user.id]);return result.rowCount?res.json({ok:true}):res.status(409).json({error:'PASSWORD_ALREADY_SET'})});
+ return router
+}

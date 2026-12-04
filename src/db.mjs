@@ -8,6 +8,16 @@ export async function initDb(){
     id uuid PRIMARY KEY, email text NOT NULL UNIQUE, password_hash text NOT NULL, plan text NOT NULL DEFAULT 'free',
     stripe_customer_id text UNIQUE, created_at timestamptz NOT NULL DEFAULT now()
   );
+  CREATE TABLE IF NOT EXISTS account_identities (
+    provider text NOT NULL CHECK(provider IN ('google','github')), subject text NOT NULL,
+    account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY(provider,subject), UNIQUE(provider,account_id)
+  );
+  CREATE TABLE IF NOT EXISTS identity_flows (
+    state_hash text PRIMARY KEY,browser_hash text NOT NULL,provider text NOT NULL,verifier text NOT NULL,
+    return_to text NOT NULL,session_hash text,account_id uuid REFERENCES accounts(id) ON DELETE CASCADE,expires_at timestamptz NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS identity_flows_expiry ON identity_flows(expires_at);
   CREATE TABLE IF NOT EXISTS sessions (
     token_hash text PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     expires_at timestamptz NOT NULL
