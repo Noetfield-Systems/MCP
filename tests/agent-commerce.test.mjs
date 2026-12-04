@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {commercialOffers,recommendOffer} from '../src/agent-commerce.mjs';
+import {commercialOffers,recommendOffer,commercialDiscoveryText,COMMERCE_PROBLEMS} from '../src/agent-commerce.mjs';
 const input={public_https:true,requires_auth:false,requires_write:false,get_tools:3,api_count:1};
 test('fixed Quickstart uses existing published native checkout and price',()=>{
  const result=recommendOffer(input);
@@ -33,4 +33,35 @@ test('actual native HTTP and MCP surfaces register both functions',()=>{
  assert.match(m,/registerTool\('recommend_commercial_offer'/);
  assert.ok(h.includes("app.get('/api/agent-commerce'"));
  assert.ok(h.includes("app.post('/api/agent-commerce/recommend'"));
+});
+
+test('commerce recommendation resolves four exact live checkout choices without implying payment',()=>{
+ for(const [problem,id] of Object.entries(COMMERCE_PROBLEMS)){
+  const offer=commercialOffers().commerce_offers.find(o=>o.id===id);
+  for(const currency of ['USD','CAD']){
+   const result=recommendOffer({commerce_problem:problem,currency});
+   assert.equal(result.route,id);assert.equal(result.payment_collected,false);assert.equal(result.booking_confirmed,false);
+   if(offer.currency_options){
+    const option=offer.currency_options.find(o=>o.currency===currency);
+    assert.equal(result.selected_currency,currency);assert.equal(result.price_minor,option.price_minor);assert.equal(result.next_url,option.purchase.url);assert.equal(result.requires_written_quote,false);
+   }else{assert.equal(result.selected_currency,null);assert.equal(result.price_minor,null);assert.equal(result.requires_written_quote,true);assert.equal(result.next_url,offer.purchase.url);}
+  }
+ }
+ for(const input of [{commerce_problem:'unknown'},{commerce_problem:'shopify_token_review',currency:'EUR'},{commerce_problem:'__proto__'}])assert.throws(()=>recommendOffer(input),/INVALID_SCOPE/);
+});
+test('public discovery text and human commerce structured data agree with native offer prices',()=>{
+ const html=readFileSync(new URL('../public/commerce.html',import.meta.url),'utf8');
+ const json=JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
+ const discovery=commercialDiscoveryText();
+ for(const offer of commercialOffers().commerce_offers.filter(o=>o.currency_options)){
+  const service=json.mainEntity.itemListElement.find(o=>o.name===offer.name);assert.ok(service);
+  for(const option of offer.currency_options){
+   const structured=service.offers.find(x=>x.priceCurrency===option.currency);
+   assert.equal(structured.price,option.price_minor/100);assert.equal(structured.url,option.purchase.url);
+   assert.ok(html.includes('href="'+option.purchase.url+'"'));assert.ok(discovery.includes(option.purchase.url));
+  }
+ }
+ assert.ok(html.includes('id="commerce-offers"'));assert.ok(html.includes('href="/connect"'));
+ const server=readFileSync(new URL('../src/server.mjs',import.meta.url),'utf8');
+ assert.ok(server.includes("app.get('/llms.txt'"));
 });
