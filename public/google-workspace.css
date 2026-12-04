@@ -48,3 +48,12 @@
 @media(max-width:440px){.gw .gw-panel-body,.gw .gw-panel-head{padding:16px}.gw .gw-endpoint{flex-wrap:wrap}.gw .gw-endpoint code{flex-basis:100%}}
 
 .gw[data-theme=light] .gw-sidebar{background:#ded6c9}.gw[data-theme=light] .gw-top{background:#eee9df}.gw[data-theme=light] .gw-mark i:nth-child(2),.gw[data-theme=light] .gw-mark i:nth-child(3){background:#79502f}.gw[data-theme=light] .gw-google-mark{background:#f5f1e8}
+
+/* Workspace uses the exact same profile roles as the rest of Foundry. */
+html[data-foundry-style] .gw{--gw-bg:var(--fd-canvas);--gw-sidebar:var(--fd-rail);--gw-surface:var(--fd-surface);--gw-raised:var(--fd-raised);--gw-border:var(--fd-border);--gw-border-strong:var(--fd-control);--gw-fg:var(--fd-text);--gw-muted:var(--fd-muted);--gw-accent:var(--fd-accent);--gw-good:var(--fd-success);--gw-warn:var(--fd-warning);--gw-primary:var(--fd-primary);--gw-primary-ink:var(--fd-on-primary);--gw-input:var(--fd-surface);--gw-selected:var(--fd-selection)}
+html[data-foundry-style] body.gw .gw-sidebar{background:var(--fd-rail)!important}
+html[data-foundry-style] body.gw .gw-top{background:var(--fd-surface)!important}
+html[data-foundry-style] body.gw .gw-mark i:nth-child(2),html[data-foundry-style] body.gw .gw-mark i:nth-child(3){background:var(--fd-accent)}
+html[data-foundry-style] body.gw :is(a,button).gw-button{background:var(--fd-surface)!important;color:var(--fd-text)!important;border-color:var(--fd-control)!important}
+html[data-foundry-style] body.gw :is(a,button).gw-button.gw-primary{background:var(--fd-primary)!important;color:var(--fd-on-primary)!important;border-color:var(--fd-primary)!important}
+html[data-foundry-style] body.gw :is(a,button).gw-button:hover:not(:disabled):not(.gw-primary){background:var(--fd-raised)!important;color:var(--fd-text)!important}

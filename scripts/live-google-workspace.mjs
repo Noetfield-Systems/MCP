@@ -23,7 +23,7 @@ try{
    const lum=rgb=>rgb.map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
    const background=e=>{for(let n=e;n;n=n.parentElement){const c=getComputedStyle(n).backgroundColor;if(c!=='rgba(0, 0, 0, 0)'&&c!=='transparent')return c}return getComputedStyle(document.body).backgroundColor};
    const body=getComputedStyle(document.body),surface=background(document.querySelector('.gw-main'));
-   const text=[...document.querySelectorAll('.gw-view h1,.gw-view h2,.gw-view h3,.gw-view p,.gw-view label,.gw-view select,.gw-view textarea,.gw-view code,.gw-view summary,.gw-view .gw-button')].filter(e=>e.getClientRects().length&&!e.disabled&&!e.closest('[hidden]')).map(e=>{const fg=lum(rgb(getComputedStyle(e).color)),bg=lum(rgb(background(e)));return {label:(e.textContent||e.tagName).trim().slice(0,35),ratio:(Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05)}});
+   const text=[...document.querySelectorAll('.gw-view h1,.gw-view h2,.gw-view h3,.gw-view p,.gw-view label,.gw-view select,.gw-view textarea,.gw-view code,.gw-view summary,.gw-view .gw-button')].filter(e=>e.getClientRects().length&&!e.disabled&&!e.closest('[hidden]')).map(e=>{const fg=lum(rgb(getComputedStyle(e).color)),bg=lum(rgb(background(e)));return {label:(e.textContent||e.tagName).trim().slice(0,35),fg:getComputedStyle(e).color,bg:background(e),ratio:(Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05)}});
    return {canvas:lum(rgb(body.backgroundColor)),surface:lum(rgb(surface)),scheme:getComputedStyle(document.body).colorScheme,text}
   });
   assert.equal(result.scheme,theme);
