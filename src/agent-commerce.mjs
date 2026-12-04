@@ -9,7 +9,50 @@ export function commercialOffers(){
    {id:'self-serve',name:'Free Builder',price_minor:0,price_type:'free_with_existing_quotas',purchase:{kind:'self_serve',url:root+'/#studio'}}
   ],commerce_offers:[{id:'shopify-auth-assessment',name:'Shopify Authentication Assessment',currency:'USD',price_minor:49000,price_type:'fixed_one_time',purchase:{kind:'buyer_completed_hosted_checkout',url:'https://buy.stripe.com/28E9AU6v6ci84ie7iY1Nu0k'},currency_options:[{currency:'USD',price_minor:49000,purchase:{kind:'buyer_completed_hosted_checkout',url:'https://buy.stripe.com/28E9AU6v6ci84ie7iY1Nu0k'}},{currency:'CAD',price_minor:69000,purchase:{kind:'buyer_completed_hosted_checkout',url:'https://buy.stripe.com/9B64gAf1Cfuk3ea9r61Nu0m'}}],booking:root+'/?service=custom&offer=shopify-auth-assessment#implementation',details:root+'/commerce'},{id:'shopify-auth-migration',name:'Shopify Authentication Migration',currency:'USD',price_from_minor:149000,price_type:'indicative_scoped_quote',purchase:{kind:'request_scope',url:root+'/?service=custom&offer=shopify-auth-migration#implementation'},details:root+'/commerce'},{id:'gadget-assessment',name:'Gadget Migration Assessment',currency:'USD',price_minor:75000,price_type:'fixed_one_time',purchase:{kind:'buyer_completed_hosted_checkout',url:'https://buy.stripe.com/9B6eVebPq5TKcOKbze1Nu0l'},currency_options:[{currency:'USD',price_minor:75000,purchase:{kind:'buyer_completed_hosted_checkout',url:'https://buy.stripe.com/9B6eVebPq5TKcOKbze1Nu0l'}},{currency:'CAD',price_minor:105000,purchase:{kind:'buyer_completed_hosted_checkout',url:'https://buy.stripe.com/28EcN6cTugyoaGCfPu1Nu0n'}}],booking:root+'/?service=custom&offer=gadget-assessment#implementation',details:root+'/commerce'},{id:'gadget-implementation',name:'Gadget Migration Implementation',currency:'USD',price_from_minor:350000,price_type:'indicative_scoped_quote',purchase:{kind:'request_scope',url:root+'/?service=custom&offer=gadget-implementation#implementation'},details:root+'/commerce'},{id:'white-label-sprint',name:'White-label Engineering Sprint',currency:'USD',price_minor:490000,price_type:'fixed_scope_quote',purchase:{kind:'request_scope',url:root+'/?service=agency&offer=white-label-sprint#implementation'},details:root+'/commerce'}],readiness:root+'/readiness',enquiry:root+'/collaborate?track=api_business',payment_collected:false};
 }
+// Keep existing API-scope recommendations; add a read-only commerce path using
+// the same published offer catalog and real hosted checkout URLs.
+export const COMMERCE_PROBLEMS=Object.freeze({
+ shopify_token_review:'shopify-auth-assessment',
+ shopify_token_migration:'shopify-auth-migration',
+ gadget_dependency_review:'gadget-assessment',
+ gadget_cutover:'gadget-implementation',
+ agency_delivery:'white-label-sprint'
+});
+export function recommendCommerceOffer(input){
+ const problem=input?.commerce_problem;
+ const currency=input?.currency??'USD';
+ if(typeof problem!=='string'||!Object.hasOwn(COMMERCE_PROBLEMS,problem)||!['USD','CAD'].includes(currency))throw Error('INVALID_SCOPE');
+ const offer=commercialOffers().commerce_offers.find(o=>o.id===COMMERCE_PROBLEMS[problem]);
+ const selected=offer.currency_options?.find(o=>o.currency===currency);
+ return {route:offer.id,reason:'MATCHES_REQUESTED_COMMERCE_WORKSTREAM',offer,
+  requested_currency:currency,selected_currency:selected?.currency??null,
+  price_minor:selected?.price_minor??null,
+  next_url:selected?.purchase.url??offer.purchase.url,
+  purchase_kind:selected?.purchase.kind??offer.purchase.kind,
+  booking:offer.booking??offer.purchase.url,
+  requires_written_quote:!selected,
+  payment_collected:false,booking_confirmed:false,
+  eligibility:'SELF_REPORTED_NEED_NOT_APP_INSPECTION'};
+}
+export function commercialDiscoveryText(){
+ const catalog=commercialOffers();
+ const out=['# MCP Foundry','', '> Independent API-to-agent and commerce engineering product. Canadian-headquartered seller, US-first and remote delivery.','',
+ '## Public resources','- [Platform]('+root+'/): builder and account entry.',
+ '- [Commerce engineering]('+root+'/commerce): Shopify authentication and Gadget migration assessments and scoped implementation.',
+ '- [Developer documentation]('+root+'/developers): real MCP connection guidance.',
+ '- [Marketplace]('+root+'/marketplace): published integrations and starter templates.',
+ '- [Connect]('+root+'/connect): client setup.',
+ '- [Commercial catalog]('+root+'/api/agent-commerce): current machine-readable offers.',
+ '- [Privacy]('+root+'/privacy): privacy information.',
+ '', '## Commercial offers'];
+ for(const offer of catalog.commerce_offers){
+  out.push('- ['+offer.name+']('+offer.details+'): '+(offer.currency_options?offer.currency_options.map(o=>o.currency+' '+(o.price_minor/100).toFixed(2)+' — '+o.purchase.url).join('; '):'written scope and quote — '+offer.purchase.url));
+ }
+ out.push('', 'Checkout handoff does not establish payment or a confirmed delivery date. Private operations require authorized access. No partner endorsement or completed customer delivery is asserted.');
+ return out.join('\n')+'\n';
+}
 export function recommendOffer(input){
+ if(input&&Object.hasOwn(input,'commerce_problem'))return recommendCommerceOffer(input);
  if(!input||typeof input!=='object'||typeof input.public_https!=='boolean'||typeof input.requires_auth!=='boolean'||typeof input.requires_write!=='boolean'||!Number.isInteger(input.get_tools)||input.get_tools<1||input.get_tools>100||!Number.isInteger(input.api_count)||input.api_count<1||input.api_count>100)throw Error('INVALID_SCOPE');
  const catalog=commercialOffers();
  let route,reason;
