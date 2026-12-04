@@ -1,0 +1,25 @@
+name: Google public MCP probe
+on:
+  push:
+    branches: [probe-google-public-mcp]
+    paths: ['.github/workflows/google-public-mcp-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Official public tool catalogs without user credentials
+        run: |
+          node --input-type=module <<'JS'
+          for(const service of ['calendarmcp','tasksmcp']){
+            for(const endpoint of ['v1self','v1']){
+              try{
+                const res=await fetch('https://'+service+'.googleapis.com/mcp/'+endpoint,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'}),signal:AbortSignal.timeout(15000)});
+                const raw=await res.text();
+                let data;try{data=JSON.parse(raw)}catch{const line=raw.split('\n').find(l=>l.startsWith('data:'));if(line)try{data=JSON.parse(line.slice(5))}catch{}}
+                console.log(JSON.stringify({service,endpoint,status:res.status,contentType:res.headers.get('content-type'),tools:data?.result?.tools?.map(t=>({name:t.name,readOnly:t.annotations?.readOnlyHint})),error:data?.error,preview:data?undefined:raw.slice(0,400)}))
+              }catch(e){console.log(JSON.stringify({service,endpoint,error:e.name,message:e.message}))}
+            }
+          }
+          JS
