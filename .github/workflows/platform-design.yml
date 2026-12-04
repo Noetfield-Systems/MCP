@@ -1,0 +1,41 @@
+name: Foundry platform design and accessibility
+on:
+  pull_request:
+    paths: ['public/**','scripts/platform-design-qa.mjs','.github/workflows/platform-design.yml']
+  push:
+    branches: [main]
+    paths: ['public/**','scripts/platform-design-qa.mjs','.github/workflows/platform-design.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  design:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-audit --no-fund playwright
+      - run: npx playwright install --with-deps chromium
+      - name: Source visual and interaction QA
+        run: node scripts/platform-design-qa.mjs
+      - name: Production visual and interaction QA
+        if: github.event_name != 'pull_request'
+        env:
+          FOUNDRY_BASE_URL: https://mcp.noetfield.com
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            if curl -fsS "$FOUNDRY_BASE_URL/foundry-shell.js?v=4" | grep -q 'foundry-theme-v4'; then break; fi
+            sleep 10
+          done
+          node scripts/platform-design-qa.mjs
+      - name: Capture actual browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: platform-design-qa
+          path: artifacts/*.png
+          if-no-files-found: ignore
+          retention-days: 7
