@@ -108,4 +108,22 @@ export function enforceOrigin(req,res,next){
  if(origin){try{if(new URL(origin).host===req.get('host')&&new URL(origin).protocol===(req.secure?'https:':'http:')) return next();}catch{} return res.status(403).json({error:'ORIGIN_MISMATCH'});}
  return next(); // non-browser API clients authenticate with bearer tokens
 }
-export function throttle(){const slots=new Map();return (req,res,next)=>{const key=req.ip||'unknown', now=Date.now(); const v=slots.get(key);const state=!v||v.expires<now?{n:0,expires:now+60000}:v;state.n++;slots.set(key,state);if(slots.size>10000)for(const [k,v] of slots)if(v.expires<now)slots.delete(k);if(state.n>180)return res.status(429).json({error:'RATE_LIMIT'});next();};}
+// Static root assets must not consume the budget of authenticated or dynamic operations.
+ // Only GET/HEAD on a single root-level asset filename qualifies; API, OAuth, MCP,
+ // generated routes, HTML and all non-read methods retain the original 180/minute budget.
+ export function throttle({now=Date.now}={}){
+  const slots=new Map();
+  return (req,res,next)=>{
+   const asset=(req.method==='GET'||req.method==='HEAD')&&/^\/[a-z0-9_-]+\.(?:css|js|mjs|ico|png|svg|webp|woff2)$/i.test(req.path||'');
+   const key=(req.ip||'unknown')+(asset?'|asset':'|operation'),time=now(),limit=asset?600:180;
+   const previous=slots.get(key);
+   const state=!previous||previous.expires<=time?{n:0,expires:time+60000}:previous;
+   state.n++;slots.set(key,state);
+   if(slots.size>10000)for(const [k,v] of slots)if(v.expires<=time)slots.delete(k);
+   if(state.n>limit){
+    res.setHeader('Retry-After',String(Math.max(1,Math.ceil((state.expires-time)/1000))));
+    return res.status(429).json({error:'RATE_LIMIT'});
+   }
+   next();
+  };
+ }
