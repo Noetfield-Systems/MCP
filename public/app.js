@@ -302,6 +302,15 @@ document.addEventListener('input',event=>{
 });
 const desiredService=new URLSearchParams(location.search).get('service');
 if(['quickstart','launch','private','care','agency','custom'].includes(desiredService)&&$('#pilot-package'))$('#pilot-package').value=desiredService;
+const commerceOffer=new URLSearchParams(location.search).get('offer');
+const commerceBriefs={
+ 'shopify-auth-assessment':'Shopify Authentication Assessment (US$490). App URL, token flow and preferred start date: ',
+ 'shopify-auth-migration':'Shopify Authentication Migration (from US$1,490). App URL, current token flow and deadline: ',
+ 'gadget-assessment':'Gadget Migration Assessment (US$750). App URL, dependencies and preferred start date: ',
+ 'gadget-implementation':'Gadget Migration Implementation (from US$3,500). App URL, dependencies and cutover deadline: ',
+ 'white-label-sprint':'White-label Engineering Sprint (US$4,900). Client workstream, desired start date and acceptance: '
+};
+if(Object.hasOwn(commerceBriefs,commerceOffer)){const field=document.querySelector('#pilot-form [name="project_brief"]');if(field&&!field.value)field.value=commerceBriefs[commerceOffer];}
 $('#public-mcp-url').textContent=url();
 const gateway=$('#hero-gateway');
 request('GET','/healthz').then(s=>{
