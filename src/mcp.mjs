@@ -146,7 +146,7 @@ export function foundryMcp(principal=null){
         description:'Create a new draft MCP server in your Foundry workspace. This does not publish it.',
         inputSchema:z.object({name:z.string().trim().min(2).max(100),slug:z.string().regex(/^[a-z][a-z0-9-]{2,48}$/),description:z.string().max(400).default('')})
       },guarded(async({name,slug,description})=>{
-        if(['foundry','authorized','judgeme'].includes(slug))throw Error('Reserved server slug');
+        if(['foundry','authorized','judgeme','google-workspace'].includes(slug))throw Error('Reserved server slug');
         const total=await q('SELECT count(*)::int n FROM servers WHERE owner_id=$1',[principal.id]);
         if(principal.plan!=='pro'&&total.rows[0].n>=2)throw Error('Free server limit reached');
         try{const {rows}=await q('INSERT INTO servers(id,owner_id,slug,name,description) VALUES($1,$2,$3,$4,$5) RETURNING id,name,slug,status',[randomUUID(),principal.id,slug,name,description]);await recordActivation('server_created',principal.id,rows[0].id,'native_mcp');return {server:rows[0]};}

@@ -18,6 +18,7 @@ import {recordActivation} from './activation.mjs';
 import {expansionRouter,attachReferral,snapshotServer,applyPilotWebhook} from './expansion.mjs';
 import {oauthRouter,guardedManagedGet} from './oauth.mjs';
 import {judgemeRouter,judgemeMcp} from './judgeme/integration.mjs';
+import {googleAgentRouter,googleAgentMcp} from './google-agent.mjs';
 import {opportunityRouter} from './opportunities.mjs';
 import {prospectRouter,seedProspectAccounts} from './prospects.mjs';
 import {resolveOpenapiInput,openapiPreview} from './openapi.mjs';
@@ -43,7 +44,7 @@ app.use((req,res,next)=>{res.setHeader('X-Content-Type-Options','nosniff');res.s
 app.use(throttle());
 const j=(res,code,error)=>res.status(code).json({error});
 const string=(v,max=240)=>typeof v==='string'?v.trim().slice(0,max):'';
-const validSlug=s=>/^[a-z][a-z0-9-]{2,48}$/.test(s)&&!['foundry','authorized','judgeme'].includes(s);
+const validSlug=s=>/^[a-z][a-z0-9-]{2,48}$/.test(s)&&!['foundry','authorized','judgeme','google-workspace'].includes(s);
 const cookie=(res,value)=>res.cookie('mcpf_session',value,{httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'lax',path:'/',maxAge:14*86400*1000});
 const auth=(...args)=>requireAuth(...args);
 const readKey=async(header,resource=null)=>{const raw=bearerValue(header);if(!raw)return null;const {rows}=await q('SELECT a.id,a.email,a.plan,k.id AS key_id,k.scopes,k.expires_at FROM api_keys k JOIN accounts a ON a.id=k.owner_id WHERE k.token_hash=$1 AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at>now()) AND (k.oauth_resource IS NULL OR k.oauth_resource=$2)',[sha(raw),resource]);return rows[0]||null;};
@@ -54,6 +55,7 @@ app.get('/healthz',async(_req,res)=>{try{await q('SELECT 1');res.json({ok:true,p
 app.get('/api/status',(_req,res)=>res.json({product:'MCP Foundry',protocol:'2026-07-28',features:{builder:true,openapi:true,directory:true,managed_mcp:true,billing_configured:!!(stripe&&process.env.STRIPE_PRICE_ID&&process.env.STRIPE_WEBHOOK_SECRET),custom_checkout_available:!!(stripe&&process.env.STRIPE_WEBHOOK_SECRET),published_revisions:true,private_upstream_key_configured:upstreamEncryptionReady()},deployment:{git_sha:process.env.RAILWAY_GIT_COMMIT_SHA||process.env.GIT_COMMIT_SHA||null}}));
 
 // Mount MCP endpoints BEFORE JSON body parsing. The official SDK owns HTTP content parsing.
+app.all('/mcp/google-workspace',async(req,res,next)=>{try{const p=await readKey(req.get('authorization'));if(!p)return denied(res,'MCP_API_KEY_REQUIRED');if(!explicitScope(p,'google-workspace:read'))return j(res,403,'MCP_INSUFFICIENT_SCOPE');return googleAgentMcp(p)(req,res,next)}catch(e){next(e)}});
 app.all('/mcp/judgeme',async(req,res,next)=>{
   try{
     const header=req.get('authorization');
@@ -257,6 +259,7 @@ app.use(opportunityRouter({operator}));
 app.use(prospectRouter({operator}));
 app.use(oauthRouter({auth}));
 app.use(judgemeRouter({auth}));
+app.use(googleAgentRouter({auth}));
 app.use(outcomeEvidenceRouter({operator,stripe}));
 app.get('/api/agent-commerce',(_req,res)=>{res.setHeader('Cache-Control','no-store');res.json(commercialOffers());});
 app.post('/api/agent-commerce/recommend',(req,res)=>{res.setHeader('Cache-Control','no-store');try{return res.json(recommendOffer(req.body));}catch{return res.status(400).json({error:'INVALID_SCOPE'});}});
