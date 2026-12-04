@@ -59,12 +59,13 @@ async function resolveAccount(name,identity,flow,req){
  else{
  // Existing email/password accounts are not auto-linked: they were not email-verified.
  if((await db.query('SELECT 1 FROM accounts WHERE email=$1',[identity.email])).rowCount)throw Error('SIGN_IN_TO_LINK');
- accountId=randomUUID();await db.query('INSERT INTO accounts(id,email,password_hash) VALUES($1,$2,$3)',[accountId,identity.email,'SOCIAL_ONLY']);await db.query('INSERT INTO account_identities(provider,subject,account_id) VALUES($1,$2,$3)',[name,identity.subject,accountId]);created=true}
+ accountId=randomUUID();await db.query('INSERT INTO accounts(id,email,password_hash,email_verified_at) VALUES($1,$2,$3,now())',[accountId,identity.email,'SOCIAL_ONLY']);await db.query('INSERT INTO account_identities(provider,subject,account_id) VALUES($1,$2,$3)',[name,identity.subject,accountId]);created=true}
+ if(flow.account_id)await db.query('UPDATE accounts SET email_verified_at=COALESCE(email_verified_at,now()) WHERE id=$1',[accountId]);
  const sid=token();await db.query("INSERT INTO sessions(token_hash,account_id,expires_at) VALUES($1,$2,now()+interval '14 days')",[sha(sid),accountId]);await db.query('COMMIT');if(created)await recordActivation('account_created',accountId).catch(()=>{});return sid
  }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e}finally{db.release()}
 }
-export function socialIdentityRouter(){const router=Router();
- router.get('/api/auth/providers',(_req,res)=>{res.set('Cache-Control','no-store');res.json({google:!!providerConfig('google'),github:!!providerConfig('github')})});
+export function socialIdentityRouter({passkey=()=>false,email=()=>false}={}){const router=Router();
+ router.get('/api/auth/providers',(_req,res)=>{res.set('Cache-Control','no-store');res.json({google:!!providerConfig('google'),github:!!providerConfig('github'),passkey:passkey(),email:email()})});
  router.get('/api/auth/social/:provider/start',(req,res)=>begin(req,res,req.params.provider,'login',req.query.return_to));
  router.post('/api/auth/social/:provider/link',requireAuth,(req,res)=>begin(req,res,req.params.provider,'link','/account.html'));
  router.get('/api/auth/social/:provider/callback',async(req,res)=>{
@@ -78,7 +79,7 @@ export function socialIdentityRouter(){const router=Router();
  const sid=await resolveAccount(name,identity,flow,req);res.cookie('mcpf_session',sid,{...cookieOptions,maxAge:14*86400000});return res.redirect(303,destination(back))
  }catch(e){const code=['INVALID_STATE','AUTH_CANCELLED','SIGN_IN_TO_LINK','IDENTITY_EMAIL_MISMATCH','IDENTITY_ALREADY_LINKED','LINK_SESSION_EXPIRED','VERIFIED_EMAIL_REQUIRED'].includes(e.message)?e.message:'SOCIAL_LOGIN_FAILED';return res.redirect(303,destination(back,code))}
  });
- router.get('/api/auth/identities',requireAuth,async(req,res)=>{const rows=(await q('SELECT provider FROM account_identities WHERE account_id=$1 ORDER BY provider',[req.user.id])).rows;const a=(await q('SELECT password_hash FROM accounts WHERE id=$1',[req.user.id])).rows[0];res.json({providers:rows.map(x=>x.provider),has_password:a?.password_hash!=='SOCIAL_ONLY'})});
+ router.get('/api/auth/identities',requireAuth,async(req,res)=>{const rows=(await q('SELECT provider FROM account_identities WHERE account_id=$1 ORDER BY provider',[req.user.id])).rows;const a=(await q('SELECT password_hash,email_verified_at FROM accounts WHERE id=$1',[req.user.id])).rows[0];res.json({providers:rows.map(x=>x.provider),has_password:a?.password_hash!=='SOCIAL_ONLY',email_verified:!!a?.email_verified_at})});
  router.post('/api/auth/set-initial-password',requireAuth,async(req,res)=>{let hash;try{hash=passwordHash(req.body?.password)}catch{return res.status(400).json({error:'INVALID_PASSWORD'})}const result=await q("UPDATE accounts SET password_hash=$1 WHERE id=$2 AND password_hash='SOCIAL_ONLY'",[hash,req.user.id]);return result.rowCount?res.json({ok:true}):res.status(409).json({error:'PASSWORD_ALREADY_SET'})});
  return router
 }

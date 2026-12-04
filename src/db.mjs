@@ -8,11 +8,30 @@ export async function initDb(){
     id uuid PRIMARY KEY, email text NOT NULL UNIQUE, password_hash text NOT NULL, plan text NOT NULL DEFAULT 'free',
     stripe_customer_id text UNIQUE, created_at timestamptz NOT NULL DEFAULT now()
   );
+  ALTER TABLE accounts ADD COLUMN IF NOT EXISTS email_verified_at timestamptz;
+  CREATE TABLE IF NOT EXISTS account_passkeys (
+    credential_id text PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    public_key bytea NOT NULL,counter bigint NOT NULL,transports text[] NOT NULL DEFAULT '{}',label text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),last_used_at timestamptz
+  );
+  CREATE INDEX IF NOT EXISTS account_passkeys_owner ON account_passkeys(account_id);
+  CREATE TABLE IF NOT EXISTS passkey_flows (
+    flow_hash text PRIMARY KEY,kind text NOT NULL,challenge text NOT NULL,
+    account_id uuid REFERENCES accounts(id) ON DELETE CASCADE,session_hash text,return_to text NOT NULL,expires_at timestamptz NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS passkey_flows_expiry ON passkey_flows(expires_at);
+  CREATE TABLE IF NOT EXISTS identity_email_tokens (
+    token_hash text PRIMARY KEY,browser_hash text NOT NULL,email text NOT NULL,kind text NOT NULL,
+    account_id uuid REFERENCES accounts(id) ON DELETE CASCADE,session_hash text,return_to text NOT NULL,expires_at timestamptz NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS identity_email_tokens_expiry ON identity_email_tokens(expires_at);
+  CREATE TABLE IF NOT EXISTS identity_email_limits (bucket bigint NOT NULL,subject text NOT NULL,count integer NOT NULL,PRIMARY KEY(bucket,subject));
   CREATE TABLE IF NOT EXISTS account_identities (
     provider text NOT NULL CHECK(provider IN ('google','github')), subject text NOT NULL,
     account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY(provider,subject), UNIQUE(provider,account_id)
   );
+  UPDATE accounts SET email_verified_at=now() WHERE email_verified_at IS NULL AND EXISTS(SELECT 1 FROM account_identities i WHERE i.account_id=accounts.id);
   CREATE TABLE IF NOT EXISTS identity_flows (
     state_hash text PRIMARY KEY,browser_hash text NOT NULL,provider text NOT NULL,verifier text NOT NULL,
     return_to text NOT NULL,session_hash text,account_id uuid REFERENCES accounts(id) ON DELETE CASCADE,expires_at timestamptz NOT NULL
