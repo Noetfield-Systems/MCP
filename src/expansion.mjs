@@ -33,6 +33,34 @@ export async function snapshotServer(serverId){
   await client.query('COMMIT');return version;
  }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
 }
+// Hosted assessment links use the same signed Stripe event transaction and
+// pilot lead/order tables as scoped orders. Only these exact live links qualify.
+const hostedAssessments=Object.freeze({
+ 'plink_1UipbzJ03eJkL57JtBvlgetv':{offer:'shopify-auth-assessment',amount:49000,name:'Shopify Authentication Assessment'},
+ 'plink_1Uipc1J03eJkL57JFHJ9utL1':{offer:'gadget-assessment',amount:75000,name:'Gadget Migration Assessment'}
+});
+export async function applyHostedAssessmentWebhook(client,event){
+ const s=event.data?.object||{};
+ const spec=typeof s.payment_link==='string'?hostedAssessments[s.payment_link]:null;
+ if(!spec||!['checkout.session.completed','checkout.session.async_payment_succeeded'].includes(event.type))return false;
+ if(event.livemode!==true||s.livemode!==true||s.mode!=='payment'||s.payment_status!=='paid')return false;
+ if(s.metadata?.product!=='mcp-foundry'||s.metadata?.offer!==spec.offer||s.currency!=='usd'||s.amount_total!==spec.amount||s.amount_subtotal!==spec.amount||typeof s.id!=='string'||!s.id.startsWith('cs_live_')||typeof s.payment_intent!=='string'||!s.payment_intent.startsWith('pi_'))throw Error('HOSTED_ASSESSMENT_PAYMENT_MISMATCH');
+ const email=str(s.customer_details?.email,180).toLowerCase();
+ const name=str(s.customer_details?.name,120)||email;
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw Error('HOSTED_ASSESSMENT_CONTACT_MISSING');
+ // Do not overwrite existing contact, marketing consent or sales history.
+ const app=str(s.custom_fields?.find(f=>f.key==='appurl')?.text?.value,300);
+ const start=str(s.custom_fields?.find(f=>f.key==='startdate')?.text?.value,120);
+ const brief=spec.name+' — app: '+(app||'not supplied')+'; requested start: '+(start||'not supplied');
+ await client.query(`INSERT INTO pilot_leads(id,email,contact_name,project_brief,service_package)
+ VALUES($1,$2,$3,$4,'custom') ON CONFLICT(email) DO NOTHING`,[randomUUID(),email,name,brief]);
+ const lead=(await client.query('SELECT id FROM pilot_leads WHERE email=$1',[email])).rows[0];
+ if(!lead)throw Error('HOSTED_ASSESSMENT_LEAD_MISSING');
+ await client.query(`INSERT INTO pilot_orders(id,lead_id,payment_token_hash,amount_cents,currency,description,offer_type,status,stripe_checkout_session_id,stripe_payment_intent_id,completed_at)
+ VALUES($1,$2,$3,$4,'usd',$5,'custom','paid',$6,$7,now()) ON CONFLICT(stripe_checkout_session_id) DO NOTHING`,
+ [randomUUID(),lead.id,hash(randomBytes(32).toString('base64url')),spec.amount,brief.slice(0,300),s.id,s.payment_intent]);
+ return true;
+}
 export async function applyPilotWebhook(client,event){
  if(!['checkout.session.completed','checkout.session.async_payment_succeeded','checkout.session.async_payment_failed','charge.refunded'].includes(event.type))return false;
  const s=event.data?.object||{};
@@ -41,6 +69,7 @@ export async function applyPilotWebhook(client,event){
   await client.query("UPDATE pilot_orders SET status='refunded',updated_at=now() WHERE stripe_payment_intent_id=$1 AND status IN ('paid','fulfilled')",[s.payment_intent]);
   return true;
  }
+ if(await applyHostedAssessmentWebhook(client,event))return true;
  const id=s.metadata?.foundry_pilot_order_id;
  if(!uuid(id)||s.mode!=='payment')return false;
  const item=await client.query('SELECT id,amount_cents,currency,stripe_checkout_session_id,status FROM pilot_orders WHERE id=$1 FOR UPDATE',[id]);
