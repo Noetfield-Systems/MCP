@@ -3,7 +3,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0b1121">
 <meta name="description" content="Install MCP Foundry as a remote MCP server and build your own source-backed MCP tools in minutes. Official Registry-listed, with verified live SDK tests.">
-<link rel="canonical" href="https://mcp-foundry-web-production.up.railway.app/developers">
+<link rel="canonical" href="https://mcp.noetfield.com/developers">
 <title>Developer Docs — MCP Foundry</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -16,7 +16,7 @@
 </header>
 <main id="main" class="wrap docs-page">
 <div class="section-kicker">DEVELOPER DOCUMENTATION <span>VERSION 0.1.0 · MCP 2026-07-28</span></div>
-<div class="docs-hero"><div><div class="eyebrow">OFFICIAL REGISTRY LISTED · REMOTE STREAMABLE HTTP</div><h1>Connect once.<br><em>Build for agents.</em></h1><p>MCP Foundry publishes real HTTPS tools from your APIs. Start without payment, test an actual upstream response, then attach the resulting MCP endpoint to a compatible AI client.</p><div class="hero-actions"><a class="btn btn-primary btn-large" href="/#studio">Create your first server ↗</a><a class="btn btn-outline btn-large" href="https://github.com/Noetfield-Systems/MCP" target="_blank" rel="noopener">View source code ↗</a></div></div><div class="docs-hero-status"><span class="plan-type">PUBLIC CONNECTION</span><code>https://mcp-foundry-web-production.up.railway.app/mcp/foundry</code><span class="status published">Official Registry v0.1.0</span><p>The public directory works without a key. Add a personal Foundry API key to unlock authenticated creation, import, test and publication tools.</p></div></div>
+<div class="docs-hero"><div><div class="eyebrow">OFFICIAL REGISTRY LISTED · REMOTE STREAMABLE HTTP</div><h1>Connect once.<br><em>Build for agents.</em></h1><p>MCP Foundry publishes real HTTPS tools from your APIs. Start without payment, test an actual upstream response, then attach the resulting MCP endpoint to a compatible AI client.</p><div class="hero-actions"><a class="btn btn-primary btn-large" href="/#studio">Create your first server ↗</a><a class="btn btn-outline btn-large" href="https://github.com/Noetfield-Systems/MCP" target="_blank" rel="noopener">View source code ↗</a></div></div><div class="docs-hero-status"><span class="plan-type">PUBLIC CONNECTION</span><code>https://mcp.noetfield.com/mcp/foundry</code><span class="status published">Official Registry v0.1.0</span><p>The public directory works without a key. Add a personal Foundry API key to unlock authenticated creation, import, test and publication tools.</p></div></div>
 <div class="docs-layout"><aside class="docs-nav"><span class="workspace-eyebrow">QUICK NAVIGATION</span><a href="#quickstart">01 · Quickstart</a><a href="#connect">02 · Connect your MCP client</a><a href="#native">03 · Use Foundry as an MCP app</a><a href="#sdk">04 · SDK integration</a><a href="#discovery">05 · Discovery & Registry</a><a href="#boundaries">06 · Limits & safe execution</a><a href="#help">07 · Support & implementation</a></aside>
 <div class="docs-body">
 <section id="quickstart" class="docs-section"><span class="section-kicker">01 / QUICKSTART</span><h2>From zero to a <em>working endpoint.</em></h2>
@@ -27,7 +27,7 @@
   "mcpServers": {
     "foundry": {
       "type": "http",
-      "url": "https://mcp-foundry-web-production.up.railway.app/mcp/foundry"
+      "url": "https://mcp.noetfield.com/mcp/foundry"
     }
   }
 }</code></pre></div>
@@ -36,7 +36,7 @@
   "mcpServers": {
     "foundry": {
       "type": "http",
-      "url": "https://mcp-foundry-web-production.up.railway.app/mcp/foundry",
+      "url": "https://mcp.noetfield.com/mcp/foundry",
       "headers": {
         "Authorization": "Bearer YOUR_PERSONAL_FOUNDRY_API_KEY"
       }
@@ -55,7 +55,7 @@ const client = new Client({
   version: '1.0.0'
 });
 const transport = new StreamableHTTPClientTransport(
-  new URL('https://mcp-foundry-web-production.up.railway.app/mcp/foundry')
+  new URL('https://mcp.noetfield.com/mcp/foundry')
 );
 
 try {

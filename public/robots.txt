@@ -4,4 +4,4 @@ Disallow: /operator
 Disallow: /order/
 Disallow: /api/
 Disallow: /mcp/
-Sitemap: https://mcp-foundry-web-production.up.railway.app/sitemap.xml
+Sitemap: https://mcp.noetfield.com/sitemap.xml
