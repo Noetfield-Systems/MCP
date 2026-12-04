@@ -11,7 +11,7 @@
   "remotes": [
     {
       "type": "streamable-http",
-      "url": "https://mcp-foundry-web-production.up.railway.app/mcp/foundry"
+      "url": "https://mcp.noetfield.com/mcp/foundry"
     }
   ]
 }
