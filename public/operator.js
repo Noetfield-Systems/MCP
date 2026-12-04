@@ -80,7 +80,8 @@ function displayOrders(orders){
      o.status==='fulfilled'?'Accepted by '+escapeHtml(o.accepted_by||'customer')+
       '<small>'+escapeHtml(o.customer_acceptance_reference||'Recorded sign-off')+'</small>':
      paid?'Payment verified; no customer sign-off recorded':'Not paid';
-  return '<tr><td><strong>'+escapeHtml(o.id.slice(0,8))+'…</strong><small>'+escapeHtml(o.offer_type||'custom')+' · '+escapeHtml(o.description)+'</small></td><td>'+escapeHtml(o.contact_name)+'<small>'+escapeHtml(o.email)+'</small></td><td>'+escapeHtml(amount)+'</td><td>'+escapeHtml(o.status)+'</td><td>'+acceptance+'</td></tr>';
+  const schedule='<small>Requested: '+escapeHtml(o.requested_start_date||'—')+' · Agreed: '+escapeHtml(o.confirmed_start_date||'—')+'</small>'+(['offered','checkout_pending','paid'].includes(o.status)?'<details class="order-start-form"><summary>Record agreed start date</summary><label>Start date<input class="input" type="date" data-start-date value="'+escapeHtml(o.confirmed_start_date||o.requested_start_date||'')+'"></label><label><input type="checkbox" data-start-agreed> Customer agreed to this date</label><button type="button" class="btn btn-outline btn-small" data-confirm-start="'+escapeHtml(o.id)+'">Record date</button></details>':'');
+  return '<tr><td><strong>'+escapeHtml(o.id.slice(0,8))+'…</strong><small>'+escapeHtml(o.offer_type||'custom')+' · '+escapeHtml(o.description)+'</small></td><td>'+escapeHtml(o.contact_name)+'<small>'+escapeHtml(o.email)+'</small></td><td>'+escapeHtml(amount)+'</td><td>'+escapeHtml(o.status)+'</td><td>'+acceptance+schedule+'</td></tr>';
  }).join(''):'<tr><td colspan="5">No scoped orders created. Enquiries are not sales.</td></tr>';
 }
 const PROSPECT_STAGES=['researched','qualified','contacted','replied','discovery','proposal','won','lost','not_fit'];
@@ -252,3 +253,5 @@ document.addEventListener('change',async event=>{
  }catch(error){status.textContent='Could not update opportunity: '+error.message;try{await load();}catch{}}
  finally{node.disabled=false;}
 });
+
+document.addEventListener('click',async event=>{const button=event.target.closest('[data-confirm-start]');if(!button)return;const form=button.closest('.order-start-form');button.disabled=true;try{await operatorRequest('POST','/api/admin/pilot-orders/'+encodeURIComponent(button.dataset.confirmStart)+'/start-date',{start_date:form.querySelector('[data-start-date]').value,customer_agreed:form.querySelector('[data-start-agreed]').checked});$('#operator-order-feedback').textContent='Agreed start date recorded. No payment status changed.';await load();}catch(e){$('#operator-order-feedback').textContent='Schedule update failed: '+e.message;}finally{button.disabled=false;}});
