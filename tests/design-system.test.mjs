@@ -52,7 +52,7 @@ test('approved graphite product preview is installed without replacing live Stud
  const script=readFileSync(new URL('../public/preview-workbench.js',import.meta.url),'utf8');
  assert.ok(script.includes('data-wb-tab'));
  const css=readFileSync(new URL('../public/ui-system.css',import.meta.url),'utf8');
- for(const token of ['#08090b','#81b4ff','.preview-shell','.growth-hero','.docs-layout','.market-list','.workspace-shell'])
+ for(const token of ['#14181d','#81b4ff','.preview-shell','.growth-hero','.docs-layout','.market-list','.workspace-shell'])
    assert.ok(css.includes(token),'shared approved design: '+token);
 });
 

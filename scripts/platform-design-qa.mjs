@@ -37,7 +37,7 @@ try{
       const h=[...document.querySelectorAll('main h1,main h2')].find(e=>e.getClientRects().length);const buttons=[...document.querySelectorAll('.fd-icon-button')].filter(e=>e.getClientRects().length&&e.offsetWidth);
       return {mode:document.documentElement.dataset.foundryTheme,body:lum(getComputedStyle(document.body).backgroundColor),scroll:document.documentElement.scrollWidth,viewport:innerWidth,heading:h?ratio(h):null,controls:buttons.map(ratio)};
      });
-     assert.equal(a.mode,mode);assert.ok(mode==='light'?a.body>.65:a.body<.12,'canvas '+JSON.stringify(a));
+     assert.equal(a.mode,mode);assert.ok(mode==='light'?a.body>.65&&a.body<.9:a.body>.005&&a.body<.12,'canvas '+JSON.stringify(a));
      assert.ok(a.scroll<=a.viewport+3,'overflow '+JSON.stringify(a));
      if(a.heading!==null)assert.ok(a.heading>=4.5,'heading contrast '+JSON.stringify(a));
      for(const ratio of a.controls)assert.ok(ratio>=4.5,'shell contrast '+JSON.stringify(a));
