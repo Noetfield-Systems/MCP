@@ -1,3 +1,7 @@
+## Founder-approved next-level execution (2026-12-04)
+
+[Locked product roadmap and acceptance ledger](docs/FOUNDER-LOCKED-NEXT-LEVEL-2026-12-04.md). Continue existing commercial delivery in parallel. This supersedes sequencing only where explicitly stated; preserve existing working contracts.
+
 ## Judge.me read-only Shopify pilot (in development)
 
 Dedicated merchant OAuth with `read_products read_reviews`, two read-only MCP tools and an account-bound private `/mcp/judgeme` endpoint are implemented on the feature branch. Until the provider credentials and a real development-store consent flow are tested, this is **not** a live integration or partner approval. [Merchant setup](docs/JUDGEME-INSTALL.md) · [QA matrix and submission artifacts](docs/JUDGEME-QA.md).
