@@ -306,6 +306,12 @@ try{
 
  await page.locator('#mode-register').click();
  assert.equal(await page.locator('#jm-password').getAttribute('autocomplete'),'new-password');
+ await page.locator('[data-generate-password="jm-password"]').click();
+ const generatedPassword=await page.locator('#jm-password').inputValue();
+ assert.ok(generatedPassword.length>=24&&/[A-Z]/.test(generatedPassword)&&/[a-z]/.test(generatedPassword)&&/[0-9]/.test(generatedPassword)&&/[^A-Za-z0-9]/.test(generatedPassword),'click-only strong password generation');
+ assert.equal(await page.locator('[data-password-note="jm-password"]').isVisible(),true);
+ await page.locator('#jm-password').fill('');
+
  await page.locator('#mode-login').click();
  await page.screenshot({path:'artifacts/judgeme-mobile-signin.png',fullPage:true,animations:'disabled'});
  const jmViewport=await page.evaluate(()=>({screen:innerWidth,content:document.documentElement.scrollWidth}));
