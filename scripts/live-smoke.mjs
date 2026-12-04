@@ -57,6 +57,13 @@ const run=async()=>{
     await client.connect(transport);
     const listed=await client.listTools();
     assert.ok(listed.tools.some(t=>t.name==='search_servers'),'official SDK discovers Foundry server tools');
+    for(const name of ['planning_prepare','planning_inspect_context','planning_research','planning_compare_options','planning_create','planning_critique','planning_revise','planning_compile'])assert.ok(listed.tools.some(t=>t.name===name),'live planning tool '+name);
+    const planning=await client.callTool({name:'planning_prepare',arguments:{input_json:JSON.stringify({objective:'Evaluate a public sample',audience:'FOUNDER',mode:'DEEP'})}});
+    assert.ok(!planning.isError,'live planning preparation');
+    assert.equal(planning.structuredContent.status,'CONTEXT_GAPS');
+    const invalidPlan=await client.callTool({name:'planning_critique',arguments:{input_json:JSON.stringify({audience:'EVERYONE',targets:[],tasks:[]})}});
+    assert.equal(invalidPlan.structuredContent.ok,false);
+    assert.ok(invalidPlan.structuredContent.issues.some(x=>x.code==='AUDIENCE'));
     const response=await client.callTool({name:'search_servers',arguments:{query:'nonexistent-smoke-search'}});
     assert.ok(Array.isArray(response.content),'actual MCP response content');
     assert.ok(!response.isError,'MCP directory tool succeeds');
