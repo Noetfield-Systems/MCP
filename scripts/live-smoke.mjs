@@ -63,7 +63,13 @@ const run=async()=>{
     assert.equal(planning.structuredContent.status,'CONTEXT_GAPS');
     const invalidPlan=await client.callTool({name:'planning_critique',arguments:{input_json:JSON.stringify({audience:'EVERYONE',targets:[],tasks:[]})}});
     assert.equal(invalidPlan.structuredContent.ok,false);
-    assert.ok(invalidPlan.structuredContent.issues.some(x=>x.code==='AUDIENCE'));
+    assert.ok(invalidPlan.structuredContent.issues.some(x=>x.code==='PLAN_ENVELOPE'));
+    const sample=JSON.parse(readFileSync(new URL('../tests/fixtures/planning-public.json',import.meta.url),'utf8'));
+    sample.tasks[1].priority='P0';
+    const compiled=await client.callTool({name:'planning_compile',arguments:{input_json:JSON.stringify(sample)}});
+    assert.equal(compiled.structuredContent.status,'PARTIAL_PROPOSED_ACTIONS');
+    assert.deepEqual(compiled.structuredContent.actions.map(a=>a.task_id),['evidence']);
+    assert.equal(compiled.structuredContent.version,'0.2.0');
     const response=await client.callTool({name:'search_servers',arguments:{query:'nonexistent-smoke-search'}});
     assert.ok(Array.isArray(response.content),'actual MCP response content');
     assert.ok(!response.isError,'MCP directory tool succeeds');

@@ -1,0 +1,10 @@
+{
+  "version": "0.2.0",
+  "schema": "noetfield.planning-quality.v1",
+  "evaluator_blob": "3106eefc0eb72ddee3cfbafb728fd35cde121f8b",
+  "portable_source_blobs": {
+    "planning": "d831c0a4c9ae9a079826628ab1932ca2a389b2e2",
+    "canonical": "7a0005cbde98cbc98bcc8f4971bd7155b8cd8c36"
+  },
+  "public_projection": "Canonical source metadata redacted; generic code only; synthetic fixture; no registry or internal records."
+}
