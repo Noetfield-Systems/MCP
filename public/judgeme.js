@@ -1,41 +1,26 @@
-const status=document.getElementById('status');
-const connect=document.getElementById('connect');
-const disconnect=document.getElementById('disconnect');
-document.getElementById('endpoint').textContent=location.origin+'/mcp/judgeme';
-const message=s=>{status.textContent=s;};
-async function refresh(){
-  connect.disabled=true;disconnect.hidden=true;
-  try{
-    const response=await fetch('/api/integrations/judgeme/status',{credentials:'same-origin',cache:'no-store'});
-    if(response.status===401){document.getElementById('account-action').hidden=false;message('Sign in to MCP Foundry to connect your Judge.me store.');return;}
-    if(!response.ok)throw Error('Unable to load connection status');
-    const data=await response.json();
-    document.getElementById('account-action').hidden=true;
-    message(data.connected?'Connected · Read-only scopes active':data.configured?'Not connected':'Provider OAuth is not configured on this deployment.');
-    connect.disabled=!data.configured;connect.hidden=!!data.connected;disconnect.hidden=!data.connected;
-  }catch{message('Unable to load connection status');}
-}
-connect.addEventListener('click',async()=>{
-  connect.disabled=true;
-  try{
-    const response=await fetch('/api/integrations/judgeme/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
-    const data=await response.json();
-    if(!response.ok||!data.authorize_url)throw Error(data.error||'Connection unavailable');
-    location.assign(data.authorize_url);
-  }catch(error){message(String(error.message));connect.disabled=false;}
-});
-disconnect.addEventListener('click',async()=>{
-  disconnect.disabled=true;
-  try{
-    const response=await fetch('/api/integrations/judgeme',{method:'DELETE'});
-    if(!response.ok)throw Error('Disconnect failed');
-    await refresh();
-  }catch(error){message(String(error.message));}
-  disconnect.disabled=false;
-});
-const params=new URLSearchParams(location.search);
-const callback=document.getElementById('callback-result');
-const errors={invalid_response:'The provider returned an invalid authorization response.',expired_or_replayed:'The authorization expired. Start a new connection.',connection_failed:'Judge.me authorization could not be completed. Try again or contact support.'};
-if(params.has('error')){callback.hidden=false;callback.textContent=errors[params.get('error')]||'Connection was not completed.';}
-else if(params.get('connected')==='1'){callback.hidden=false;callback.textContent='Authorization returned successfully. Checking the stored connection.';}
-refresh();
+import {generateClientInstall} from './client-config.mjs';
+const $=id=>document.getElementById(id);
+const endpoint=location.origin+'/mcp/judgeme';
+$('endpoint').textContent=endpoint;
+let login=true, key=null, busy=false;
+const messages={INVALID_LOGIN:'Incorrect email or password. Please try again.',EMAIL_ALREADY_EXISTS:'An account already exists for this email. Sign in instead.',VALID_EMAIL_REQUIRED:'Enter a valid email address.',PASSWORD_TOO_SHORT:'Use at least 12 characters.',JUDGEME_OAUTH_NOT_CONFIGURED:'Store connection is temporarily unavailable. Please try again later.',REGISTER_FAILED:'We could not create your workspace. Try again.'};
+const explain=(e,fallback)=>messages[e?.message]||fallback;
+async function api(url,method='GET',body){const response=await fetch(url,{method,credentials:'same-origin',cache:'no-store',...(body!==undefined?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});let data={};try{data=await response.json()}catch{}if(!response.ok){const e=Error(data.error||'REQUEST_FAILED');e.status=response.status;throw e}return data}
+function mode(value){login=value;$('mode-login').setAttribute('aria-pressed',String(value));$('mode-register').setAttribute('aria-pressed',String(!value));$('jm-password').autocomplete=value?'current-password':'new-password';$('jm-password').minLength=value?0:12;$('password-hint').hidden=value;$('auth-submit').textContent=value?'Sign in & continue →':'Create free account →';$('auth-feedback').textContent=''}
+function view(step){for(const name of ['account','store','agent']){const el=$('step-'+name);if(name===step)el.setAttribute('aria-current','step');else el.removeAttribute('aria-current')}$('account-action').hidden=step!=='account';$('store-action').hidden=step!=='store';$('client-action').hidden=step!=='agent';$('account-footer').hidden=step==='account';$('setup-title').textContent=step==='account'?'Get started':step==='store'?'Connect your store':'Connect your AI'}
+function clearKey(){key=null;$('client-config').hidden=true;$('config-preview').textContent='';$('client-feedback').textContent='';$('create-key').disabled=false}
+async function refresh(){ $('connect').disabled=true;$('retry').hidden=true;try{let me;try{me=await api('/api/me')}catch(e){if(e.status!==401)throw e;view('account');$('status').textContent='Sign in or create a free workspace to continue.';return}$('account-email').textContent=me.account.email;view('store');const data=await api('/api/integrations/judgeme/status');if(data.connected){view('agent');$('status').textContent='Your store is connected. Set up your AI client.';$('disconnect').hidden=false}else{ $('status').textContent=data.configured?'Authorize Judge.me to read your store reviews.':'Store connection is temporarily unavailable.';$('connect').disabled=!data.configured;$('retry').hidden=!!data.configured;clearKey()}}catch{view('store');$('account-footer').hidden=true;$('status').textContent='Could not check your workspace. Retry below.';$('retry').hidden=false}}
+$('mode-login').onclick=()=>mode(true);$('mode-register').onclick=()=>mode(false);
+$('jm-auth').addEventListener('submit',async e=>{e.preventDefault();if(busy)return;busy=true;$('auth-submit').disabled=true;$('auth-feedback').textContent='';try{await api('/api/auth/'+(login?'login':'register'),'POST',{email:$('jm-email').value.trim(),password:$('jm-password').value});$('jm-password').value='';await refresh();if(!$('connect').disabled&&!$('store-action').hidden)$('connect').focus()}catch(e){$('auth-feedback').textContent=explain(e,'Unable to sign in. Please try again.')}finally{busy=false;$('auth-submit').disabled=false}});
+$('retry').onclick=refresh;
+$('connect').onclick=async()=>{$('connect').disabled=true;try{const data=await api('/api/integrations/judgeme/connect','POST',{});const target=new URL(data.authorize_url);if(target.origin!=='https://app.judge.me'||target.pathname!=='/oauth/authorize')throw Error('INVALID_PROVIDER_URL');location.assign(target.href)}catch(e){$('status').textContent=explain(e,'Could not start authorization. Try again.');$('connect').disabled=false}};
+$('disconnect').onclick=async()=>{$('disconnect').disabled=true;try{await api('/api/integrations/judgeme','DELETE');clearKey();await refresh()}catch{$('client-feedback').textContent='Could not disconnect. Please retry.'}finally{$('disconnect').disabled=false}};
+$('signout').onclick=async()=>{try{await api('/api/auth/logout','POST',{});clearKey();await refresh()}catch{$('status').textContent='Could not sign out. Please retry.'}};
+function config(){if(!key)return '';const host=$('client-host').value;if(host==='claude')return 'claude mcp add --transport http judgeme '+endpoint+' --header "Authorization: Bearer '+key+'"';return generateClientInstall(host,endpoint,{privateServer:true}).text.replace('YOUR_FOUNDRY_API_KEY',key)}
+function preview(){if(key)$('config-preview').textContent=config().replaceAll(key,'YOUR_PRIVATE_KEY')}
+$('client-host').onchange=preview;
+$('create-key').onclick=async()=>{$('create-key').disabled=true;try{const data=await api('/api/keys','POST',{label:'Judge.me AI connection',scopes:['judgeme:invoke'],expires_in_seconds:2592000});if(!data.secret)throw Error('MISSING_KEY');key=data.secret;$('client-config').hidden=false;preview();$('client-feedback').textContent='Private key created. Copy the configuration into your client.'}catch{$('client-feedback').textContent='Could not create a connection key. Try again.';$('create-key').disabled=false}};
+$('copy-config').onclick=async()=>{try{if(!key)return;await navigator.clipboard.writeText(config());$('client-feedback').textContent='Copied. Keep the configuration private.'}catch{$('client-feedback').textContent='Clipboard unavailable. Try again from a secure browser.'}};
+$('copy-prompt').onclick=async()=>{try{await navigator.clipboard.writeText('Using the connected Judge.me tools, summarize ratings for my product and show recent critical published reviews. Ask me for the product handle if needed.');$('prompt-feedback').textContent='Copied.'}catch{$('prompt-feedback').textContent='Clipboard unavailable.'}};
+const params=new URLSearchParams(location.search);const callback=$('callback-result');const errors={invalid_response:'The provider returned an invalid authorization response.',expired_or_replayed:'Authorization expired. Start a new connection.',connection_failed:'Judge.me authorization could not be completed. Please try again.'};if(params.has('error')){callback.hidden=false;callback.textContent=errors[params.get('error')]||'Connection was not completed.'}else if(params.get('connected')==='1'){callback.hidden=false;callback.textContent='Authorization returned. Checking your stored connection.'}if(params.has('error')||params.has('connected'))history.replaceState(null,'',location.pathname);
+mode(true);refresh();
