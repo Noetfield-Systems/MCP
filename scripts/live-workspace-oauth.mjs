@@ -29,9 +29,13 @@ try{
  await consent(id,'builder:write');await consent(id,'google-workspace:read','deny');
  const grant=await consent(id,'google-workspace:read','allow',true);
  const wrong=await req(prefix+'/token','POST',{...grant,resource:base+'/mcp/authorized'},true);assert.equal(wrong.status,400);
- const wrongVerifier=await req(prefix+'/token','POST',{...grant,code_verifier:randomBytes(32).toString('base64url')},true);assert.ok(wrongVerifier.status>=400);
- const exchanged=await req(prefix+'/token','POST',grant,true);assert.equal(exchanged.status,200);const tokens=await exchanged.json();assert.ok(tokens.access_token&&tokens.refresh_token);
- assert.ok((await req(prefix+'/token','POST',grant,true)).status>=400);
+  const wrongVerifier=await req(prefix+'/token','POST',{...grant,code_verifier:randomBytes(32).toString('base64url')},true);assert.equal(wrongVerifier.status,400);
+ // oauth2-server consumes the authorization code even on a wrong PKCE verifier.
+ // Assert this security property, then perform a fresh, genuinely authorized flow.
+ const burned=await req(prefix+'/token','POST',grant,true);assert.equal(burned.status,400);
+ const freshGrant=await consent(id,'google-workspace:read','allow');
+ const exchanged=await req(prefix+'/token','POST',freshGrant,true);assert.equal(exchanged.status,200);const tokens=await exchanged.json();assert.ok(tokens.access_token&&tokens.refresh_token);
+ assert.equal((await req(prefix+'/token','POST',freshGrant,true)).status,400);
  client=await openClient(tokens.access_token);const list=await client.listTools();assert.ok(list.tools.some(t=>t.name==='google_workspace_list_connections'));assert.ok(list.tools.some(t=>t.name==='google_workspace_read'));
  const connection=await client.callTool({name:'google_workspace_list_connections',arguments:{}});assert.equal(connection.isError===true,false);assert.equal(connection.structuredContent.connection,null);
  const blocked=await client.callTool({name:'google_workspace_read',arguments:{service:'tasks',tool:'list_task_lists',arguments_json:'{}'}});assert.equal(blocked.isError,true);
