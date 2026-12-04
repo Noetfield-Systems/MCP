@@ -16,8 +16,8 @@ export function safeReturn(value){
  if(u.pathname==='/account.html')return '/account.html';
  return '/#studio';}catch{return '/#studio'}
 }
-function root(){const value=(process.env.PUBLIC_URL||'').replace(/\/$/,'');try{const u=new URL(value);return u.protocol==='https:'&&u.origin===value?value:null}catch{return null}}
-export function providerConfig(name){if(!Object.hasOwn(providers,name))return null;const p=providers[name],prefix='FOUNDRY_'+name.toUpperCase();const id=process.env[prefix+'_CLIENT_ID'],secret=process.env[prefix+'_CLIENT_SECRET'],origin=root();return id&&secret&&origin?{...p,id,secret,callback:origin+'/api/auth/social/'+name+'/callback'}:null}
+function root(name){const value=((name==='google'&&process.env.FOUNDRY_GOOGLE_AUTH_ORIGIN)||process.env.PUBLIC_URL||'').replace(/\/$/,'');try{const u=new URL(value);return u.protocol==='https:'&&u.origin===value?value:null}catch{return null}}
+export function providerConfig(name){if(!Object.hasOwn(providers,name))return null;const p=providers[name],prefix='FOUNDRY_'+name.toUpperCase();const id=process.env[prefix+'_CLIENT_ID'],secret=process.env[prefix+'_CLIENT_SECRET'],origin=root(name);return id&&secret&&origin?{...p,id,secret,origin,callback:origin+'/api/auth/social/'+name+'/callback'}:null}
 export const pkceChallenge=verifier=>createHash('sha256').update(verifier).digest('base64url');
 function cookieValue(req,name){return req.headers.cookie?.split(';').map(x=>x.trim()).find(x=>x.startsWith(name+'='))?.slice(name.length+1)||''}
 const cookieOptions={httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'lax',path:'/',maxAge:600000};
@@ -25,6 +25,10 @@ const identityCookie='mcpf_identity_flow';
 function destination(path,error){const u=new URL(safeReturn(path),'https://foundry.invalid');if(error)u.searchParams.set('auth_error',error);return u.pathname+u.search+u.hash}
 async function begin(req,res,name,intent,returnTo){
  const cfg=providerConfig(name);if(!cfg)return res.status(503).json({error:'IDENTITY_PROVIDER_UNAVAILABLE'});
+ if(name==='google'&&process.env.FOUNDRY_GOOGLE_AUTH_ORIGIN&&req.get('host')!==new URL(cfg.origin).host){
+  if(intent==='link')return res.status(409).json({error:'SIGN_IN_ON_CANONICAL_DOMAIN',url:cfg.origin+'/account.html'});
+  const target=new URL('/api/auth/social/google/start',cfg.origin);target.searchParams.set('return_to',safeReturn(returnTo));return res.redirect(303,target.href);
+ }
  const session=intent==='link'?await sessionAccount(req):null;if(intent==='link'&&!session)return res.status(401).json({error:'LOGIN_REQUIRED'});
  const state=random(),browser=random(),verifier=random();
  await q('DELETE FROM identity_flows WHERE expires_at<now()');
