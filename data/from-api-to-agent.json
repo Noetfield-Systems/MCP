@@ -94,5 +94,101 @@
     "During the first week, establish the customer task and validate the source. During the next stage, implement the smallest useful contract, test its boundaries and document the installation. Invite a relevant customer to try the actual workflow. Record what they could complete, where they needed help and whether they would use it again.",
     "Use those observations to decide whether to improve the interface, add another operation or offer a paid implementation. Avoid adding features merely to make the launch appear larger. The goal is reliable adoption and a credible commercial result, not a particular number of tools.",
     "Deliverable: a release checklist, a named owner for every unresolved problem, a customer trial and a commercial follow up based on actual interest."
+  ],
+  [
+    "Practice / Discovery",
+    "Work through the first customer conversation",
+    "Begin by asking the customer to show the last time the task occurred. If the proposed integration concerns support operations, ask to see a sanitized ticket, the record they needed and the steps they took to find it. Observe the time spent waiting for information, switching between tools and correcting incomplete answers. Do not ask for confidential records or live credentials during discovery.",
+    "Next, identify the buyer and the operational owner. They may be different people. A support manager may understand the task and recognize the benefit, while an engineering manager controls access to the interface and a finance executive approves the expenditure. Agree which person can provide a test environment and who will judge the result. Ask whether an existing tool already solves the problem.",
+    "Write a short trial agreement that identifies the sample task, expected result, available test data and decision date. For example, the team will assess 20 representative order enquiries and compare the result with the source. Agree how incomplete, incorrect or inaccessible records are counted. If the trial only demonstrates a prepared example, it cannot establish the customer's ordinary operating performance.",
+    "Worksheet: task, current method, frequency, decision owner, technical owner, current alternative, trial cases, acceptance measure and decision date."
+  ],
+  [
+    "Practice / Scope",
+    "Select a useful first release",
+    "A useful first release is small enough to finish and broad enough to matter. Begin with a list of candidate operations, then classify each according to customer value, required permissions, source stability and effort. A simple order status lookup and a refund operation have very different authorization and reconciliation requirements, even if both use the same source API.",
+    "Suppose the initial candidate list includes product search, product detail, order status, address update and refunds. Product search and detail may be public or permissioned depending on the product. Order status usually requires customer identity. Address changes and refunds modify business records. A first release might include the first three operations only where the available access model supports them.",
+    "Record what is excluded and why. Excluding a refund from an initial read only release is not a statement that refunds can never be supported. It means that the separate write contract, permission and completion evidence will be developed when there is a genuine requirement. Preserve a path to extend the integration rather than designing an unrestricted general purpose interface.",
+    "Worksheet: list five candidate operations; rank customer usefulness, access complexity, source stability and consequence of error; choose a coherent release."
+  ],
+  [
+    "Practice / Contracts",
+    "Specify a concrete order lookup",
+    "Consider a tool named get_order_status. Its input consists of a single order_id string. The source is an existing merchant API, and the merchant account is established through verified credentials. The adapter checks that the identifier conforms to the source's published format, then invokes the authorized source operation. It must not treat the identifier as a URL or as part of an arbitrary query.",
+    "A successful response might include order_id, status, updated_at and source_ref. The status value should preserve the semantics of the source. If the source uses a documented status enumeration, return the actual value and make its meaning clear. Do not infer that an order has shipped from the existence of a shipping address. If the source does not supply a timestamp, disclose that limitation instead of inventing one.",
+    "Define error categories such as invalid_input, not_found, permission_denied and source_unavailable. Avoid exposing private identifiers in denied responses. Document whether the operation is safe to retry and how it behaves when the source exceeds its time limit. Test a valid identifier, a malformed identifier and a record outside the authorized account.",
+    "Contract worksheet: tool name, purpose, input schema, source endpoint, authorization, output fields, errors, retry behavior and independent acceptance cases."
+  ],
+  [
+    "Practice / Mapping",
+    "Translate an existing API without duplicating it",
+    "An existing application may provide an OpenAPI document, a collection of API examples or a set of reference pages. The adapter can use those materials to identify operations and their supported parameters. Documentation alone does not prove that an endpoint is available, so validate the selected operation against a permitted environment. Keep the test small and reproducible.",
+    "Suppose the source offers a product search operation with a text parameter and a page size. A suitable tool might accept a query and a bounded limit. If the source uses a cursor, return that cursor in a clearly documented response. Do not attempt to fetch every page automatically on each request. The buyer may need only the first matching records, and each additional upstream call has a cost.",
+    "Maintain a mapping from tool fields to source fields. If the source adds a new optional field, decide whether the tool contract needs to change. If a required source field disappears, report the incompatibility rather than silently manufacturing a replacement. Record versions of the source contract and adapter so a future maintainer can reproduce the observed behavior.",
+    "Worksheet: source operation, parameter mapping, response mapping, pagination, request limits, version and real source test."
+  ],
+  [
+    "Practice / Access",
+    "Design a permission matrix",
+    "For each operation, identify who may invoke it, which resource it affects and what access it requires. A public catalog search might require no account authorization. A private order lookup may require a merchant credential and permission to read orders. A refund may require a distinct grant and a source role that permits financial operations. The adapter cannot grant rights the source account does not possess.",
+    "Test access from two controlled accounts with deliberately different records. Account A should be able to retrieve its own authorized record and should not receive Account B's record. Account B should not acquire Account A's permissions by supplying its identifier. Test revocation and expired credentials. The resulting denial should be understandable but should not reveal private information.",
+    "Review how permissions are presented to the account owner. Users should be able to distinguish a connection that reads data from one that changes it. Changes to the authorized scope should require the appropriate authorization process. A product that asks users to grant broad access merely to demonstrate a narrow task creates avoidable exposure and may reduce adoption.",
+    "Worksheet: operation, account role, resource, permission, expected denial, consent experience and revocation test."
+  ],
+  [
+    "Practice / Errors",
+    "Make failures useful to the reader",
+    "Imagine that an employee asks for an order status. The source might return an invalid identifier error, a missing record, a denied request, a service timeout or a record whose status is unknown. Those conditions have different meanings. A user should not receive a confident answer that an order does not exist merely because the source could not be reached.",
+    "A good error response provides a stable category and a concise explanation. It should indicate whether a retry is appropriate, whether the user should change the input or whether the account owner needs to restore access. Do not expose internal stack traces or credentials. Keep an internal diagnostic reference that allows an operator to investigate the original failure.",
+    "For requests that change state, an interrupted connection may leave the outcome uncertain. Use the source system's supported reconciliation procedure. Until the result is established, describe it as unknown rather than failed or successful. This is especially important where a repeated operation could create a second financial charge or modify another business record.",
+    "Worksheet: error category, user message, retry policy, diagnostic reference and procedure for establishing an uncertain result."
+  ],
+  [
+    "Practice / Verification",
+    "Prepare a useful acceptance report",
+    "An acceptance report should enable a person who was not involved in implementation to understand what was tested and how the outcome was established. Include the client and server versions, the controlled environment, the date, the test case and the expected source result. A screenshot of a conversation can supplement evidence, but it cannot replace a comparison with the source record.",
+    "Create a test matrix that covers the normal operation, invalid input, inaccessible record, revoked access, source timeout and a supported retry. For each case, record the expected behavior before running the test. Keep sanitized evidence references. Where possible, use an independent source lookup to compare the returned fields. If a test cannot be performed, mark it as not observed rather than passed.",
+    "Distinguish a test executed by an official client library from a test performed inside the named customer application. Both are valuable, but they establish different facts. The final customer trial should include a real installation or authorization journey in the intended client and an operation that completes the agreed task.",
+    "Report structure: test identity, setup, expected result, actual result, source comparison, evidence reference, status and remaining action."
+  ],
+  [
+    "Practice / Maintenance",
+    "Plan for a source interface change",
+    "An integration depends on the behavior of another service. The service may change its authentication requirements, response structure, rate limits or supported operations. Monitor the contract that the integration actually uses, not every feature published by the provider. Record a small set of representative requests and expected response properties.",
+    "When a change is detected, compare the previous and new behavior. An added optional response field may not affect the tool. A renamed required field or changed permission can break the agreed customer workflow. Prepare a corrected adapter and repeat the relevant acceptance cases before switching the supported release. Preserve a route to restore the last compatible version where the upstream still supports it.",
+    "Do not promise an uninterrupted service unless the operating arrangements and measurements support that promise. Define how users are informed when a source change affects their workflow. Commercial maintenance terms should specify which integrations, service hours and corrective work are included and which changes require a separate agreement.",
+    "Worksheet: dependency, observed version, required behavior, change detection, compatibility test, release owner and customer communication."
+  ],
+  [
+    "Practice / Costs",
+    "Build a realistic cost worksheet",
+    "Record the number of business tasks, the number of upstream requests per task, the average execution time and the support effort. Include the cost of any paid provider and the ongoing expense of maintaining credentials and contracts. Do not assume that an available free tier will support unlimited production activity. Use measured results from a controlled trial where possible.",
+    "For an illustrative workload of 1,000 tasks per month, suppose each task requires two upstream calls. That is 2,000 calls before failed requests or retries. If five percent of tasks require one additional call, the expected total becomes 2,050. The actual amount depends on the observed error pattern and the retry policy. Add any inference and hosting expenses to the provider cost.",
+    "Compare alternatives using cost per successful business task, not cost per raw request. A cheaper interface that frequently requires human correction may be more expensive overall. Include the cost of support and failed outcomes when comparing options. Record assumptions explicitly and revise them after genuine usage rather than treating an illustrative estimate as a measured result.",
+    "Worksheet: volume, successful outcomes, source calls, retries, provider cost, inference, infrastructure, support, total cost and cost per successful task."
+  ],
+  [
+    "Practice / Purchase",
+    "Turn a useful pilot into a clear agreement",
+    "A commercial proposal should identify the customer's problem and the exact outcome to be delivered. A vague promise to make a product accessible through AI is difficult to price and difficult to accept. Instead, describe the chosen source, supported operations, named client, expected results, exclusions and the evidence the customer will use to approve delivery.",
+    "Agree who supplies source access, test records and technical documentation. Establish what happens if the source does not support an essential operation. Price the bounded work according to delivery effort, customer value and operating costs. Explain whether hosting and maintenance are included. Do not present an exploratory price as a guaranteed quote for work whose scope is unknown.",
+    "Define the acceptance process before payment milestones are agreed. A customer should be able to review the demonstrated workflow and the associated evidence. Separate the initial implementation from ongoing support or expansion. Where a customer is ready to proceed, provide a direct path to the existing commercial agreement and payment process rather than introducing unnecessary steps.",
+    "Proposal worksheet: buyer, problem, scope, dependencies, acceptance, exclusions, delivery schedule, price, payment milestones and support arrangements."
+  ],
+  [
+    "Practice / Distribution",
+    "Make publications part of product adoption",
+    "A useful publication earns attention by addressing a question that a buyer or developer is already asking. Its landing page should explain what the reader will learn, who the material is for and how it relates to their work. Show a sample chapter and a clear table of contents. The document should be genuinely useful even to a reader who never purchases the product.",
+    "Offer a short form for the complete edition. Name, email and organization can help the publisher understand the audience. Keep optional fields and product news permission clearly identified. After recording the request, provide the file immediately. Store publication requests separately from sales enquiries so that a reader is not assumed to have an approved project or purchasing authority.",
+    "Use campaign attribution to compare relevant acquisition sources. A developer community may produce fewer readers but more successful technical connections than a general advertising campaign. Compare recorded requests, actual first operations, repeat use and commercial enquiries. Do not count a requested file as a confirmed installation or a paid customer. Improve future material using observed adoption.",
+    "Worksheet: audience, publication topic, distribution channel, campaign identifier, requests, successful activation, repeat use and genuine commercial enquiries."
+  ],
+  [
+    "Practice / Release",
+    "Use the final launch worksheet",
+    "Before releasing an integration, check the customer task, the actual source operation, the authorization boundary and the supported client. Confirm that the intended installation instructions work in the relevant environment. Check that normal and negative test cases have observable results. Ensure the customer understands which operations are supported and which remain outside the current scope.",
+    "Review the commercial path separately. Can a reader or prospective buyer discover the product, understand the offer and reach the appropriate purchase or enquiry route? If a public integration can be tried safely without registration, make that path simple. If private access is necessary, ensure the account owner can authorize and revoke the connection. Do not make a user navigate unrelated products to complete the task.",
+    "After release, inspect the first real operating evidence. Determine whether people completed the task, where they encountered difficulty and what support was required. Decide whether to improve the current workflow, add another operation or pursue another buyer. A release is a starting point for learning, not proof that the market has accepted the product.",
+    "Final review: task, source, permissions, client, observed result, recovery, operating cost, product discovery, commercial offer and owner of the next action."
   ]
 ]
