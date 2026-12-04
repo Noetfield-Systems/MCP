@@ -1,3 +1,4 @@
+import {hostedAssessments} from './hosted-assessments.mjs';
 // Read-only reconciliation of existing scoped Foundry orders. No charge creation,
 // customer export, balance payout or assumptions about standalone Payment Links.
 const safeMinor=n=>Number.isSafeInteger(n)&&n>=0;
@@ -10,7 +11,10 @@ export async function reconcileOrder(row,stripe){
  if(!currencies.has(currency)||!safeMinor(row.amount_cents)||!/^cs_live_[A-Za-z0-9]+$/.test(row.stripe_checkout_session_id||'')||!/^pi_[A-Za-z0-9]+$/.test(row.stripe_payment_intent_id||''))return fail('MISSING_LIVE_SOURCE_BINDING');
  try{
   const s=await stripe.checkout.sessions.retrieve(row.stripe_checkout_session_id);
-  if(s.id!==row.stripe_checkout_session_id||s.livemode!==true||s.mode!=='payment'||s.payment_status!=='paid'||s.amount_total!==row.amount_cents||s.currency!==currency||s.metadata?.foundry_pilot_order_id!==row.id||s.metadata?.product!=='mcp-foundry'||idOf(s.payment_intent)!==row.stripe_payment_intent_id)return fail('SESSION_MISMATCH');
+  const hosted=typeof s.payment_link==='string'?hostedAssessments[s.payment_link]:null;
+  const bound=s.metadata?.foundry_pilot_order_id===row.id||
+   (hosted&&hosted.amount===row.amount_cents&&hosted.currency===currency&&s.amount_subtotal===hosted.amount&&s.metadata?.offer===hosted.offer);
+  if(s.id!==row.stripe_checkout_session_id||s.livemode!==true||s.mode!=='payment'||s.payment_status!=='paid'||s.amount_total!==row.amount_cents||s.currency!==currency||!bound||s.metadata?.product!=='mcp-foundry'||idOf(s.payment_intent)!==row.stripe_payment_intent_id)return fail('SESSION_MISMATCH');
   const p=await stripe.paymentIntents.retrieve(row.stripe_payment_intent_id,{expand:['latest_charge.balance_transaction']});
   const c=p.latest_charge;
   if(p.id!==row.stripe_payment_intent_id||p.livemode!==true||p.status!=='succeeded'||p.amount_received!==row.amount_cents||p.currency!==currency||!c||typeof c!=='object'||c.livemode!==true||c.paid!==true||c.captured!==true||c.amount_captured!==row.amount_cents||c.currency!==currency||idOf(c.payment_intent)!==p.id||!safeMinor(c.amount_refunded)||c.amount_refunded>row.amount_cents)return fail('CHARGE_MISMATCH');
@@ -44,6 +48,6 @@ export async function reconcileOrders(rows,stripe,{limit=25}={}){
  const matched=results.filter(r=>r.state==='PROVIDER_LIVE_CHARGE_MATCHED').length;
  return {schema:'foundry.provider-reconciliation.v1',observed_at:new Date().toISOString(),state:!stripe?'PROVIDER_NOT_CONFIGURED':rows.length>limit?'PARTIAL_BOUNDED_SAMPLE':matched!==sample.length?'PARTIAL_UNVERIFIED':sample.length?'SCOPED_CHARGES_MATCHED':'NO_SCOPED_ORDERS_OBSERVED',
   inspected_orders:sample.length,matched_orders:matched,unverified_orders:sample.length-matched,unverified_reasons:reasons,currency_groups:[...groups.values()],
-  scope:'non-fixture scoped pilot orders only, latest 25 within 30-day completion window; standalone links and subscriptions excluded',
+  scope:'non-fixture scoped pilot orders and webhook-recorded hosted assessments, latest 25 within 30-day completion window; standalone Quickstart and subscriptions excluded',
   bank_settled_revenue:null,contribution_margin:null,customer_records_included:false,read_only:true};
 }
