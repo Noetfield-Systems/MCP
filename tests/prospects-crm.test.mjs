@@ -51,7 +51,7 @@ test('public service blueprints use truthful labels and link into existing comme
  assert.match(page,/href="\/#implementation"/);
  assert.match(page,/href="\/readiness"/);
  assert.match(read('public/solutions.html'),/href="\/blueprints"/);
- assert.match(read('public/sitemap.xml'),/mcp-foundry-web-production\.up\.railway\.app\/blueprints/);
+ assert.match(read('public/sitemap.xml'),/mcp\.noetfield\.com\/blueprints/);
  assert.match(read('public/operator.html'),/id="operator-prospects"/);
  assert.match(read('public/operator.js'),/operatorRequest\('GET','\/api\/admin\/prospects'\)/);
 });

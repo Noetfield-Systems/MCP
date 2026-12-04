@@ -31,7 +31,7 @@ test('readiness assessment has real consented enquiry, not an invented purchase'
 
 test('customer readiness link is discoverable without a fake signup gate',()=>{
   assert.match(read('public/solutions.html'),/href="\/readiness"/);
-  assert.match(read('public/sitemap.xml'),/https:\/\/mcp-foundry-web-production\.up\.railway\.app\/readiness/);
+  assert.match(read('public/sitemap.xml'),/https:\/\/mcp\.noetfield\.com\/readiness/);
   const script=read('public/readiness.js');
   assert.doesNotMatch(script,/localStorage|sessionStorage/);
   assert.match(script,/contact_consent:fd\.has\('contact_consent'\)/);
