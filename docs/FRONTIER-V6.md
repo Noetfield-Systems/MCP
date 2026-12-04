@@ -1,0 +1,10 @@
+# FRONTIER V6 — Founder execution plan and first operational release
+Extends the locked F01–F10 program; do not replace its ownership, registry, CRM or billing. Founder-approved direction: implement the next Frontier version end-to-end. The design benchmark is 95/100 independent human assessment, not a self-awarded score.
+## Existing evidence
+V5 PR #120 merged. All six production workflows passed for 6a50a4052a266560a536337b8efa691b196631ed, including native Workspace OAuth acceptance. The earlier test reused a consumed PKCE code; current test explicitly checks rejection and starts a fresh grant. This does not prove external named-host installation or actual Google private operations.
+## V6.1 unified operational workspace
+Canonical /workspace provides authenticated overview, owned-server counts and creation, connection grant/verification state, real Google verify operations, credentials and revocation, activity receipts, billing availability and entry to existing checkout. Existing Builder, Workspace Google, Judge.me, Account, Marketplace and commerce pages are linked rather than duplicated. No new database or hosting. Theme system is shared; command palette includes Workspace. Private data uses existing session-authenticated APIs and DOM text rendering. No credentials or response contents cached locally.
+## Acceptance
+Source CI and browser QA, actual production disposable account, create draft, independent server readback, create scoped fixture credential, revoke through UI, independent readback and denied MCP call; cleanup fixture. No actual purchases, provider approvals or customer traction claimed. Both themes, six views and three viewport widths. 
+## Remaining V6 work
+F01 provider verification (Google, Judge.me, Shopify, GitHub); F02 actual named AI hosts; F03 real provider write/approval handling; F04 complete catalog detail/publisher lifecycle; F05 persistent workflows; F06 gateway routing; F07 actual paid pilots and billing entitlements; F08 team/SDK; F09 Cloudflare runtime migration; F10 original art direction and independent visual review. Prioritize real cash and activation in parallel. No new blanket launch blocker.
