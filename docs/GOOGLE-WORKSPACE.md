@@ -1,0 +1,7 @@
+# Google Workspace agent connection
+Public: https://mcp.noetfield.com/google-workspace
+Remote MCP: https://mcp.noetfield.com/mcp/google-workspace
+Agent OAuth callback: https://mcp.noetfield.com/api/integrations/google-agent/callback
+Uses existing FOUNDRY_GOOGLE_AGENT_CLIENT_ID, FOUNDRY_GOOGLE_AGENT_CLIENT_SECRET and FOUNDRY_OAUTH_ENCRYPTION_KEY. One-use session-bound PKCE, encrypted access/refresh tokens, explicit scoped Foundry key. Disconnect deletes local tokens; manage remote grants in Google account. Existing human sign-in unchanged.
+Enable Workspace MCP services and product APIs in nf-company-new-auth; configure selected read-only scopes and audience/test users in Google Auth Platform. Official setup: https://developers.google.com/workspace/guides/configure-mcp-servers . Restricted scopes may require Google verification before public rollout.
+Read-only release uses Google's documented limited self-mode for eight services, People primary. Form elicitation and write operations are not implemented. Tool discovery requires allowed name and upstream readOnlyHint. Google may limit results or require approval. Live account consent and actual provider calls are required for acceptance. No Google result content logged. No new infrastructure.

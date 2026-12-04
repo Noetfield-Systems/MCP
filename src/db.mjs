@@ -278,6 +278,21 @@ export async function initDb(){
     updated_at timestamptz NOT NULL DEFAULT now()
   );
   CREATE INDEX IF NOT EXISTS prospect_accounts_stage_rank_idx ON prospect_accounts(stage,rank);
+  CREATE TABLE IF NOT EXISTS google_agent_flows (
+    state_hash text PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    session_hash text NOT NULL, verifier text NOT NULL, services text[] NOT NULL, expires_at timestamptz NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS google_agent_flows_expiry ON google_agent_flows(expires_at);
+  CREATE TABLE IF NOT EXISTS google_agent_connections (
+    account_id uuid PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    services text[] NOT NULL, scopes text[] NOT NULL, token_cipher text NOT NULL,
+    expires_at timestamptz NOT NULL, updated_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE TABLE IF NOT EXISTS google_agent_receipts (
+    id uuid PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    service text NOT NULL, operation text NOT NULL, outcome text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE INDEX IF NOT EXISTS google_agent_receipts_account ON google_agent_receipts(account_id,created_at DESC);
   CREATE TABLE IF NOT EXISTS judgeme_oauth_flows (
     state_hash text PRIMARY KEY,
     account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,

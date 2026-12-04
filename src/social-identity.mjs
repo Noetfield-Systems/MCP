@@ -12,6 +12,7 @@ export function safeReturn(value){
  if(typeof value!=='string'||value.length>4096||!value.startsWith('/')||value.startsWith('//')||value.includes('\\'))return '/#studio';
  try{const u=new URL(value,'https://foundry.invalid');if(u.origin!=='https://foundry.invalid')return '/#studio';
  if(u.pathname==='/judgeme.html')return '/judgeme.html';
+ if(u.pathname==='/google-workspace')return '/google-workspace';
  if(u.pathname==='/oauth/authorize')return u.pathname+u.search;
  if(u.pathname==='/account.html')return '/account.html';
  return '/#studio';}catch{return '/#studio'}
