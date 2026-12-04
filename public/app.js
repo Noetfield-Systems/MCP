@@ -1,6 +1,7 @@
 const $=(q,root=document)=>root.querySelector(q);
 const $$=(q,root=document)=>[...root.querySelectorAll(q)];
 const state={user:null,servers:[],selected:null,detail:null,tab:'overview',login:false,templates:[],editToolId:null,growth:null};
+let requestedServer=new URLSearchParams(location.search).get('server');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const url=()=>location.origin+'/mcp/foundry';
 let catalogRequestId=0;
@@ -68,7 +69,7 @@ async function loadActivation(){
  target.innerHTML='<div class="activation-score">'+completed+' / '+stages.length+' completed</div>'+stages.map((x,i)=>'<div class="activation-step '+(x.completed?'complete':'pending')+'"><span class="activation-icon">'+(x.completed?'✓':(i+1))+'</span><div><b>'+esc(x.label)+'</b><small>'+esc(x.completed?'Verified':'Next: '+x.hint)+'</small></div></div>').join('');
 }
 async function loadMe(){try{state.user=(await request('GET','/api/me')).account;}catch{state.user=null;}updateWorkspace();}
-async function loadServers(){const data=await request('GET','/api/servers');state.servers=data.servers;renderServers();if(state.selected)await selectServer(state.selected);await loadActivation();}
+async function loadServers(){const data=await request('GET','/api/servers');state.servers=data.servers;renderServers();if(requestedServer){const id=requestedServer;requestedServer=null;if(state.servers.some(s=>s.id===id))state.selected=id;else feedback('Requested server is unavailable in this account.')}if(state.selected)await selectServer(state.selected);await loadActivation();}
 function renderServers(){
  $('#server-list').innerHTML=state.servers.length?state.servers.map(s=>`<button class="server-row" data-server="${esc(s.id)}"><span class="server-avatar">⌘</span><span><b>${esc(s.name)}</b><small>/mcp/${esc(s.slug)} · ${s.tool_count} tool(s)</small></span><span class="status ${s.status==='published'?'published':''}">${esc(s.status)}</span></button>`).join(''):'<div class="empty-state">No servers yet. Use “New server” to start with your existing API.</div>';
 }

@@ -484,7 +484,7 @@ app.get('/api/servers/:id/diagnostics',auth,async(req,res)=>{
   recent:recent.rows,redacted:true,note:'Owner-only observed executions; never stores arguments, bodies, tokens, hostnames or request URLs. Tests from the Studio playground are not counted as managed MCP invocations.'});
 });
 app.get('/api/keys',auth,async(req,res)=>{
- const {rows}=await q('SELECT id,prefix,label,created_at,revoked_at,scopes,expires_at,oauth_client_id FROM api_keys WHERE owner_id=$1 ORDER BY created_at DESC',[req.user.id]);res.json({keys:rows});
+ const {rows}=await q('SELECT id,prefix,label,created_at,revoked_at,scopes,expires_at,oauth_client_id,oauth_resource,oauth_refresh_expires_at,(oauth_refresh_hash IS NOT NULL AND oauth_refresh_expires_at>now() AND revoked_at IS NULL) AS renewable FROM api_keys WHERE owner_id=$1 ORDER BY created_at DESC',[req.user.id]);res.json({keys:rows});
 });
 app.post('/api/keys',auth,async(req,res)=>{
  let grant;try{grant=keyGrant(req.body||{});}catch(e){return j(res,400,e.message);}
