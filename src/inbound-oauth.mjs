@@ -9,8 +9,10 @@ export const oauthResource=()=>origin()+'/mcp/authorized';
 const metadataPath='/.well-known/oauth-protected-resource/mcp/authorized';
 export const oauthChallenge=()=> 'Bearer resource_metadata="'+origin()+metadataPath+'"';
 export const OAUTH_SCOPES=Object.freeze(['builder:read','builder:write','managed:invoke']);
-const defaults=['builder:read'];
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+export const WORKSPACE_OAUTH_SCOPES=Object.freeze(['google-workspace:read']);
+export const workspaceOAuthResource=()=> 'https://mcp.noetfield.com/mcp/google-workspace';
+const workspaceMetadataPath='/.well-known/oauth-protected-resource/mcp/google-workspace';
+export const workspaceOAuthChallenge=()=> 'Bearer resource_metadata="https://mcp.noetfield.com'+workspaceMetadataPath+'", scope="google-workspace:read"';
 export function allowedRedirect(value){
  try{
   const u=new URL(value);
@@ -19,7 +21,16 @@ export function allowedRedirect(value){
   return u.protocol==='http:'&&['127.0.0.1','[::1]'].includes(u.hostname)&&!!u.port&&u.pathname==='/callback';
  }catch{return false;}
 }
-function scopesOf(s){const a=Array.isArray(s)?s:typeof s==='string'&&s.trim()?s.trim().split(/\s+/):defaults;return a.length&&a.every(v=>OAUTH_SCOPES.includes(v))?[...new Set(a)]:null;}
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+export function inboundOAuthRouter({workspace=false}={}){
+ const prefix=workspace?'/oauth/google-workspace':'/oauth';
+ const origin=workspace?()=> 'https://mcp.noetfield.com/oauth/google-workspace':()=>String(process.env.PUBLIC_URL||'https://mcp-foundry-web-production.up.railway.app').replace(/\/$/,'');
+ const endpoint=workspace?()=> 'https://mcp.noetfield.com'+prefix:()=>origin()+prefix;
+ const oauthResource=workspace?workspaceOAuthResource:()=>origin()+'/mcp/authorized';
+ const metadataPath=workspace?workspaceMetadataPath:'/.well-known/oauth-protected-resource/mcp/authorized';
+ const scopesSupported=workspace?WORKSPACE_OAUTH_SCOPES:OAUTH_SCOPES;
+ const defaults=workspace?WORKSPACE_OAUTH_SCOPES:['builder:read'];
+function scopesOf(s){const a=Array.isArray(s)?s:typeof s==='string'&&s.trim()?s.trim().split(/\s+/):defaults;return a.length&&a.every(v=>scopesSupported.includes(v))?[...new Set(a)]:null;}
 const clientOf=r=>({id:r.id,type:'public',redirectUris:r.redirect_uris,grants:['authorization_code','refresh_token']});
 const model={
  async getClient(id,secret){
@@ -48,24 +59,25 @@ const model={
  },
  async revokeToken(t){return (await q('UPDATE api_keys SET revoked_at=now() WHERE oauth_refresh_hash=$1 AND revoked_at IS NULL',[sha(t.refreshToken)])).rowCount===1;}
 };
-const engine=new OAuth2Server({model,accessTokenLifetime:3600,refreshTokenLifetime:604800,authorizationCodeLifetime:300,requirePKCE:true,enablePlainPKCE:false,requireClientAuthentication:{authorization_code:false,refresh_token:false},alwaysIssueNewRefreshToken:true});
+const engine=new OAuth2Server({model,accessTokenLifetime:3600,refreshTokenLifetime:workspace?2592000:604800,authorizationCodeLifetime:300,requirePKCE:true,enablePlainPKCE:false,requireClientAuthentication:{authorization_code:false,refresh_token:false},alwaysIssueNewRefreshToken:true});
 const {Request,Response}=OAuth2Server;
 function page(res,html){res.set('Cache-Control','no-store');res.type('html').send('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Foundry authorization</title><body><main><h1>Authorize MCP Foundry</h1>'+html+'</main></body></html>');}
 function error(res,status,code){return res.status(status).json({error:code});}
 function redirect(res,uri,state,errorCode){const u=new URL(uri);u.searchParams.set('state',state);u.searchParams.set('iss',origin());if(errorCode)u.searchParams.set('error',errorCode);return res.redirect(303,u.href);}
-export function inboundOAuthRouter(){
  const r=express.Router();
+ // Canonical resource and issuer are stable across hosting providers.
+ if(workspace)r.use([prefix,metadataPath,'/.well-known/oauth-authorization-server/oauth/google-workspace'],(req,res,next)=>{if(req.get('host')!=='mcp.noetfield.com')return res.status(400).json({error:'use_canonical_domain'});next()});
  const form=express.urlencoded({extended:false,limit:'12kb'});
- r.get([metadataPath,'/.well-known/oauth-protected-resource'],(_req,res)=>res.json({resource:oauthResource(),authorization_servers:[origin()],scopes_supported:OAUTH_SCOPES,bearer_methods_supported:['header']}));
- r.get('/.well-known/oauth-authorization-server',(_req,res)=>res.json({issuer:origin(),authorization_endpoint:origin()+'/oauth/authorize',token_endpoint:origin()+'/oauth/token',registration_endpoint:origin()+'/oauth/register',revocation_endpoint:origin()+'/oauth/revoke',response_types_supported:['code'],grant_types_supported:['authorization_code','refresh_token'],token_endpoint_auth_methods_supported:['none'],revocation_endpoint_auth_methods_supported:['none'],code_challenge_methods_supported:['S256'],scopes_supported:OAUTH_SCOPES,authorization_response_iss_parameter_supported:true}));
- r.post('/oauth/register',async(req,res)=>{
+ r.get(workspace?metadataPath:[metadataPath,'/.well-known/oauth-protected-resource'],(_req,res)=>res.json({resource:oauthResource(),authorization_servers:[origin()],scopes_supported:scopesSupported,bearer_methods_supported:['header']}));
+ r.get(workspace?'/.well-known/oauth-authorization-server/oauth/google-workspace':'/.well-known/oauth-authorization-server',(_req,res)=>res.json({issuer:origin(),authorization_endpoint:endpoint()+'/authorize',token_endpoint:endpoint()+'/token',registration_endpoint:endpoint()+'/register',revocation_endpoint:endpoint()+'/revoke',response_types_supported:['code'],grant_types_supported:['authorization_code','refresh_token'],token_endpoint_auth_methods_supported:['none'],revocation_endpoint_auth_methods_supported:['none'],code_challenge_methods_supported:['S256'],scopes_supported:scopesSupported,authorization_response_iss_parameter_supported:true}));
+ r.post(prefix+'/register',async(req,res)=>{
   const b=req.body||{},uris=b.redirect_uris;
   if(!Array.isArray(uris)||uris.length<1||uris.length>3||!uris.every(allowedRedirect)|| (b.token_endpoint_auth_method&&b.token_endpoint_auth_method!=='none')|| (b.grant_types&&(!Array.isArray(b.grant_types)||b.grant_types.some(v=>!['authorization_code','refresh_token'].includes(v))))|| (b.response_types&&(!Array.isArray(b.response_types)||b.response_types.some(v=>v!=='code'))))return error(res,400,'invalid_client_metadata');
   const id='mcp_'+token(),name=String(b.client_name||'External MCP client').slice(0,100);
   await q('INSERT INTO inbound_oauth_clients(id,redirect_uris,name) VALUES($1,$2,$3)',[id,uris,name]);
   res.status(201).json({client_id:id,client_name:name,redirect_uris:uris,token_endpoint_auth_method:'none',grant_types:['authorization_code','refresh_token'],response_types:['code']});
  });
- r.get('/oauth/authorize',async(req,res)=>{
+ r.get(prefix+'/authorize',async(req,res)=>{
   const b=req.query;const c=typeof b.client_id==='string'?(await q('SELECT * FROM inbound_oauth_clients WHERE id=$1',[b.client_id])).rows[0]:null;
   if(!c||typeof b.redirect_uri!=='string'||!c.redirect_uris.includes(b.redirect_uri)||typeof b.state!=='string'||!b.state||b.state.length>512)return error(res,400,'invalid_request');
   const scopes=scopesOf(b.scope);
@@ -77,12 +89,12 @@ export function inboundOAuthRouter(){
   await q("INSERT INTO inbound_oauth_consents(nonce_hash,account_id,session_hash,request,expires_at) VALUES($1,$2,$3,$4,now()+interval '5 minutes')",[sha(nonce),session.account.id,session.sessionHash,JSON.stringify(request)]);
   await q('DELETE FROM inbound_oauth_consents WHERE expires_at<=now()');
   await q('DELETE FROM inbound_oauth_codes WHERE expires_at<=now()');
-  return page(res,'<p>Account: '+esc(session.account.email)+'</p><p>Client: '+esc(c.name)+'</p><p>Redirect: '+esc(b.redirect_uri)+'</p><p>Requested permissions: '+esc(scopes.join(', '))+'</p><p>This connection grants access only to your Foundry workspace. It does not grant Founder OS authority.</p><form method="post" action="/oauth/authorize"><input type="hidden" name="nonce" value="'+nonce+'"><button name="decision" value="allow">Authorize</button> <button name="decision" value="deny">Deny</button></form>');
+  return page(res,'<p>Account: '+esc(session.account.email)+'</p><p>Client: '+esc(c.name)+'</p><p>Redirect: '+esc(b.redirect_uri)+'</p><p>Requested permissions: '+esc(scopes.join(', '))+'</p><p>'+(workspace?'This client can read only Google services you separately authorize in Foundry. It cannot change Google data.':'This connection grants access only to your Foundry workspace. It does not grant Founder OS authority.')+'</p><form method="post" action="'+prefix+'/authorize"><input type="hidden" name="nonce" value="'+nonce+'"><button name="decision" value="allow">Authorize</button> <button name="decision" value="deny">Deny</button></form>');
  });
- r.post('/oauth/authorize',form,async(req,res)=>{
+ r.post(prefix+'/authorize',form,async(req,res)=>{
   const session=await sessionAccount(req);if(!session)return error(res,401,'login_required');
   if(!['allow','deny'].includes(req.body?.decision)||typeof req.body?.nonce!=='string'||req.body.nonce.length>128)return error(res,400,'invalid_request');
-  const row=(await q('DELETE FROM inbound_oauth_consents WHERE nonce_hash=$1 AND account_id=$2 AND session_hash=$3 AND expires_at>now() RETURNING request',[sha(req.body.nonce),session.account.id,session.sessionHash])).rows[0];if(!row)return error(res,400,'invalid_request');
+  const row=(await q('DELETE FROM inbound_oauth_consents WHERE nonce_hash=$1 AND account_id=$2 AND session_hash=$3 AND request->>\'resource\'=$4 AND expires_at>now() RETURNING request',[sha(req.body.nonce),session.account.id,session.sessionHash,oauthResource()])).rows[0];if(!row)return error(res,400,'invalid_request');
   const b=row.request;
   if(req.body.decision==='deny')return redirect(res,b.redirect_uri,b.state,'access_denied');
   const response=new Response();
@@ -94,7 +106,7 @@ export function inboundOAuthRouter(){
    return error(res,400,'invalid_request');
   }
  });
- r.post('/oauth/token',form,async(req,res)=>{
+ r.post(prefix+'/token',form,async(req,res)=>{
   res.set('Cache-Control','no-store');res.set('Pragma','no-cache');
   const b=req.body||{};
   if(b.resource!==oauthResource()||!['authorization_code','refresh_token'].includes(b.grant_type)||req.get('authorization')||b.client_secret)return error(res,400,'invalid_request');
@@ -103,7 +115,7 @@ export function inboundOAuthRouter(){
   try{await engine.token(new Request({headers:req.headers,method:'POST',query:{},body:b}),response);return res.status(200).json(response.body);}
   catch(e){return res.status(response.status>=400&&response.status<500?response.status:400).json({error:response.body?.error||'invalid_grant'});}
  });
- r.post('/oauth/revoke',form,async(req,res)=>{
+ r.post(prefix+'/revoke',form,async(req,res)=>{
   res.set('Cache-Control','no-store');
   const b=req.body||{};if(typeof b.token!=='string'||b.token.length>512||typeof b.client_id!=='string')return error(res,400,'invalid_request');
   await q('UPDATE api_keys SET revoked_at=now() WHERE oauth_client_id=$1 AND oauth_resource=$2 AND (token_hash=$3 OR oauth_refresh_hash=$3) AND revoked_at IS NULL',[b.client_id,oauthResource(),sha(b.token)]);

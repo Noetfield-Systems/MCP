@@ -10,7 +10,7 @@ import {managedMcp,foundryMcp} from './mcp.mjs';
 import {allows,keyGrant,bearerValue,operationGrant,explicitScope} from './agent-access.mjs';
 import {writeDefinition} from './managed-write.mjs';
 import {commissionFounderOperator} from './commission-founder-operator.mjs';
-import {inboundOAuthRouter,oauthResource,oauthChallenge} from './inbound-oauth.mjs';
+import {inboundOAuthRouter,oauthResource,oauthChallenge,workspaceOAuthResource,workspaceOAuthChallenge} from './inbound-oauth.mjs';
 import {activeTools,markDraftChanged,publishDraftServer} from './publication.mjs';
 import {upstreamKeyRouter,upstreamEncryptionReady} from './upstream.mjs';
 import {publicTemplates,findTemplate} from './templates.mjs';
@@ -55,7 +55,7 @@ app.get('/healthz',async(_req,res)=>{try{await q('SELECT 1');res.json({ok:true,p
 app.get('/api/status',(_req,res)=>res.json({product:'MCP Foundry',protocol:'2026-07-28',features:{builder:true,openapi:true,directory:true,managed_mcp:true,billing_configured:!!(stripe&&process.env.STRIPE_PRICE_ID&&process.env.STRIPE_WEBHOOK_SECRET),custom_checkout_available:!!(stripe&&process.env.STRIPE_WEBHOOK_SECRET),published_revisions:true,private_upstream_key_configured:upstreamEncryptionReady()},deployment:{git_sha:process.env.RAILWAY_GIT_COMMIT_SHA||process.env.GIT_COMMIT_SHA||null}}));
 
 // Mount MCP endpoints BEFORE JSON body parsing. The official SDK owns HTTP content parsing.
-app.all('/mcp/google-workspace',async(req,res,next)=>{try{const p=await readKey(req.get('authorization'));if(!p)return denied(res,'MCP_API_KEY_REQUIRED');if(!explicitScope(p,'google-workspace:read'))return j(res,403,'MCP_INSUFFICIENT_SCOPE');return googleAgentMcp(p)(req,res,next)}catch(e){next(e)}});
+app.all('/mcp/google-workspace',async(req,res,next)=>{try{const p=await readKey(req.get('authorization'),workspaceOAuthResource());if(!p){res.set('WWW-Authenticate',workspaceOAuthChallenge());return j(res,401,'MCP_AUTHORIZATION_REQUIRED')}if(!explicitScope(p,'google-workspace:read')){res.set('WWW-Authenticate',workspaceOAuthChallenge()+', error="insufficient_scope"');return j(res,403,'MCP_INSUFFICIENT_SCOPE')}return googleAgentMcp(p)(req,res,next)}catch(e){next(e)}});
 app.all('/mcp/judgeme',async(req,res,next)=>{
   try{
     const header=req.get('authorization');
@@ -122,6 +122,7 @@ app.post('/api/stripe/webhook',express.raw({type:'application/json'}),async(req,
 
 app.use(express.json({limit:'300kb'}));
 app.use(inboundOAuthRouter());
+app.use(inboundOAuthRouter({workspace:true}));
 app.use('/api',enforceOrigin);
 app.use('/api/auth',express.urlencoded({extended:false,limit:'8kb'}));
 app.use(socialIdentityRouter({passkey:()=>!!passkeyOrigin(),email:()=>!!emailConfig()}));

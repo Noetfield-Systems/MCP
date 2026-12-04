@@ -13,7 +13,7 @@ export function safeReturn(value){
  try{const u=new URL(value,'https://foundry.invalid');if(u.origin!=='https://foundry.invalid')return '/#studio';
  if(u.pathname==='/judgeme.html')return '/judgeme.html';
  if(u.pathname==='/google-workspace')return '/google-workspace';
- if(u.pathname==='/oauth/authorize')return u.pathname+u.search;
+ if(['/oauth/authorize','/oauth/google-workspace/authorize'].includes(u.pathname))return u.pathname+u.search;
  if(u.pathname==='/account.html')return '/account.html';
  return '/#studio';}catch{return '/#studio'}
 }

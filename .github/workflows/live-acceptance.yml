@@ -10,6 +10,7 @@ on:
       - "scripts/live-smoke.mjs"
       - "scripts/live-native-builder.mjs"
       - "scripts/live-scoped-agent.mjs"
+      - "scripts/live-workspace-oauth.mjs"
       - ".github/workflows/live-acceptance.yml"
 jobs:
   live-mcp:
@@ -65,6 +66,23 @@ jobs:
         run: |
           for attempt in 1 2 3 4 5 6; do
             if node scripts/live-managed-write.mjs; then exit 0; fi
+            sleep 12
+          done
+          exit 1
+
+  workspace-oauth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - name: Branded Workspace OAuth scope, PKCE, refresh, revoke and SDK interoperability
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            if node scripts/live-workspace-oauth.mjs; then exit 0; fi
             sleep 12
           done
           exit 1
