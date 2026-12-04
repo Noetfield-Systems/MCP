@@ -1,4 +1,4 @@
-import {validateOrderAcceptance} from './order-acceptance.mjs';
+import {validateOrderAcceptance,validateOrderStartDate} from './order-acceptance.mjs';
 import express from 'express';
 import {randomUUID,randomBytes,createHash} from 'node:crypto';
 import {q,pool,ownedServer} from './db.mjs';
@@ -267,6 +267,7 @@ export function expansionRouter({auth,operator,stripe}){
  router.get('/api/admin/pilot-orders',operator,async(_req,res)=>{
   const {rows}=await q(`SELECT o.id,o.lead_id,o.offer_type,o.amount_cents,o.currency,o.description,o.status,o.created_at,o.completed_at,
   o.delivery_reference,o.customer_acceptance_reference,o.accepted_by,o.accepted_at,
+  o.requested_start_date::text AS requested_start_date,o.confirmed_start_date::text AS confirmed_start_date,
   l.contact_name,l.company,l.email FROM pilot_orders o JOIN pilot_leads l ON l.id=o.lead_id ORDER BY o.created_at DESC LIMIT 100`);
   res.json({orders:rows,revenue_claims:'Only Stripe signed webhook-confirmed paid orders count'});
  });
@@ -283,9 +284,33 @@ export function expansionRouter({auth,operator,stripe}){
  router.get('/order/:token',(_req,res)=>res.sendFile('order.html',{root:new URL('../public/',import.meta.url).pathname}));
  router.get('/api/orders/:token',async(req,res)=>{
   const t=str(req.params.token,128);if(!/^[a-zA-Z0-9_-]{32,80}$/.test(t))return fail(res,404,'ORDER_NOT_FOUND');
-  const {rows}=await q('SELECT id,offer_type,amount_cents,currency,description,status,created_at,completed_at FROM pilot_orders WHERE payment_token_hash=$1',[hash(t)]);
+  const {rows}=await q('SELECT id,offer_type,amount_cents,currency,description,status,created_at,completed_at,accepted_at,requested_start_date::text AS requested_start_date,confirmed_start_date::text AS confirmed_start_date FROM pilot_orders WHERE payment_token_hash=$1',[hash(t)]);
   if(!rows.length)return fail(res,404,'ORDER_NOT_FOUND');
+  res.setHeader('Cache-Control','no-store');
   res.json({order:rows[0],checkout_available:!!(stripe&&process.env.STRIPE_WEBHOOK_SECRET),receipt_verified:['paid','fulfilled'].includes(rows[0].status)});
+ });
+ // The buyer can request a start date on the existing private quote. This
+ // does not confirm a booking, change the amount, or require payment first.
+ router.post('/api/orders/:token/start-date',async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  const t=str(req.params.token,128);if(!/^[a-zA-Z0-9_-]{32,80}$/.test(t))return fail(res,404,'ORDER_NOT_FOUND');
+  let day;try{day=validateOrderStartDate(req.body?.start_date);}catch(e){return fail(res,400,e.message);}
+  const {rows}=await q(`UPDATE pilot_orders SET requested_start_date=$2::date,updated_at=now()
+    WHERE payment_token_hash=$1 AND status IN ('offered','checkout_pending','paid')
+    RETURNING requested_start_date::text AS requested_start_date,confirmed_start_date::text AS confirmed_start_date`,[hash(t),day]);
+  if(!rows.length)return fail(res,404,'ORDER_NOT_AVAILABLE_FOR_SCHEDULING');
+  res.json({schedule:rows[0],request_recorded:true,booking_confirmed:false});
+ });
+ // Operator records a genuinely agreed start date; never auto-confirms a buyer preference.
+ router.post('/api/admin/pilot-orders/:id/start-date',operator,async(req,res)=>{
+  if(!uuid(req.params.id))return fail(res,404,'ORDER_NOT_FOUND');
+  let day;try{day=validateOrderStartDate(req.body?.start_date);}catch(e){return fail(res,400,e.message);}
+  if(req.body?.customer_agreed!==true)return fail(res,400,'CUSTOMER_AGREEMENT_REQUIRED');
+  const {rows}=await q(`UPDATE pilot_orders SET confirmed_start_date=$2::date,updated_at=now()
+    WHERE id=$1 AND status IN ('offered','checkout_pending','paid')
+    RETURNING id,requested_start_date::text AS requested_start_date,confirmed_start_date::text AS confirmed_start_date`,[req.params.id,day]);
+  if(!rows.length)return fail(res,404,'ORDER_NOT_AVAILABLE_FOR_SCHEDULING');
+  res.json({schedule:rows[0],booking_confirmed:true,payment_collected:false});
  });
  router.post('/api/orders/:token/checkout',async(req,res)=>{
   if(!stripe||!process.env.STRIPE_WEBHOOK_SECRET)return fail(res,503,'CHECKOUT_CONFIGURATION_REQUIRED');
