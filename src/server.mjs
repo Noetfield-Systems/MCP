@@ -16,6 +16,7 @@ import {upstreamKeyRouter,upstreamEncryptionReady} from './upstream.mjs';
 import {publicTemplates,findTemplate} from './templates.mjs';
 import {recordActivation} from './activation.mjs';
 import {expansionRouter,attachReferral,snapshotServer,applyPilotWebhook} from './expansion.mjs';
+import {customerOrdersRouter} from './customer-orders.mjs';
 import {oauthRouter,guardedManagedGet} from './oauth.mjs';
 import {judgemeRouter,judgemeMcp} from './judgeme/integration.mjs';
 import {googleAgentRouter,googleAgentMcp} from './google-agent.mjs';
@@ -256,6 +257,7 @@ app.get('/api/admin/funnel',operator,async(req,res)=>{
  });
 });
 app.use(expansionRouter({auth,operator,stripe}));
+app.use(customerOrdersRouter());
 app.use(opportunityRouter({operator}));
 app.use(prospectRouter({operator}));
 app.use(oauthRouter({auth}));

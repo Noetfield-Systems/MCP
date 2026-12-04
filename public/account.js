@@ -3,3 +3,26 @@ import {identityApi,passkeySupported,enrollPasskey,requestEmail} from './identit
 async function securityMethods(){try{const [config,methods,list]=await Promise.all([identityApi('/api/auth/providers'),identityApi('/api/auth/identities'),identityApi('/api/auth/passkeys')]);$('email-verification-status').textContent=methods.email_verified?'Verified':'Not verified';$('verify-email').hidden=methods.email_verified||!config.email;$('account-passkey-section').hidden=!config.passkey;$('enroll-passkey').disabled=!passkeySupported();const target=$('passkey-list');target.replaceChildren();for(const item of list.passkeys){const row=document.createElement('div');row.className='identity-passkey-row';const label=document.createElement('span');label.textContent=item.label;const detail=document.createElement('small');detail.textContent='Added '+new Date(item.created_at).toLocaleDateString();label.append(detail);const button=document.createElement('button');button.type='button';button.textContent='Remove';button.onclick=async()=>{if(!confirm('Remove this passkey?'))return;try{await identityApi('/api/auth/passkeys/'+encodeURIComponent(item.credential_id),'DELETE');await securityMethods()}catch(e){$('identity-error').textContent=authError(e.message)}};row.append(label,button);target.append(row)}if(!list.passkeys.length)target.textContent='No passkeys added yet.'}catch{}}
 $('enroll-passkey').onclick=async()=>{const b=$('enroll-passkey');b.disabled=true;try{await enrollPasskey();$('identity-error').textContent='Passkey added.';await securityMethods()}catch(e){$('identity-error').textContent=e.name==='NotAllowedError'?'Passkey setup cancelled.':authError(e.message)}finally{b.disabled=false}};
 $('verify-email').onclick=async()=>{try{await requestEmail('verify');$('identity-error').textContent='Check your email in this browser.'}catch(e){$('identity-error').textContent=authError(e.message)}};securityMethods();
+
+async function loadCustomerOrders(){
+ const target=$('customer-orders-list'),status=$('customer-orders-status');target.replaceChildren();
+ try{
+  const data=await api('/api/me/orders');status.textContent=data.orders.length?'':'No paid orders found for this verified email address.';
+  const node=(tag,text)=>{const x=document.createElement(tag);if(text)x.textContent=text;return x;};
+  for(const order of data.orders){
+   const card=node('article');card.className='jm-panel';
+   const money=v=>new Intl.NumberFormat('en-CA',{style:'currency',currency:order.currency.toUpperCase()}).format(v/100);
+   card.append(node('h4',order.description),node('p',money(order.amount_cents)+' · '+order.status.replaceAll('_',' ')),
+    node('p','Payment recorded: '+new Date(order.completed_at).toLocaleDateString()),
+    node('p',order.refunded_cents>0?'Recorded refund: '+money(order.refunded_cents):''),
+    node('p','Preferred start: '+(order.requested_start_date||'Not requested')+' · Agreed start: '+(order.confirmed_start_date||'Not confirmed')),
+    node('p',order.accepted_at?'Customer acceptance recorded: '+new Date(order.accepted_at).toLocaleDateString():'Delivery acceptance not yet recorded.'));
+   if(order.status==='paid'){
+    const form=node('form'),label=node('label','Request a preferred start date'),input=node('input'),button=node('button','Request date'),feedback=node('p');input.type='date';input.required=true;input.min=new Date().toISOString().slice(0,10);input.value=order.requested_start_date||'';button.type='submit';button.className='jm-secondary';feedback.setAttribute('role','status');label.append(input);form.append(label,button,feedback);card.append(form);
+    form.onsubmit=async e=>{e.preventDefault();button.disabled=true;try{await api('/api/me/orders/'+encodeURIComponent(order.id)+'/start-date','POST',{start_date:input.value});await loadCustomerOrders();status.textContent='Date request recorded. The start date is not confirmed until agreed.';}catch(err){feedback.textContent='Unable to save date: '+err.message}finally{button.disabled=false}};
+   }
+   target.append(card);
+  }
+ }catch(e){status.textContent=e.message==='VERIFIED_EMAIL_REQUIRED'?'Verify your checkout email above to view orders.':e.message==='LOGIN_REQUIRED'||e.message==='SESSION_EXPIRED'?'Sign in to view orders.':'Unable to load orders. Please refresh or contact support.'}
+}
+loadCustomerOrders();
