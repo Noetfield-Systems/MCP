@@ -100,8 +100,8 @@ export function foundryMcp(principal=null){
       const data=commercialOffers();return {content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data};
     });
     mcp.registerTool('recommend_commercial_offer',{
-      description:'Match a self-reported API scope to existing Foundry offers or scope review. No purchase, contact submission or guaranteed compatibility.',
-      inputSchema:z.object({public_https:z.boolean(),requires_auth:z.boolean(),requires_write:z.boolean(),get_tools:z.number().int().min(1).max(100),api_count:z.number().int().min(1).max(100),prefer_self_serve:z.boolean().optional()}),
+      description:'Match an API scope (supply all five scope fields) or a commerce problem and USD/CAD preference to published offers. No purchase, booking or guaranteed compatibility.',
+      inputSchema:z.object({public_https:z.boolean().optional(),requires_auth:z.boolean().optional(),requires_write:z.boolean().optional(),get_tools:z.number().int().min(1).max(100).optional(),api_count:z.number().int().min(1).max(100).optional(),prefer_self_serve:z.boolean().optional(),commerce_problem:z.enum(['shopify_token_review','shopify_token_migration','gadget_dependency_review','gadget_cutover','agency_delivery']).optional(),currency:z.enum(['USD','CAD']).optional()}),
       annotations:{readOnlyHint:true,openWorldHint:false}
     },async(args)=>{
       const data=recommendOffer(args);return {content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data};
