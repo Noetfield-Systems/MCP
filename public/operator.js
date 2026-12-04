@@ -71,6 +71,7 @@ function displayOrders(orders){
  table.innerHTML=orders.length?orders.map(o=>{
   const paid=['paid','fulfilled'].includes(o.status);
   const amount=new Intl.NumberFormat('en-CA',{style:'currency',currency:o.currency.toUpperCase()}).format(o.amount_cents/100);
+  const refund=o.refunded_cents>0?'<small>Recorded refund: '+escapeHtml(new Intl.NumberFormat('en-CA',{style:'currency',currency:o.currency.toUpperCase()}).format(o.refunded_cents/100))+'</small>':'';
   const acceptance=o.status==='paid'?
    '<details class="order-acceptance-form"><summary>Record customer-accepted delivery</summary>'+
     '<label>Delivery test / release reference<input class="input" data-acceptance="delivery_reference" maxlength="500" placeholder="Source-backed delivery evidence"></label>'+
@@ -81,7 +82,7 @@ function displayOrders(orders){
       '<small>'+escapeHtml(o.customer_acceptance_reference||'Recorded sign-off')+'</small>':
      paid?'Payment verified; no customer sign-off recorded':'Not paid';
   const schedule='<small>Requested: '+escapeHtml(o.requested_start_date||'—')+' · Agreed: '+escapeHtml(o.confirmed_start_date||'—')+'</small>'+(['offered','checkout_pending','paid'].includes(o.status)?'<details class="order-start-form"><summary>Record agreed start date</summary><label>Start date<input class="input" type="date" data-start-date value="'+escapeHtml(o.confirmed_start_date||o.requested_start_date||'')+'"></label><label><input type="checkbox" data-start-agreed> Customer agreed to this date</label><button type="button" class="btn btn-outline btn-small" data-confirm-start="'+escapeHtml(o.id)+'">Record date</button></details>':'');
-  return '<tr><td><strong>'+escapeHtml(o.id.slice(0,8))+'…</strong><small>'+escapeHtml(o.offer_type||'custom')+' · '+escapeHtml(o.description)+'</small></td><td>'+escapeHtml(o.contact_name)+'<small>'+escapeHtml(o.email)+'</small></td><td>'+escapeHtml(amount)+'</td><td>'+escapeHtml(o.status)+'</td><td>'+acceptance+schedule+'</td></tr>';
+  return '<tr><td><strong>'+escapeHtml(o.id.slice(0,8))+'…</strong><small>'+escapeHtml(o.offer_type||'custom')+' · '+escapeHtml(o.description)+'</small></td><td>'+escapeHtml(o.contact_name)+'<small>'+escapeHtml(o.email)+'</small></td><td>'+escapeHtml(amount)+refund+'</td><td>'+escapeHtml(o.status)+'</td><td>'+acceptance+schedule+'</td></tr>';
  }).join(''):'<tr><td colspan="5">No scoped orders created. Enquiries are not sales.</td></tr>';
 }
 const PROSPECT_STAGES=['researched','qualified','contacted','replied','discovery','proposal','won','lost','not_fit'];
