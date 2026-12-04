@@ -259,7 +259,7 @@ app.use(opportunityRouter({operator}));
 app.use(prospectRouter({operator}));
 app.use(oauthRouter({auth}));
 app.use(judgemeRouter({auth}));
-app.use(googleAgentRouter({auth}));
+app.use(googleAgentRouter({auth,operator}));
 app.use(outcomeEvidenceRouter({operator,stripe}));
 app.get('/api/agent-commerce',(_req,res)=>{res.setHeader('Cache-Control','no-store');res.json(commercialOffers());});
 app.post('/api/agent-commerce/recommend',(req,res)=>{res.setHeader('Cache-Control','no-store');try{return res.json(recommendOffer(req.body));}catch{return res.status(400).json({error:'INVALID_SCOPE'});}});
