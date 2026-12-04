@@ -72,6 +72,23 @@ try{
      if(process.env.GITHUB_SHA)assert.equal(git,process.env.GITHUB_SHA,'Judge.me smoke must run on exact deployed commit');
      console.log(JSON.stringify({classification:'LIVE_FOUNDRY_BOUNDARY_NOT_PROVIDER_QA',result:'PASS',endpoint:base+'/mcp/judgeme',commit:git,client:'official Node MCP SDK',configured:jm.configured,connected:false,tools:names,unauthorized_denied:true,unconnected_calls_denied:true,activation_link:true}));
    }finally{await jmClient.close();}
+   // Scoped gateway acceptance: disposable account, no external provider grant.
+   const gatewayKey=await post('/api/keys',{label:'Gateway acceptance',scopes:['judgeme:invoke'],expires_in_seconds:600});
+   const gatewayClient=await makeClient('/mcp/foundry',gatewayKey.secret);
+   try{
+     assert.ok((await gatewayClient.listTools()).tools.some(t=>t.name==='provider_gateway_read'));
+     const discover=result(await gatewayClient.callTool({name:'provider_gateway_read',arguments:{provider:'judgeme',operation:'discover'}}));
+     assert.equal(discover.provider_read_verified,false);assert.equal(discover.tools.length,2);
+     const blocked=await gatewayClient.callTool({name:'provider_gateway_read',arguments:{provider:'google',service:'tasks',operation:'discover'}});
+     assert.equal(blocked.isError,true);assert.equal(blocked.content[0].text,'MCP_INSUFFICIENT_SCOPE');
+     const unconnected=await gatewayClient.callTool({name:'provider_gateway_read',arguments:{provider:'judgeme',operation:'read',tool:'judgeme_get_product_rating_summary',arguments_json:'{"product_handle":"qa-unconnected-product"}'}});
+     assert.equal(unconnected.isError,true);assert.equal(unconnected.content[0].text,'JUDGEME_NOT_CONNECTED');
+     assert.equal((await client.listTools()).tools.some(t=>t.name==='provider_gateway_read'),false);
+     const anonymous=await fetch(base+'/api/provider-gateway/read',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider:'judgeme',operation:'discover'})});
+     assert.equal(anonymous.status,401);
+     const browserDiscovery=await post('/api/provider-gateway/read',{provider:'judgeme',operation:'discover'});assert.equal(browserDiscovery.provider_read_verified,false);
+     console.log('PROVIDER_GATEWAY_SCOPED_DISCOVERY_AND_UNCONNECTED_DENIAL_PASS_NOT_PROVIDER_ACCEPTANCE');
+   }finally{await gatewayClient.close();}
    const tools=await client.listTools();const names=tools.tools.map(t=>t.name);
    for(const n of ['search_servers','create_server','list_my_servers','add_readonly_tool','import_openapi','test_readonly_tool','publish_server','get_server_usage']) assert.ok(names.includes(n),'missing '+n);
    assert.ok(names.includes('open_foundry_app'),'MCP Apps host tool discoverable');

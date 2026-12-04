@@ -16,12 +16,14 @@ try{
  const key=await context.request.post(base+'/api/keys',{data:{label:'Frontier acceptance key',scopes:['google-workspace:read'],expires_in_seconds:600}});assert.equal(key.status(),201);const k=await key.json();assert.ok(k.key.id&&k.secret);
  await page.locator('#refresh').click();await page.locator('[data-section=agents]').click();await page.locator('#key-list').getByText('Frontier acceptance key · Active',{exact:true}).waitFor();await page.locator('#key-list .fw-row').filter({hasText:'Frontier acceptance key'}).getByRole('button',{name:'Revoke',exact:true}).click();await page.locator('#revoke-confirm').click();await page.locator('#key-list').getByText('Frontier acceptance key · Revoked',{exact:true}).waitFor();
  const readback=await context.request.get(base+'/api/keys');assert.ok((await readback.json()).keys.find(x=>x.id===k.key.id).revoked_at);const denied=await context.request.post(base+'/mcp/google-workspace',{headers:{Authorization:'Bearer '+k.secret,Accept:'application/json, text/event-stream'},data:{jsonrpc:'2.0',id:1,method:'tools/list'}});assert.equal(denied.status(),401);
+ await page.locator('[data-section=gateway]').click();await page.locator('#gateway-provider').selectOption('judgeme');await page.locator('#gateway-run').click();await page.getByText('Discovery only',{exact:true}).waitFor();assert.match(await page.locator('#gateway-result').innerText(),/judgeme_get_product_rating_summary/);
+ await page.locator('#gateway-operation').selectOption('read');await page.locator('#gateway-tool').fill('judgeme_get_product_rating_summary');await page.locator('#gateway-args').fill('{"product_handle":"qa-unconnected-product"}');await page.locator('#gateway-run').click();await page.getByText('Not completed',{exact:true}).waitFor();assert.equal(await page.locator('#gateway-result').innerText(),'JUDGEME_NOT_CONNECTED');
  await page.locator('[data-section=overview]').click();assert.equal(await page.locator('#metric-servers').innerText(),'1');
  for(const theme of ['light','dark']){
   await page.evaluate(t=>localStorage.setItem('foundry-theme-v4',t),theme);await page.reload();await page.waitForFunction(()=>document.querySelector('#metric-servers')?.textContent==='1');
   for(const width of [1440,768,390]){
    await page.setViewportSize({width,height:900});
-   for(const section of ['overview','connections','servers','agents','activity','billing']){
+   for(const section of ['overview','connections','servers','agents','activity','gateway','billing']){
     await page.locator('[data-section='+section+']').click();await page.locator('#'+section).waitFor({state:'visible'});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+3),'overflow '+section+' '+width);assert.equal(await page.locator('html').getAttribute('data-foundry-theme'),theme);
     if(width===1440||section==='overview')await page.screenshot({path:'artifacts/frontier-'+theme+'-'+width+'-'+section+'.png',animations:'disabled'});
    }
