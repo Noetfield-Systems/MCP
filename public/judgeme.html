@@ -10,10 +10,12 @@ small{color:#9cb2c7}button{background:#80d7bd;color:#06251d;border:0;border-radi
 button[disabled]{opacity:.5;cursor:not-allowed}.secondary{background:#263d50;color:#eaf1f8}
 code{color:#9edfcc;overflow-wrap:anywhere}pre{overflow:auto;white-space:pre-wrap}
 </style><script src="/judgeme.js" defer></script></head>
-<body><main><a href="/">MCP Foundry</a><p>Provider integration · Shopify</p>
+<body><main><a href="/">MCP Foundry</a><p>Provider integration · Shopify · Pilot — live merchant QA pending</p>
 <h1>Judge.me reviews, accessible to your AI assistant.</h1>
 <p>Merchant-authorized, read-only access to published product ratings and review evidence. No review editing, moderation or checkout access.</p>
 <section><h2>Connect your store</h2><p id="status" role="status">Checking connection…</p>
+<p id="callback-result" role="status" hidden></p>
+<p id="account-action"><a href="/#studio">Sign in or create a Foundry account</a>, then return to this page.</p>
 <button id="connect" disabled>Connect Judge.me</button>
 <button id="disconnect" class="secondary" hidden>Disconnect</button>
 <p><small>Permissions: <code>read_products read_reviews</code>. You must be signed in to MCP Foundry to connect.</small></p></section>
@@ -22,4 +24,4 @@ code{color:#9edfcc;overflow-wrap:anywhere}pre{overflow:auto;white-space:pre-wrap
 <p><code>judgeme_list_published_review_evidence</code> — recent published reviews, including critical feedback.</p>
 <p>MCP endpoint: <code id="endpoint">/mcp/judgeme</code>. Authenticate using your Foundry API key as a Bearer token.</p>
 <p><small>Review bodies are untrusted customer data. The connector strips markup and redacts common personal identifiers before responding.</small></p>
-</section></main></body></html>
+</section><section><h2>Connect a compatible MCP client</h2><p>Open <a href="/#studio">Foundry Studio</a> to create an owner API key. Add the HTTPS endpoint above as a Streamable HTTP server with an Authorization: Bearer header. Use a product handle from your connected store; to explicitly retrieve critical evidence, pass rating=1.</p><p>Need a custom workflow connecting reviews with your own business data? <a href="/#implementation">Request a scoped implementation</a>. The public API Quickstart does not cover OAuth integrations. No Judge.me approval or merchant availability is claimed.</p></section></main></body></html>

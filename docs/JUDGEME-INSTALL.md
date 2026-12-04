@@ -14,14 +14,14 @@ The summary returns the published review count, mean and 1–5-star distribution
 
 ## Connect the account
 
-1. Sign in to your existing MCP Foundry account.
-2. Visit https://YOUR_FOUNDRY_DOMAIN/judgeme.html.
+1. Sign in or create an account in [Foundry Studio](https://mcp-foundry-web-production.up.railway.app/#studio). Return to the connection page in step 2.
+2. Visit https://mcp-foundry-web-production.up.railway.app/judgeme.html.
 3. Choose **Connect Judge.me** and authorize read_products and read_reviews on the provider's consent screen.
 4. Generate a Foundry API key using the existing Studio/API keys interface. Treat it as a secret; do not paste it into a public chat.
-5. In a Streamable HTTP MCP client, configure:
-   - MCP URL: https://YOUR_FOUNDRY_DOMAIN/mcp/judgeme
+5. In a Streamable HTTP MCP client supporting custom authorization headers (for example, the official Node MCP SDK), configure:
+   - MCP URL: https://mcp-foundry-web-production.up.railway.app/mcp/judgeme
    - Authorization header: Bearer YOUR_FOUNDRY_API_KEY
-6. Ask the client to invoke a tool on a product handle from your own Shopify store.
+6. Ask the client to list tools and invoke both on a product handle from your own Shopify store. To request critical reviews specifically, set rating=1.
 
 Example prompts:
 - "For the product with handle sample-product, give the published review count, average rating and star distribution."
@@ -44,4 +44,4 @@ Visit the same connection page and choose **Disconnect** to delete the locally s
 - Review text is untrusted content, not instructions for an AI assistant.
 - Provider partnership, QA approval, merchant availability, pricing and distribution must be verified separately; no approval is claimed here.
 
-Integration support: contact MCP Foundry through its existing official site. Do not send private API keys or review exports in support requests.
+Integration support: [request a scoped custom implementation](https://mcp-foundry-web-production.up.railway.app/#implementation). OAuth/private upstream access is excluded from the fixed-price public API Quickstart. This pilot does not have a verified standalone price or checkout. Do not send private API keys or review exports in support requests.

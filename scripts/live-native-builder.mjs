@@ -41,6 +41,37 @@ try{
  const client=await makeClient('/mcp/foundry',key.secret);
  let privateClient;
  try{
+   // Dedicated Judge.me transport, using the same disposable account and official SDK.
+   // This is deployed Foundry boundary evidence, NOT live provider/merchant acceptance.
+   const jmStatus=await fetch(base+'/api/integrations/judgeme/status',{headers:{cookie},signal:AbortSignal.timeout(10000)});
+   assert.equal(jmStatus.status,200,'Judge.me status route available');
+   const jm=await jmStatus.json();
+   assert.equal(jm.connected,false,'disposable account must not inherit merchant credentials');
+   assert.equal(jm.read_only,true);
+   assert.equal(typeof jm.configured,'boolean');
+   const unauthJM=await fetch(base+'/mcp/judgeme',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'}),signal:AbortSignal.timeout(10000)});
+   assert.equal(unauthJM.status,401,'Judge.me transport requires authorization');
+   const jmPage=await fetch(base+'/judgeme.html',{signal:AbortSignal.timeout(10000)});
+   assert.equal(jmPage.status,200);
+   assert.match(await jmPage.text(),/judgeme_get_product_rating_summary/);
+   const jmSolutions=await fetch(base+'/solutions',{signal:AbortSignal.timeout(10000)});
+   assert.equal(jmSolutions.status,200);
+   assert.match(await jmSolutions.text(),/href="\/judgeme\.html"/);
+   const jmClient=await makeClient('/mcp/judgeme',key.secret);
+   try {
+     const names=(await jmClient.listTools()).tools.map(t=>t.name).sort();
+     assert.deepEqual(names,['judgeme_get_product_rating_summary','judgeme_list_published_review_evidence']);
+     for(const name of names){
+       const out=await jmClient.callTool({name,arguments:{product_handle:'qa-unconnected-product'}});
+       assert.equal(out.isError,true);
+       assert.equal(out.content[0].text,'JUDGEME_NOT_CONNECTED');
+     }
+     const deploy=await fetch(base+'/api/status',{signal:AbortSignal.timeout(10000)});
+     assert.equal(deploy.status,200);
+     const git=(await deploy.json()).deployment.git_sha;
+     if(process.env.GITHUB_SHA)assert.equal(git,process.env.GITHUB_SHA,'Judge.me smoke must run on exact deployed commit');
+     console.log(JSON.stringify({classification:'LIVE_FOUNDRY_BOUNDARY_NOT_PROVIDER_QA',result:'PASS',endpoint:base+'/mcp/judgeme',commit:git,client:'official Node MCP SDK',configured:jm.configured,connected:false,tools:names,unauthorized_denied:true,unconnected_calls_denied:true,activation_link:true}));
+   }finally{await jmClient.close();}
    const tools=await client.listTools();const names=tools.tools.map(t=>t.name);
    for(const n of ['search_servers','create_server','list_my_servers','add_readonly_tool','import_openapi','test_readonly_tool','publish_server','get_server_usage']) assert.ok(names.includes(n),'missing '+n);
    assert.ok(names.includes('open_foundry_app'),'MCP Apps host tool discoverable');
