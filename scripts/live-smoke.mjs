@@ -68,6 +68,9 @@ const run=async()=>{
     assert.ok(Array.isArray(response.content),'actual MCP response content');
     assert.ok(!response.isError,'MCP directory tool succeeds');
     assert.ok(listed.tools.some(t=>t.name==='agent_integration_evidence_check'),'specialist discovered on live MCP');
+    assert.ok(listed.tools.some(t=>t.name==='assess_commerce_readiness'),'commerce readiness discovered');
+    const assessment=await client.callTool({name:'assess_commerce_readiness',arguments:{app_type:'public',files:[{name:'fixture.ts',text:'const params = { expiring: false };'}]}});
+    assert.notEqual(assessment.isError,true);assert.equal(assessment.structuredContent.assessment,'static_triage_not_runtime_verification');assert.ok(assessment.structuredContent.findings.some(x=>x.code==='NON_EXPIRING_SETTING'));
     const observed=[{id:'happy_path',passed:true,evidence_ref:'smoke:01'},{id:'tool_schema_discovery',passed:true}];
     const direct=await fetch('https://platform.noetfield.com/api/agent-integration-evidence-check',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({observed}),signal:AbortSignal.timeout(12000)});
     assert.equal(direct.status,200,'native Platform API live');
