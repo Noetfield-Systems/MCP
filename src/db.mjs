@@ -288,6 +288,12 @@ export async function initDb(){
     services text[] NOT NULL, scopes text[] NOT NULL, token_cipher text NOT NULL,
     expires_at timestamptz NOT NULL, updated_at timestamptz NOT NULL DEFAULT now()
   );
+  CREATE TABLE IF NOT EXISTS google_agent_feedback (
+    id uuid PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    rating integer NOT NULL CHECK(rating BETWEEN 1 AND 5), category text NOT NULL,
+    note text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE INDEX IF NOT EXISTS google_agent_feedback_account ON google_agent_feedback(account_id,created_at DESC);
   CREATE TABLE IF NOT EXISTS google_agent_receipts (
     id uuid PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     service text NOT NULL, operation text NOT NULL, outcome text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
