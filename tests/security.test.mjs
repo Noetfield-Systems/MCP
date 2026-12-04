@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validatedTarget,toolUrl,specTools,passwordHash,passwordMatches,pinnedPublicLookup} from '../src/security.mjs';
+import {validatedTarget,toolUrl,specTools,passwordHash,passwordMatches,pinnedPublicLookup,throttle} from '../src/security.mjs';
 
 test('public HTTPS host required, internal and literal IP blocked',()=>{
   assert.equal(validatedTarget('https://api.example.com/v1').hostname,'api.example.com');
@@ -37,4 +37,31 @@ test('vetted DNS pin supports Node all=true and legacy callbacks',async()=>{
  assert.deepEqual(single,{address:'8.8.8.8',family:4});
  assert.throws(()=>pinnedPublicLookup('127.0.0.1'));
  assert.throws(()=>pinnedPublicLookup('10.0.0.1'));
+});
+
+test('public root assets use an isolated bounded budget; sensitive operations retain 180/min',()=>{
+ let clock=1000;
+ const middleware=throttle({now:()=>clock});
+ function request(path,method='GET',ip='203.0.113.1'){
+  const headers={};let status=200,body;
+  const res={setHeader(k,v){headers[k]=v;return this},status(n){status=n;return this},json(v){body=v;return this}};
+  middleware({ip,path,method},res,()=>{});
+  return {status,headers,body};
+ }
+ for(let i=0;i<600;i++)assert.equal(request('/identity.js').status,200);
+ const exhausted=request('/identity.css','HEAD');
+ assert.equal(exhausted.status,429);
+ assert.equal(exhausted.headers['Retry-After'],'60');
+ assert.deepEqual(exhausted.body,{error:'RATE_LIMIT'});
+ // Static exhaustion must not break sign-in, passkey, or MCP operations.
+ const operations=[['/api/auth/login','POST'],['/api/auth/providers','GET'],['/api/auth/passkeys','GET'],['/mcp/foundry','POST'],['/api/private.js','GET'],['/oauth/token','POST'],['/identity.js','POST'],['/account.html','GET']];
+ for(let i=0;i<180;i++)assert.equal(request(...operations[i%operations.length]).status,200);
+ assert.equal(request('/api/auth/login','POST').status,429);
+ assert.equal(request('/api/agent-commerce').status,429);
+ assert.equal(request('/api/auth/login','POST','203.0.113.2').status,200);
+ clock+=30000;
+ assert.equal(request('/api/auth/login','POST').headers['Retry-After'],'30');
+ clock+=30000;
+ assert.equal(request('/api/auth/login','POST').status,200);
+ assert.equal(request('/identity.js').status,200);
 });
