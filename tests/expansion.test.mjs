@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {generateClientInstall,generateDocsInstallLink,HOSTS} from '../public/client-config.mjs';
-import {applyPilotWebhook,applyHostedAssessmentWebhook} from '../src/expansion.mjs';
+import {applyPilotWebhook,applyHostedAssessmentWebhook,resolvePilotCheckout} from '../src/expansion.mjs';
 
 test('four host installers produce correct stable remote MCP configuration',()=>{
  assert.equal(HOSTS.length,4);
@@ -86,4 +86,28 @@ test('hosted assessment reconciliation admits only exact paid live payment links
  await assert.rejects(()=>applyHostedAssessmentWebhook(client,event({...canadian,currency:'usd'})),/PAYMENT_MISMATCH/);
  assert.equal(await applyHostedAssessmentWebhook(client,event(canadian)),true);
  assert.equal(statements[2].args[3],69000);assert.equal(statements[2].args[7],'cad');
+});
+
+test('scoped checkout reuses open sessions, safely replaces expired sessions, and prevents a second payment',async()=>{
+ const order={id:'6b5d8234-ea0d-474b-a154-b587bcae591b',amount_cents:149000,currency:'usd',status:'checkout_pending',stripe_checkout_session_id:'cs_live_existing',email:'buyer@example.invalid',description:'Authorized scoped migration',offer_type:'custom'};
+ const fixture=(overrides={})=>({id:'cs_live_existing',mode:'payment',currency:'usd',amount_total:149000,metadata:{foundry_pilot_order_id:order.id},status:'open',payment_status:'unpaid',url:'https://checkout.stripe.com/c/pay/example',...overrides});
+ let existing=fixture(),created=[];
+ const stripe={checkout:{sessions:{retrieve:async(id)=>{assert.equal(id,order.stripe_checkout_session_id);return existing;},create:async(params,opts)=>{created.push({params,opts});return fixture({id:'cs_live_replacement'});}}}};
+ const run=(o=order)=>resolvePilotCheckout(stripe,o,'https://mcp.noetfield.com','example-token');
+ assert.equal((await run()).id,'cs_live_existing');assert.equal(created.length,0);
+ existing=fixture({status:'complete',payment_status:'paid',url:null});
+ await assert.rejects(()=>run(),/PAYMENT_CONFIRMATION_PENDING/);assert.equal(created.length,0);
+ existing=fixture({status:'complete',payment_status:'unpaid',url:null});
+ await assert.rejects(()=>run(),/PAYMENT_CONFIRMATION_PENDING/);assert.equal(created.length,0);
+ existing=fixture({status:'expired',url:null});
+ assert.equal((await run()).id,'cs_live_replacement');
+ assert.equal(created[0].params.line_items[0].price_data.unit_amount,149000);
+ assert.equal(created[0].params.line_items[0].price_data.currency,'usd');
+ assert.match(created[0].opts.idempotencyKey,/-after-[a-f0-9]{32}$/);
+ await run();assert.equal(created[1].opts.idempotencyKey,created[0].opts.idempotencyKey);
+ existing=fixture({amount_total:1});await assert.rejects(()=>run(),/CHECKOUT_SESSION_MISMATCH/);
+ await assert.rejects(()=>run({...order,status:'paid'}),/ORDER_NOT_PAYABLE/);
+ await run({...order,stripe_checkout_session_id:null,status:'offered'});
+ assert.equal(created.at(-1).opts.idempotencyKey,'foundry-pilot-'+order.id+'-v1');
+ assert.equal(created.length,3);
 });
