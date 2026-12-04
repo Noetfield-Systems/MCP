@@ -1,3 +1,4 @@
+import {hostedAssessments} from './hosted-assessments.mjs';
 import {validateOrderAcceptance,validateOrderStartDate} from './order-acceptance.mjs';
 import express from 'express';
 import {randomUUID,randomBytes,createHash} from 'node:crypto';
@@ -35,12 +36,7 @@ export async function snapshotServer(serverId){
 }
 // Hosted assessment links use the same signed Stripe event transaction and
 // pilot lead/order tables as scoped orders. Only these exact live links qualify.
-const hostedAssessments=Object.freeze({
- 'plink_1UipkmJ03eJkL57J1TjX0W0p':{offer:'gadget-assessment',amount:105000,currency:'cad',name:'Gadget Migration Assessment'},
- 'plink_1UipkkJ03eJkL57JfqBLOKmt':{offer:'shopify-auth-assessment',amount:69000,currency:'cad',name:'Shopify Authentication Assessment'},
- 'plink_1UipbzJ03eJkL57JtBvlgetv':{offer:'shopify-auth-assessment',amount:49000,currency:'usd',name:'Shopify Authentication Assessment'},
- 'plink_1Uipc1J03eJkL57JFHJ9utL1':{offer:'gadget-assessment',amount:75000,currency:'usd',name:'Gadget Migration Assessment'}
-});
+
 export async function applyHostedAssessmentWebhook(client,event){
  const s=event.data?.object||{};
  const spec=typeof s.payment_link==='string'?hostedAssessments[s.payment_link]:null;
@@ -67,8 +63,13 @@ export async function applyPilotWebhook(client,event){
  if(!['checkout.session.completed','checkout.session.async_payment_succeeded','checkout.session.async_payment_failed','charge.refunded'].includes(event.type))return false;
  const s=event.data?.object||{};
  if(event.type==='charge.refunded'){
-  if(!s.refunded||!s.payment_intent)return false;
-  await client.query("UPDATE pilot_orders SET status='refunded',updated_at=now() WHERE stripe_payment_intent_id=$1 AND status IN ('paid','fulfilled')",[s.payment_intent]);
+  if(event.livemode!==true||s.livemode!==true||typeof s.payment_intent!=='string'||!s.payment_intent.startsWith('pi_')||!Number.isSafeInteger(s.amount_refunded)||s.amount_refunded<=0||!Number.isSafeInteger(s.amount)||s.amount_refunded>s.amount||!['cad','usd'].includes(s.currency))return false;
+  // Charge events carry cumulative refund amounts; monotonic update tolerates
+  // duplicate and out-of-order events without double counting.
+  await client.query(`UPDATE pilot_orders SET refunded_cents=GREATEST(COALESCE(refunded_cents,0),$2),
+   status=CASE WHEN $2=amount_cents THEN 'refunded' ELSE status END,updated_at=now()
+   WHERE stripe_payment_intent_id=$1 AND currency=$3 AND amount_cents=$4
+    AND status IN ('paid','fulfilled','refunded')`,[s.payment_intent,s.amount_refunded,s.currency,s.amount]);
   return true;
  }
  if(await applyHostedAssessmentWebhook(client,event))return true;
@@ -266,7 +267,7 @@ export function expansionRouter({auth,operator,stripe}){
  });
  router.get('/api/admin/pilot-orders',operator,async(_req,res)=>{
   const {rows}=await q(`SELECT o.id,o.lead_id,o.offer_type,o.amount_cents,o.currency,o.description,o.status,o.created_at,o.completed_at,
-  o.delivery_reference,o.customer_acceptance_reference,o.accepted_by,o.accepted_at,
+  o.delivery_reference,o.customer_acceptance_reference,o.accepted_by,o.accepted_at,o.refunded_cents,
   o.requested_start_date::text AS requested_start_date,o.confirmed_start_date::text AS confirmed_start_date,
   l.contact_name,l.company,l.email FROM pilot_orders o JOIN pilot_leads l ON l.id=o.lead_id ORDER BY o.created_at DESC LIMIT 100`);
   res.json({orders:rows,revenue_claims:'Only Stripe signed webhook-confirmed paid orders count'});
@@ -284,7 +285,7 @@ export function expansionRouter({auth,operator,stripe}){
  router.get('/order/:token',(_req,res)=>res.sendFile('order.html',{root:new URL('../public/',import.meta.url).pathname}));
  router.get('/api/orders/:token',async(req,res)=>{
   const t=str(req.params.token,128);if(!/^[a-zA-Z0-9_-]{32,80}$/.test(t))return fail(res,404,'ORDER_NOT_FOUND');
-  const {rows}=await q('SELECT id,offer_type,amount_cents,currency,description,status,created_at,completed_at,accepted_at,requested_start_date::text AS requested_start_date,confirmed_start_date::text AS confirmed_start_date FROM pilot_orders WHERE payment_token_hash=$1',[hash(t)]);
+  const {rows}=await q('SELECT id,offer_type,amount_cents,currency,description,status,created_at,completed_at,accepted_at,refunded_cents,requested_start_date::text AS requested_start_date,confirmed_start_date::text AS confirmed_start_date FROM pilot_orders WHERE payment_token_hash=$1',[hash(t)]);
   if(!rows.length)return fail(res,404,'ORDER_NOT_FOUND');
   res.setHeader('Cache-Control','no-store');
   res.json({order:rows[0],checkout_available:!!(stripe&&process.env.STRIPE_WEBHOOK_SECRET),receipt_verified:['paid','fulfilled'].includes(rows[0].status)});

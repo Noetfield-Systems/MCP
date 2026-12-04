@@ -222,6 +222,8 @@ export async function initDb(){
   ALTER TABLE pilot_orders ADD COLUMN IF NOT EXISTS accepted_at timestamptz;
   ALTER TABLE pilot_orders ADD COLUMN IF NOT EXISTS requested_start_date date;
   ALTER TABLE pilot_orders ADD COLUMN IF NOT EXISTS confirmed_start_date date;
+  ALTER TABLE pilot_orders ADD COLUMN IF NOT EXISTS refunded_cents integer CHECK(refunded_cents BETWEEN 0 AND amount_cents);
+  UPDATE pilot_orders SET refunded_cents=amount_cents WHERE status='refunded' AND refunded_cents IS NULL;
   CREATE INDEX IF NOT EXISTS pilot_orders_acceptance_idx ON pilot_orders(accepted_at DESC) WHERE accepted_at IS NOT NULL;
   CREATE TABLE IF NOT EXISTS oauth_flows (
     state_hash text PRIMARY KEY,

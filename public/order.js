@@ -6,7 +6,7 @@ async function load(){
  $('#order-title').textContent='Scoped MCP integration implementation';
  $('#order-price').textContent=new Intl.NumberFormat('en-CA',{style:'currency',currency:order.currency.toUpperCase()}).format(order.amount_cents/100);
  $('#order-description').textContent=order.description;
- $('#order-status').textContent='Order status: '+order.status.replaceAll('_',' ');
+ $('#order-status').textContent='Order status: '+order.status.replaceAll('_',' ')+(order.refunded_cents>0?' · Refund recorded: '+new Intl.NumberFormat('en-CA',{style:'currency',currency:order.currency.toUpperCase()}).format(order.refunded_cents/100):'');
  $('#order-schedule').textContent=(order.requested_start_date?'Requested: '+order.requested_start_date+'. ':'No date requested. ')+(order.confirmed_start_date?'Agreed start: '+order.confirmed_start_date+'.':'No confirmed start date yet.');
  $('#order-start-form').hidden=!['offered','checkout_pending','paid'].includes(order.status);
  $('#order-start-date').value=order.requested_start_date||'';
