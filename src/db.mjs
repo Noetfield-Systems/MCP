@@ -220,6 +220,8 @@ export async function initDb(){
   ALTER TABLE pilot_orders ADD COLUMN IF NOT EXISTS customer_acceptance_reference text;
   ALTER TABLE pilot_orders ADD COLUMN IF NOT EXISTS accepted_by text;
   ALTER TABLE pilot_orders ADD COLUMN IF NOT EXISTS accepted_at timestamptz;
+  ALTER TABLE pilot_orders ADD COLUMN IF NOT EXISTS requested_start_date date;
+  ALTER TABLE pilot_orders ADD COLUMN IF NOT EXISTS confirmed_start_date date;
   CREATE INDEX IF NOT EXISTS pilot_orders_acceptance_idx ON pilot_orders(accepted_at DESC) WHERE accepted_at IS NOT NULL;
   CREATE TABLE IF NOT EXISTS oauth_flows (
     state_hash text PRIMARY KEY,
