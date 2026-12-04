@@ -49,12 +49,12 @@ h1 .accent{color:var(--blue)}.hero-summary{max-width:500px;font-size:16px;color:
 --gr-bg:#08090b;--gr-panel:#101319;--gr-panel2:#151920;--gr-ink:#f6f7f9;
 --gr-muted:#a1a8b3;--gr-border:#2a313c;--gr-accent:#81b4ff;--gr-blue:#81b4ff;--gr-green:#70d6b2}
 html{min-width:320px;scroll-padding-top:86px}
-body,body.growth-body{min-width:320px;background:#08090b!important;color:#f6f7f9;font:14px/1.65 var(--sans)!important}
+body,body.growth-body{min-width:320px;background:var(--app-canvas,#08090b)!important;color:var(--app-text,#f6f7f9);font:14px/1.65 var(--sans)!important}
 body .page-bg{display:none}
 a{color:inherit}
-:where(h1,h2,h3,h4){font-family:var(--display);color:#f6f7f9;letter-spacing:-.055em}
+:where(h1,h2,h3,h4){font-family:var(--display);color:var(--app-text,#f6f7f9);letter-spacing:-.055em}
 :where(h1,h2) em{font-style:normal;color:#81b4ff!important}
-:where(a,button,input,textarea,select,summary):focus-visible{outline:2px solid #81b4ff!important;outline-offset:3px}
+:where(a,button,input,textarea,select,summary):focus-visible{outline:2px solid var(--app-focus,#81b4ff)!important;outline-offset:3px}
 :where(.wrap,.growth-width){width:min(1208px,calc(100% - 64px));margin-inline:auto}
 :where(.section-kicker,.eyebrow,.workspace-eyebrow,.growth-kicker,.plan-type,.growth-breadcrumb){
 color:#9baec3!important;font:600 10px/1.6 var(--mono)!important;letter-spacing:.1em!important}
@@ -66,7 +66,7 @@ background:#eff2f7!important;border:1px solid #eff2f7!important;color:#101318!im
 background:#12151b!important;border:1px solid #353a43!important;color:#c5ced8!important;box-shadow:none!important}
 :where(.btn-outline,.btn-ghost,.growth-cta.secondary,.growth-cta.ghost):hover{background:#1d222b!important;border-color:#707986!important}
 :where(input,select,textarea):not([type=checkbox]):not([type=radio]){
-background:#0b0f15;color:#f2f5f9;border:1px solid #38414e;border-radius:7px;box-shadow:none}
+background:var(--app-input,#0b0f15);color:var(--app-text,#f2f5f9);border:1px solid var(--app-control-border,#38414e);border-radius:7px;box-shadow:none}
 :where(.skip-link,.foundry-skip){position:absolute;left:-9999px;top:0;z-index:500}
 :where(.skip-link,.foundry-skip):focus{left:10px;top:8px;background:#fff;color:#101318;padding:12px;border-radius:6px}
 header.foundry-nav{height:70px!important;padding:0 max(32px,calc((100vw - 1208px)/2))!important;position:sticky;top:0;z-index:80;
