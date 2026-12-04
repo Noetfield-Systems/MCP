@@ -23,3 +23,24 @@ jobs:
             }
           }
           JS
+      - name: Verify corrected Foundry discovery from deployed production
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const base='https://mcp.noetfield.com';
+          let ready=false;
+          for(let i=0;i<25;i++){
+            try{
+              const r=await fetch(base+'/api/status',{signal:AbortSignal.timeout(8000)}),j=await r.json();
+              if(j.deployment?.git_sha==='f572e20b381f3ef10b6a0d8774cd049c9187afcc'){ready=true;break}
+            }catch{}
+            await new Promise(r=>setTimeout(r,3000))
+          }
+          assert.ok(ready,'new deployment must be live');
+          for(const [service,min,required] of [['calendar',4,'list_calendars'],['tasks',3,'list_task_lists']]){
+            const res=await fetch(base+'/api/integrations/google-agent/discovery/'+service,{signal:AbortSignal.timeout(22000)});
+            const data=await res.json(); console.log(JSON.stringify({service,http:res.status,names:data.tools?.map(t=>t.name),error:data.error,authorization_verified:data.authorization_verified}));
+            assert.equal(res.status,200);assert.ok(data.tools.length>=min);assert.ok(data.tools.some(t=>t.name===required));assert.equal(data.authorization_verified,false)
+          }
+          console.log('FOUNDRY_LIVE_GOOGLE_DISCOVERY_PASS')
+          JS
