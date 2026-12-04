@@ -1,14 +1,19 @@
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(path,options={}){const response=await fetch(path,{credentials:'same-origin',...options});const data=await response.json();if(!response.ok)throw Error(data.error||'REQUEST_FAILED');return data;}
-let listings=[],timer;
+let listings=[],timer,requestVersion=0;
 function card(x){return '<article class="market-card"><div class="market-card-top"><span>'+esc(x.category.replaceAll('-',' '))+'</span><span>'+(x.verified_at?'Independently reviewed':'Publisher submitted')+'</span></div><h3>'+esc(x.name)+'</h3><p>'+esc(x.tagline||x.description)+'</p><div class="market-card-footer"><small>'+esc(x.tools)+' source-backed GET tool(s)</small><button class="btn btn-outline btn-small" data-listing="'+esc(x.slug)+'">Inspect →</button></div></article>';}
 async function refresh(){
+ const version=++requestVersion;$('#market-list').setAttribute('aria-busy','true');
  const params=new URLSearchParams({q:$('#market-query').value,category:$('#market-category').value});
- const x=await api('/api/marketplace?'+params);
- listings=x.listings;
+ const x=await api('/api/marketplace?'+params);if(version!==requestVersion)return;
+ listings=x.listings;$('#market-list').setAttribute('aria-busy','false');
+ renderListings();
+}
+function renderListings(){
+ const sorted=[...listings],sort=$('#market-sort').value;if(sort==='reviewed')sorted.sort((a,b)=>Number(!!b.verified_at)-Number(!!a.verified_at));else if(sort==='name')sorted.sort((a,b)=>String(a.name).localeCompare(String(b.name)));else if(sort==='tools')sorted.sort((a,b)=>(Number(b.tools)||0)-(Number(a.tools)||0));
  $('#market-count').textContent=listings.length+' real public listing(s). Counts are listings, not customers.';
- $('#market-list').innerHTML=listings.length?listings.map(card).join(''):'<div class="empty-state">No published integration matches yet. Builders can create and list the first working server.</div>';
+ $('#market-list').innerHTML=sorted.length?sorted.map(card).join(''):'<div class="empty-state">No published integration matches yet. Builders can create and list the first working server.</div>';
 }
 async function load(){
  try{const x=await api('/api/marketplace');$('#market-category').innerHTML='<option value="">All categories</option>'+x.categories.map(c=>'<option value="'+esc(c)+'">'+esc(c.replaceAll('-',' '))+'</option>').join('');
@@ -19,7 +24,7 @@ async function load(){
  $('#market-signin').textContent='Signed in as '+me.account.email+'. '+available.length+' eligible server(s).';
  if(available.length){$('#market-myserver').innerHTML=available.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name)+'</option>').join('');$('#market-form').classList.remove('hidden');}
  else $('#market-publish-status').textContent='Publish at least one public server in Studio to create a marketplace listing.';}
- catch{$('#market-signin').innerHTML='To list your own integration, <a href="/#studio" style="color:#c9baff">sign in or create a workspace</a> first.';}
+ catch{$('#market-signin').innerHTML='To list your own integration, <a href="/#studio" class="fd-inline-link">sign in or create a workspace</a> first.';}
  const slug=new URLSearchParams(location.search).get('server');if(slug)showDetails(slug).catch(()=>{});
 }
 async function showDetails(slug){
@@ -30,7 +35,9 @@ async function showDetails(slug){
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-listing]');if(b)showDetails(b.dataset.listing).catch(x=>$('#market-count').textContent=x.message);});
 $('#market-query').addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(()=>refresh().catch(x=>$('#market-count').textContent=x.message),220)});
-$('#market-category').addEventListener('change',()=>refresh().catch(x=>$('#market-count').textContent=x.message));
+$('#market-category').addEventListener('change',()=>refresh().catch(x=>{$('#market-list').setAttribute('aria-busy','false');$('#market-count').textContent=x.message}));
+$('#market-sort').addEventListener('change',renderListings);
+$('#market-clear').addEventListener('click',()=>{$('#market-query').value='';$('#market-category').value='';$('#market-sort').value='default';refresh().catch(x=>{$('#market-list').setAttribute('aria-busy','false');$('#market-count').textContent=x.message});});
 $('#market-form').addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget;const button=form.querySelector('button[type=submit]');button.disabled=true;try{
  const fd=new FormData(form),id=String(fd.get('server'));
  const body={category:fd.get('category'),tagline:fd.get('tagline'),docs_url:fd.get('docs_url'),readme:fd.get('readme')};

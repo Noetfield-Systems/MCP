@@ -22,7 +22,7 @@ test('premium landing has truthful FAQ, a gateway status and accessible navigati
  assert.match(html,/aria-expanded="false"/);
  assert.match(html,/id="hero-gateway"/);
  assert.equal((html.match(/class="faq-item"/g)||[]).length,10);
- assert.match(html,/href="\/premium.css"/);
+ assert.match(html,/href="\/premium\.css\?v=20261204-v4"/);
  assert.match(html,/id="catalog-search"/);
  assert.doesNotMatch(html,/10,000 active customers|\$[0-9,]+ in sales/i);
 });
