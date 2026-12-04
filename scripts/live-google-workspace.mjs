@@ -31,7 +31,7 @@ try{
   for(const x of result.text)assert.ok(x.ratio>=4.5,'contrast '+theme+' '+JSON.stringify(x));
  }
  for(const theme of ['light','dark']){
-  if(await page.locator('body').getAttribute('data-theme')!==theme)await page.locator('#theme-toggle').click();
+  await page.locator('#theme-toggle').click();await page.locator('[data-appearance-choice='+theme+']').click();
   for(const width of [1440,768,390]){
    await page.setViewportSize({width,height:900});
    for(const view of ['connections','tools','client','activity','experience']){
@@ -42,7 +42,7 @@ try{
    }
   }
  }
- await page.setViewportSize({width:1440,height:900});await page.locator('[data-view=connections]').click();await page.locator('#theme-toggle').click();await page.reload();assert.equal(await page.locator('body').getAttribute('data-theme'),'light');await assertTheme('light');
+ await page.setViewportSize({width:1440,height:900});await page.locator('[data-view=connections]').click();await page.locator('#theme-toggle').click();await page.locator('[data-appearance-choice=light]').click();await page.reload();assert.equal(await page.locator('body').getAttribute('data-theme'),'light');await assertTheme('light');
  console.log('WORKSPACE_BOTH_THEMES_ALL_VIEWS_CONTRAST_4_5_AND_RESPONSIVE_PASS');
  const signup=await context.request.post(base+'/api/auth/register',{data:{email,password}});assert.equal(signup.status(),201);registered=true;
  await page.reload();await page.waitForFunction(()=>!document.querySelector('#send-feedback').disabled);
