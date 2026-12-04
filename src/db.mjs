@@ -66,6 +66,13 @@ export async function initDb(){
   ALTER TABLE tool_events ADD COLUMN IF NOT EXISTS upstream_status integer;
   CREATE INDEX IF NOT EXISTS tool_events_server_date_idx ON tool_events(server_id,created_at DESC);
   CREATE INDEX IF NOT EXISTS tool_events_server_error_idx ON tool_events(server_id,error_code) WHERE success=false;
+  CREATE TABLE IF NOT EXISTS publication_readers (
+    id uuid PRIMARY KEY, publication text NOT NULL, email text NOT NULL, full_name text NOT NULL,
+    company text NOT NULL, job_title text NOT NULL DEFAULT '', marketing_consent boolean NOT NULL DEFAULT false,
+    attribution jsonb NOT NULL DEFAULT '{}'::jsonb, privacy_version text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE(publication,email)
+  );
   CREATE TABLE IF NOT EXISTS pilot_leads (
     id uuid PRIMARY KEY,
     email text NOT NULL UNIQUE,
