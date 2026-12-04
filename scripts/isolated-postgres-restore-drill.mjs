@@ -84,6 +84,37 @@ try{
   await q('DELETE FROM accounts WHERE id=$1',[verifiedAccount.id]);
   console.log('FOUNDRY_EMAIL_ISOLATED_E2E_PASS '+JSON.stringify({magic_login:true,verified_email:true,reset:true,replay_rejected:true,cross_browser_denied:true,legacy_account_protected:true,session_revocation:true,delivery:'injected_test_transport',real_inbox_delivery:false}));
  }finally{await new Promise(resolve=>identityServer.close(resolve));delete process.env.FOUNDRY_RESEND_API_KEY;delete process.env.FOUNDRY_AUTH_FROM;delete process.env.PUBLIC_URL;}
+ // Actual HTTP access checks on disposable records, using real session auth.
+ const {default:ordersExpress}=await import('express');
+ const {customerOrdersRouter}=await import('../src/customer-orders.mjs');
+ const buyerId=randomUUID(),otherId=randomUUID(),unverifiedId=randomUUID();
+ const buyerEmail='buyer-fixture-'+suffix+'@foundry.invalid';
+ const buyerSession=randomBytes(32).toString('hex'),otherSession=randomBytes(32).toString('hex'),unverifiedSession=randomBytes(32).toString('hex');
+ const digest=x=>createHash('sha256').update(x).digest('hex');
+ await q('INSERT INTO accounts(id,email,password_hash,email_verified_at) VALUES($1,$2,$3,now()),($4,$5,$3,now()),($6,$7,$3,NULL)',[buyerId,buyerEmail,'ci-never-real-auth',otherId,'other-'+suffix+'@foundry.invalid',unverifiedId,'unverified-'+suffix+'@foundry.invalid']);
+ for(const [id,secret] of [[buyerId,buyerSession],[otherId,otherSession],[unverifiedId,unverifiedSession]])await q("INSERT INTO sessions(token_hash,account_id,expires_at) VALUES($1,$2,now()+interval '1 hour')",[digest(secret),id]);
+ await q("UPDATE pilot_orders SET status='paid',completed_at=now(),stripe_payment_intent_id='pi_disposable_fixture',stripe_checkout_session_id='cs_test_disposable_fixture' WHERE id=$1",[order]);
+ const orderApp=ordersExpress();orderApp.use(ordersExpress.json());orderApp.use(customerOrdersRouter());
+ const orderServer=orderApp.listen(0,'127.0.0.1');
+ try{
+  await new Promise((resolve,reject)=>{orderServer.once('listening',resolve);orderServer.once('error',reject)});
+  const url='http://127.0.0.1:'+orderServer.address().port;
+  const req=(secret,path='/api/me/orders',body)=>fetch(url+path,{method:body?'POST':'GET',headers:{...(secret?{Cookie:'mcpf_session='+secret}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+  assert.equal((await req(null)).status,401);
+  assert.equal((await req(unverifiedSession)).status,403);
+  assert.deepEqual((await (await req(otherSession)).json()).orders,[]);
+  const own=await (await req(buyerSession)).json();assert.equal(own.orders.length,1);assert.equal(own.orders[0].id,order);
+  for(const key of ['stripe_payment_intent_id','stripe_checkout_session_id','payment_token_hash','email','customer_acceptance_reference'])assert.ok(!(key in own.orders[0]));
+  const date=new Date(Date.now()+86400000*7).toISOString().slice(0,10),route='/api/me/orders/'+order+'/start-date';
+  assert.equal((await req(otherSession,route,{start_date:date})).status,404);
+  const requested=await req(buyerSession,route,{start_date:date});assert.equal(requested.status,200);assert.equal((await requested.json()).booking_confirmed,false);
+  assert.equal((await (await req(buyerSession)).json()).orders[0].requested_start_date,date);
+  console.log('CUSTOMER_ORDERS_ISOLATED_HTTP_PASS verified_owner:true cross_account_denied:true no_processor_ids:true schedule_readback:true no_real_payment:true');
+ }finally{
+  await new Promise(resolve=>orderServer.close(resolve));
+  await q("UPDATE pilot_orders SET status='offered',completed_at=NULL,stripe_payment_intent_id=NULL,stripe_checkout_session_id=NULL,requested_start_date=NULL WHERE id=$1",[order]);
+  await q('DELETE FROM accounts WHERE id=ANY($1::uuid[])',[[buyerId,otherId,unverifiedId]]);
+ }
  const before=(await q("SELECT id,slug,published_snapshot FROM servers WHERE id=$1",[server])).rows[0];
  const tableQuery="SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname='public' ORDER BY tablename";
  const beforeTables=(await q(tableQuery)).rows.map(x=>x.tablename);
