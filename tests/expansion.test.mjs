@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {generateClientInstall,generateDocsInstallLink,HOSTS} from '../public/client-config.mjs';
-import {applyPilotWebhook} from '../src/expansion.mjs';
+import {applyPilotWebhook,applyHostedAssessmentWebhook} from '../src/expansion.mjs';
 
 test('four host installers produce correct stable remote MCP configuration',()=>{
  assert.equal(HOSTS.length,4);
@@ -64,4 +64,21 @@ test('customer-owned API docs link is safe, source-portable and only for public 
  for(const bad of ['http://example.com','https://user:secret@example.com','https://example.com/path','https://example.com/?secret=key']){
    assert.throws(()=>generateDocsInstallLink(bad,'sample-api'));
  }
+});
+
+
+test('hosted assessment reconciliation admits only exact paid live payment links',async()=>{
+ const statements=[];const lead='6b5d8234-ea0d-474b-a154-b587bcae591b';
+ const client={query:async(sql,args)=>{statements.push({sql,args});return {rows:sql.startsWith('SELECT id FROM pilot_leads')?[{id:lead}]:[],rowCount:1};}};
+ const session={id:'cs_live_fixture',payment_link:'plink_1UipbzJ03eJkL57JtBvlgetv',livemode:true,mode:'payment',payment_status:'paid',currency:'usd',amount_total:49000,amount_subtotal:49000,payment_intent:'pi_fixture',metadata:{product:'mcp-foundry',offer:'shopify-auth-assessment'},customer_details:{email:'buyer@example.invalid',name:'Fixture'},custom_fields:[{key:'appurl',text:{value:'https://example.invalid'}}]};
+ const event=s=>({type:'checkout.session.completed',livemode:true,data:{object:s}});
+ assert.equal(await applyHostedAssessmentWebhook(client,event({...session,payment_link:'plink_other'})),false);
+ assert.equal(await applyHostedAssessmentWebhook(client,event({...session,payment_status:'unpaid'})),false);
+ assert.equal(await applyHostedAssessmentWebhook(client,event({...session,livemode:false})),false);
+ await assert.rejects(()=>applyHostedAssessmentWebhook(client,event({...session,amount_total:49001})),/PAYMENT_MISMATCH/);
+ assert.equal(statements.length,0);
+ assert.equal(await applyHostedAssessmentWebhook(client,event(session)),true);
+ assert.ok(statements[0].sql.includes('ON CONFLICT(email) DO NOTHING'));
+ assert.ok(statements[2].sql.includes('ON CONFLICT(stripe_checkout_session_id) DO NOTHING'));
+ assert.equal(statements[2].args[3],49000);assert.equal(statements[2].args[5],session.id);
 });
