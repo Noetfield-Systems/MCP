@@ -1,0 +1,20 @@
+name: Registry remote protocol verification
+on:
+  pull_request:
+    paths:
+      - 'server.json'
+      - 'scripts/verify-registry-remote.mjs'
+      - '.github/workflows/registry-remote-verification.yml'
+permissions:
+  contents: read
+jobs:
+  public-remote:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: node scripts/verify-registry-remote.mjs
