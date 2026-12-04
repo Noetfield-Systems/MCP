@@ -294,6 +294,16 @@ try{
  await page.goto(base+'/judgeme.html',{waitUntil:'domcontentloaded',timeout:20000});
  await page.locator('#jm-auth').waitFor({state:'visible',timeout:15000});
  assert.equal(await page.locator('#mode-login').getAttribute('aria-pressed'),'true');
+ assert.equal(await page.locator('#jm-email').getAttribute('autocomplete'),'username');
+ assert.equal(await page.locator('#jm-email').getAttribute('name'),'email');
+ assert.equal(await page.locator('#jm-auth').getAttribute('method'),'post');
+ assert.equal(await page.locator('#jm-password').getAttribute('autocomplete'),'current-password');
+ await page.locator('[data-toggle-password="jm-password"]').click();
+ assert.equal(await page.locator('#jm-password').getAttribute('type'),'text');
+ await page.locator('[data-toggle-password="jm-password"]').click();
+ const identityProviders=await (await page.request.get(base+'/api/auth/providers')).json();
+ for(const p of ['google','github']){const link=page.locator('[data-provider="'+p+'"]');if(identityProviders[p])await link.waitFor({state:'visible'});else assert.equal(await link.isVisible(),false);}
+
  await page.locator('#mode-register').click();
  assert.equal(await page.locator('#jm-password').getAttribute('autocomplete'),'new-password');
  await page.locator('#mode-login').click();
