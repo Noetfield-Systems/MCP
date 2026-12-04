@@ -16,7 +16,7 @@ const page=await context.newPage();const issues=[],records=[];
 await mkdir('artifacts',{recursive:true});
 try{
  await page.goto(base+'/');await page.waitForSelector('.fd-controls',{state:'attached'});
- await page.keyboard.press('Control+k');await page.locator('.fd-dialog[open]').waitFor();await page.locator('.fd-query').fill('Google Workspace');assert.ok(await page.locator('.fd-result-list a[href="/google-workspace"]').count());await page.keyboard.press('Escape');assert.equal(await page.locator('.fd-dialog[open]').count(),0);
+ await page.keyboard.press('Control+k');await page.locator('.fd-dialog[open]').waitFor();await page.locator('.fd-query').fill('Google Workspace');assert.ok(await page.locator('.fd-result-list a[href="/google-workspace"]').count());await page.keyboard.press('Escape');await page.locator('.fd-dialog[open]').waitFor({state:'hidden'});assert.equal(await page.locator('.fd-dialog[open]').count(),0);
  const theme=page.locator('.foundry-nav .nav-actions [data-fd-theme]');await theme.click();assert.equal(await page.locator('html').getAttribute('data-foundry-theme'),'light');
  await page.goto(base+'/marketplace');assert.equal(await page.locator('html').getAttribute('data-foundry-theme'),'light');await page.waitForSelector('#market-sort');await page.locator('#market-sort').selectOption('name');await page.locator('#market-clear').click();assert.equal(await page.locator('#market-sort').inputValue(),'default');
  for(const mode of ['light','dark']){
