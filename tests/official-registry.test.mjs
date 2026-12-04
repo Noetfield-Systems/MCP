@@ -11,5 +11,5 @@ test('remote-only official MCP Registry identity is source-backed',()=>{
  assert.equal(s.repository.source,'github');
  assert.ok(s.description.length>10&&s.description.length<=100);
  assert.ok(!('packages' in s));
- assert.deepEqual(s.remotes,[{type:'streamable-http',url:'https://mcp-foundry-web-production.up.railway.app/mcp/foundry'}]);
+ assert.deepEqual(s.remotes,[{type:'streamable-http',url:'https://mcp.noetfield.com/mcp/foundry'}]);
 });
