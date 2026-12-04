@@ -76,7 +76,7 @@ try{
        headerHeight:Math.round(header.getBoundingClientRect().height),
        font:getComputedStyle(document.body).fontFamily,
        background:getComputedStyle(document.body).backgroundColor,
-       links:[...document.querySelectorAll('#primary-nav a')].map(a=>a.textContent.trim()),
+       links:[...document.querySelectorAll('#primary-nav > a')].map(a=>a.textContent.trim()),
        theme:[...document.styleSheets].some(x=>x.href?.includes('/ui-system.css'))
      };
    });

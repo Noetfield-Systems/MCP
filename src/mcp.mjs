@@ -6,6 +6,7 @@ import * as z from 'zod/v4';
 import {evidenceInput,callEvidenceCheck} from './agent-evidence-check.mjs';
 import {q} from './db.mjs';
 import {registerPlanningTools} from './planning-tools.mjs';
+import {assessCommerce} from '../public/commerce-readiness.mjs';
 import {recordActivation} from './activation.mjs';
 import {commercialOffers,recommendOffer} from './agent-commerce.mjs';
 import {parseOpenapi,openapiPreview} from './openapi.mjs';
@@ -86,6 +87,7 @@ export function foundryMcp(principal=null){
       inputSchema:evidenceInput,annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}
     },async args=>callEvidenceCheck(args));
     registerPlanningTools(mcp);
+    mcp.registerTool('assess_commerce_readiness',{title:'Commerce Source Readiness',description:'Inspect caller-provided REDACTED source snippets for Shopify offline-token and Gadget dependency signals. Static lexical triage only; no provider connection, runtime verification, source execution or purchase. Do not submit secrets or private customer data.',inputSchema:z.strictObject({app_type:z.enum(['public','custom','unknown']).default('unknown'),files:z.array(z.strictObject({name:z.string().min(1).max(180),text:z.string().max(60000)})).min(1).max(16)}),annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}},async args=>{try{const data=assessCommerce(args);return {content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data}}catch(e){return {isError:true,content:[{type:'text',text:e.message}]}}});
     mcp.registerTool('search_servers',{description:'Search published public MCP servers in MCP Foundry',inputSchema:z.object({query:z.string().max(100).optional()})},async({query=''})=>{
       const {rows}=await q('SELECT slug,name,description FROM servers WHERE status=\'published\' AND visibility=\'public\' AND published_snapshot IS NOT NULL AND (name ILIKE $1 OR description ILIKE $1) ORDER BY updated_at DESC LIMIT 25',['%'+query+'%']);
       return {content:[{type:'text',text:JSON.stringify(rows)}]};
