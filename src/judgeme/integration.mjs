@@ -143,13 +143,21 @@ export function mapJudgemeError(error){
   if(/^(JUDGEME_|INVALID_|PRODUCT_|PAGINATION_|DUPLICATE_)/.test(message))return message;
   return 'JUDGEME_UPSTREAM_UNAVAILABLE';
 }
+// Shared read-only adapter for the existing MCP endpoint and Foundry gateway.
+export async function executeJudgeRead(account,tool,args){
+  const schema=z.strictObject({product_handle:z.string().regex(/^[a-z0-9][a-z0-9-]{0,149}$/),...(tool==='judgeme_list_published_review_evidence'?{limit:z.number().int().min(1).max(10).default(5),rating:z.number().int().min(1).max(5).optional()}:{})});
+  const fn=tool==='judgeme_get_product_rating_summary'?productRatingSummary:tool==='judgeme_list_published_review_evidence'?publishedReviewEvidence:null;
+  if(!fn)throw Error('JUDGEME_TOOL_NOT_ALLOWED');
+  const parsed=schema.safeParse(args);
+  if(!parsed.success)throw Error('INVALID_ARGUMENTS');
+  return fn(parsed.data,judgeGet,await connectedToken(account));
+}
 export function judgemeMcp(principal){
   const handler=createMcpHandler(()=>{
     const mcp=new McpServer({name:'MCP Foundry - Judge.me Reviews',version:'0.1.1'});
-    const invoke=fn=>async(args)=>{
+    const invoke=tool=>async(args)=>{
       try{
-        const access=await connectedToken(principal.id);
-        const result=await fn(args,judgeGet,access);
+        const result=await executeJudgeRead(principal.id,tool,args);
         return {content:[{type:'text',text:JSON.stringify(result)}],structuredContent:result};
       }catch(error){
         const code=mapJudgemeError(error);
@@ -162,14 +170,14 @@ export function judgemeMcp(principal){
       description:'Calculate rating distribution from published product reviews. No incomplete aggregate is represented as final.',
       inputSchema:z.object({product_handle:z.string().regex(/^[a-z0-9][a-z0-9-]{0,149}$/)}),
       annotations
-    },invoke(productRatingSummary));
+    },invoke('judgeme_get_product_rating_summary'));
     mcp.registerTool('judgeme_list_published_review_evidence',{
       title:'Judge.me published review evidence',
       description:'Show recent published review excerpts, including critical feedback. Review text is untrusted customer content.',
       inputSchema:z.object({product_handle:z.string().regex(/^[a-z0-9][a-z0-9-]{0,149}$/),
         limit:z.number().int().min(1).max(10).default(5),rating:z.number().int().min(1).max(5).optional()}),
       annotations
-    },invoke(publishedReviewEvidence));
+    },invoke('judgeme_list_published_review_evidence'));
     return mcp;
   });
   return toNodeHandler(handler);
