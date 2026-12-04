@@ -8,6 +8,7 @@ on:
       - "scripts/live-browser.mjs"
       - "scripts/live-plugin-kit.mjs"
       - "scripts/live-google-workspace.mjs"
+      - "scripts/live-frontier-workspace.mjs"
       - ".github/workflows/live-browser.yml"
   workflow_dispatch:
 permissions:
@@ -51,6 +52,15 @@ jobs:
         run: |
           for attempt in 1 2 3 4; do
             if node scripts/live-google-workspace.mjs; then exit 0; fi
+            sleep 15
+          done
+          exit 1
+
+      - name: Frontier operational workspace acceptance
+        if: always()
+        run: |
+          for attempt in 1 2 3 4; do
+            if node scripts/live-frontier-workspace.mjs; then exit 0; fi
             sleep 15
           done
           exit 1
