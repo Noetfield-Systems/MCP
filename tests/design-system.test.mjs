@@ -42,7 +42,7 @@ test('canonical design system establishes responsive layout, keyboard and reduce
 
 test('approved graphite product preview is installed without replacing live Studio',()=>{
  const home=html('index');
- assert.ok(home.includes('Your APIs.<br><em>Ready for agents.</em>'));
+ assert.ok(home.includes('Make your software<br><em>work with AI.</em>'));
  assert.ok(home.includes('class="preview-shell"'));
  assert.ok(home.includes('id="wb-code-content"'));
  assert.ok(home.includes('src="/preview-workbench.js"'));
@@ -74,4 +74,17 @@ test('customer docs install is visible on /connect and remains a separate public
  assert.match(script,/generateDocsInstallLink/);
  assert.match(script,/docs-embed-copy/);
  assert.match(script,/disabled=true/);
+});
+
+
+test('curated catalog keeps provider statuses separate from community listings',()=>{
+ const home=html('index'), market=html('marketplace');
+ assert.ok(home.includes('id="integrations"'));
+ assert.ok(home.includes('href="/judgeme.html"'));
+ assert.ok(market.includes('id="curated-starters"'));
+ assert.ok(market.includes('id="market-list"'));
+ assert.ok(market.includes('External integration'));
+ const script=readFileSync(new URL('../public/marketplace.js',import.meta.url),'utf8');
+ assert.ok(script.includes("api('/api/templates')"));
+ assert.ok(script.includes("encodeURIComponent(t.id)"));
 });
