@@ -1,0 +1,48 @@
+name: Google Workspace live acceptance
+on:
+  push:
+    branches: [verify-google-workspace-live]
+    paths: ['.github/workflows/verify-google-workspace-live.yml']
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify branded deployment and authenticated agent authorization start
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {randomUUID} from 'node:crypto';
+          const base='https://mcp.noetfield.com', api='/api/integrations/google-agent';
+          const sha='963fb4e65c0df9a429e11f63142bf28dfe19c848';
+          let cookie,registered=false;
+          const email='conformance-'+randomUUID()+'@foundry.invalid',password='Conformance!'+randomUUID();
+          const req=(path,method='GET',body)=>fetch(base+path,{method,redirect:'manual',headers:{...(cookie?{cookie}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(12000)});
+          let ready=false;
+          for(let i=0;i<18;i++){try{const r=await req('/api/status');const s=await r.json();if(s.deployment?.git_sha===sha){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,3000))}
+          assert.ok(ready,'exact deployment must be live');
+          const page=await req('/google-workspace');assert.equal(page.status,200);assert.match(await page.text(),/All your work/);
+          const publicCatalog=await req(api+'/catalog');assert.equal(publicCatalog.status,200);const catalog=await publicCatalog.json();assert.equal(catalog.configured,true);assert.equal(catalog.services.length,9);
+          assert.equal((await req(api+'/status')).status,401);
+          assert.equal((await req('/mcp/google-workspace','POST',{jsonrpc:'2.0',id:1,method:'tools/list'})).status,401);
+          console.log('LIVE_PUBLIC_CATALOG_AND_AUTH_BOUNDARY_PASS');
+          try{
+            const signup=await req('/api/auth/register','POST',{email,password});assert.equal(signup.status,201);registered=true;cookie=signup.headers.get('set-cookie').split(';')[0];
+            const status=await req(api+'/status');assert.equal(status.status,200);assert.equal((await status.json()).connection,null);
+            assert.equal((await req(api+'/connect','POST',{services:['constructor']})).status,400);
+            const auth=await req(api+'/connect','POST',{services:['tasks']});assert.equal(auth.status,200);const u=new URL((await auth.json()).authorize_url);
+            assert.equal(u.origin,'https://accounts.google.com');assert.equal(u.searchParams.get('redirect_uri'),base+api+'/callback');
+            assert.equal(u.searchParams.get('scope'),'https://www.googleapis.com/auth/tasks.readonly');assert.equal(u.searchParams.get('code_challenge_method'),'S256');assert.ok(u.searchParams.get('state'));
+            const denied=await req(api+'/tools','POST',{service:'tasks'});assert.equal(denied.status,400);assert.equal((await denied.json()).error,'GOOGLE_SERVICE_NOT_CONNECTED');
+            console.log('LIVE_AUTHENTICATED_PKCE_START_AND_DISCONNECTED_TOOL_DENIAL_PASS');
+            const k=await req('/api/keys','POST',{label:'Google Workspace acceptance',scopes:['google-workspace:read'],expires_in_seconds:600});assert.equal(k.status,201);const secret=(await k.json()).secret;assert.ok(secret);
+            console.log('LIVE_SCOPED_KEY_CREATED_NO_PROVIDER_CONSENT_CLAIM');
+          }finally{
+            if(registered){assert.equal((await req('/api/account','DELETE',{password})).status,200);console.log('TEMPORARY_ACCOUNT_DELETED')}
+          }
+          JS
