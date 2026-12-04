@@ -3,7 +3,7 @@ import {mkdir,readFile,stat} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import path from 'node:path';
 import {chromium} from 'playwright';
-const routes=['/','/solutions','/providers','/readiness','/blueprints','/web3','/collaborate','/marketplace','/channel','/agency','/launch','/passport','/doctor','/lab','/connect','/developers','/team','/oauth','/operator','/order','/privacy','/commerce','/account.html','/judgeme.html','/email-auth.html','/google-workspace','/workspace'];
+const routes=['/','/solutions','/providers','/readiness','/blueprints','/web3','/collaborate','/marketplace','/channel','/agency','/launch','/passport','/doctor','/lab','/connect','/developers','/team','/oauth','/operator','/order','/privacy','/commerce','/account.html','/judgeme.html','/email-auth.html','/google-workspace','/workspace','/design-system'];
 let server,base=process.env.FOUNDRY_BASE_URL;
 if(!base){
  const dir=path.resolve('public'),mime={'.html':'text/html','.css':'text/css','.js':'application/javascript','.mjs':'application/javascript','.json':'application/json','.svg':'image/svg+xml','.png':'image/png'};
@@ -17,6 +17,13 @@ await mkdir('artifacts',{recursive:true});
 try{
  await page.goto(base+'/');await page.waitForSelector('.fd-controls',{state:'attached'});
  await page.keyboard.press('Control+k');await page.locator('.fd-dialog[open]').waitFor();await page.locator('.fd-query').fill('Google Workspace');assert.ok(await page.locator('.fd-result-list a[href="/google-workspace"]').count());await page.keyboard.press('Escape');await page.locator('.fd-dialog[open]').waitFor({state:'hidden'});assert.equal(await page.locator('.fd-dialog[open]').count(),0);
+ await page.goto(base+'/design-system');await page.waitForSelector('[data-edition=nocturne]');assert.equal(await page.locator('[data-edition]').count(),4);
+ for(const [id,mode,canvas] of [['verdigris','light','rgb(225, 232, 225)'],['nocturne','dark','rgb(36, 33, 46)']]){
+  await page.locator('[data-edition='+id+'] button').click();assert.equal(await page.locator('html').getAttribute('data-foundry-style'),id);
+  for(const route of ['/','/workspace','/google-workspace','/marketplace','/design-system']){await page.goto(base+route);await page.waitForSelector('.fd-controls',{state:'attached'});assert.equal(await page.locator('html').getAttribute('data-foundry-style'),id);assert.equal(await page.locator('html').getAttribute('data-foundry-theme'),mode);assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundColor),canvas)}
+  await page.screenshot({path:'artifacts/design-system-'+id+'.png',fullPage:true,animations:'disabled'});
+ }
+ await page.locator('[data-edition=carbon] button').click();await page.locator('#sample-name').fill('Preview QA');await page.locator('#sample-apply').click();assert.equal(await page.locator('#sample-title').innerText(),'Preview QA');await page.locator('#sample-reset').click();await page.goto(base+'/');
  const theme=page.locator('.foundry-nav .nav-actions [data-fd-theme]');await theme.click();assert.equal(await page.locator('html').getAttribute('data-foundry-theme'),'light');
  assert.equal(await page.locator('.fd-entry-link').count(),3);assert.equal(await page.locator('.fd-entry-link[href="/marketplace"]').count(),1);assert.equal(await page.locator('.fd-entry-link[href="#studio"]').count(),1);assert.equal(await page.locator('.fd-preview-action a').getAttribute('href'),'/?starter=world_bank_countries#studio');
  await page.goto(base+'/marketplace');assert.equal(await page.locator('html').getAttribute('data-foundry-theme'),'light');await page.waitForSelector('#market-sort');await page.locator('#market-sort').selectOption('name');await page.locator('#market-clear').click();assert.equal(await page.locator('#market-sort').inputValue(),'default');
