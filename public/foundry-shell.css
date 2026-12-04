@@ -97,3 +97,12 @@ html[data-foundry-theme][data-foundry-style] .fw-side{background:var(--fd-rail)}
 .fd-design-link{text-decoration:none!important;display:inline-grid!important;place-items:center;flex:none}
 .fd-design-link svg{width:17px;height:17px}
 @media(max-width:520px){.gw .fd-controls{gap:4px}.gw .gw-top-actions{gap:6px}.gw .fd-icon-button{width:30px;min-height:30px}.gw .fd-controls .fd-icon-button{width:30px}.frontier .fw-top-actions .fd-controls-floating{position:static}}
+
+/* Appearance is a local control, not a separate design page. */
+.fd-appearance{position:fixed;z-index:1000;width:216px;padding:6px;background:var(--fd-surface);color:var(--fd-text);border:1px solid var(--fd-border);border-radius:12px;box-shadow:0 12px 36px #0003;font:13px/1.5 var(--sans)}
+.fd-appearance[hidden]{display:none!important}.fd-appearance-label{font:600 11px/1.5 var(--sans);color:var(--fd-muted);padding:7px 10px 5px}
+.fd-appearance button{width:100%;display:flex;align-items:center;text-align:left;gap:10px;padding:9px 10px;min-height:38px;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--fd-text)!important;cursor:pointer;font:500 13px/1.5 var(--sans)}
+.fd-appearance button svg{width:17px;height:17px;flex:none;color:var(--fd-accent)}.fd-appearance button span:nth-child(2){flex:1}.fd-appearance button:hover,.fd-appearance button[aria-pressed=true]{background:var(--fd-selection);border-color:var(--fd-border)}
+.fd-appearance-check{visibility:hidden;color:var(--fd-accent)}.fd-appearance button[aria-pressed=true] .fd-appearance-check{visibility:visible}
+.fd-appearance p{border-top:1px solid var(--fd-border);padding:9px 10px 4px;margin:5px 0 0;color:var(--fd-muted);font:11px/1.45 var(--sans)}
+.fd-appearance button:focus-visible{outline:2px solid var(--fd-accent);outline-offset:1px}.gw #theme-toggle svg{display:block!important}
