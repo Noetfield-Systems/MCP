@@ -4,7 +4,7 @@ import {STARTER_TEMPLATES,publicTemplates,findTemplate} from '../src/templates.m
 import {validatedTarget,toolUrl} from '../src/security.mjs';
 
 test('live-source starter catalog contains only guarded HTTPS GET tools',()=>{
- assert.equal(STARTER_TEMPLATES.length,5);
+ assert.equal(STARTER_TEMPLATES.length,9);
  const ids=new Set();
  for(const starter of STARTER_TEMPLATES){
    assert.ok(!ids.has(starter.id));ids.add(starter.id);
@@ -18,7 +18,7 @@ test('live-source starter catalog contains only guarded HTTPS GET tools',()=>{
      assert.ok(!actual.pathname.includes('%7B')&&!actual.pathname.includes('%7D'));
    }
  }
- assert.equal(publicTemplates().length,5);
+ assert.equal(publicTemplates().length,9);
  assert.equal(findTemplate('nonexistent'),null);
 });
 test('starter API metadata avoids invented customer evidence',()=>{
@@ -40,4 +40,10 @@ test('two independent market starters have real source-backed, parameterized too
  assert.equal(toolUrl(web3.tools[1],web3.sampleArgs),'https://api.dexscreener.com/latest/dex/search?q=SOL%2FUSDC');
  assert.equal(toolUrl(business.tools[0],business.sampleArgs),'https://api.worldbank.org/v2/country/CA?format=json');
  assert.ok(publicTemplates().every(t=>t.tool_count>=1&&!('customers' in t)&&!('revenue' in t)));
+});
+
+
+test('additional starter tools have exact source URLs and sample arguments',()=>{
+ const expected={currency_reference:'https://api.frankfurter.dev/v1/latest?base=USD&symbols=CAD%2CEUR',npm_package:'https://registry.npmjs.org/express/latest',pypi_package:'https://pypi.org/pypi/requests/json',book_catalog:'https://openlibrary.org/search.json?limit=5&isbn=9780140328721'};
+ for(const [id,url] of Object.entries(expected)){const starter=findTemplate(id);assert.ok(starter);assert.equal(toolUrl(starter.tools[0],starter.sampleArgs),url);assert.ok(starter.source_url.startsWith('https://'));}
 });
