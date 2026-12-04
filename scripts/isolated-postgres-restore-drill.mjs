@@ -44,6 +44,46 @@ try{
  await q('INSERT INTO pilot_leads(id,email,contact_name,project_brief) VALUES($1,$2,$3,$4)',[lead,'buyer-fixture-'+suffix+'@foundry.invalid','CI Disposable Buyer','Disposable restore test, not an actual lead or customer']);
  await q("INSERT INTO pilot_orders(id,lead_id,payment_token_hash,amount_cents,currency,description,offer_type) VALUES($1,$2,$3,19900,'cad',$4,'quickstart')",
   [order,lead,'ci-dummy-token-'+suffix,'CI restore test only; no money collected or paid event']);
+ // Test the actual email routes in the disposable database, never a live sender.
+ process.env.PUBLIC_URL='https://foundry.example';process.env.FOUNDRY_RESEND_API_KEY='disposable-ci-only';process.env.FOUNDRY_AUTH_FROM='test@foundry.invalid';
+ const {default:express}=await import('express');
+ const {emailIdentityRouter}=await import('../src/email-identity.mjs');
+ const delivered=[];const identityApp=express();identityApp.use(express.json());
+ identityApp.use(emailIdentityRouter({deliver:async(_cfg,to,kind,secret)=>{delivered.push({to,kind,secret})}}));
+ const identityServer=identityApp.listen(0,'127.0.0.1');
+ try{
+  await new Promise((resolve,reject)=>{identityServer.once('listening',resolve);identityServer.once('error',reject)});
+  const identityBase='http://127.0.0.1:'+identityServer.address().port;
+  const post=(route,body,cookie='')=>fetch(identityBase+route,{method:'POST',headers:{'Content-Type':'application/json',...(cookie?{Cookie:cookie}:{})},body:JSON.stringify(body)});
+  const cookieFrom=response=>response.headers.getSetCookie().map(x=>x.split(';')[0]).filter(x=>!x.endsWith('=')).join('; ');
+  const emailAddress='identity-fixture-'+suffix+'@foundry.invalid';
+  const request=await post('/api/auth/email/request',{kind:'login',email:emailAddress,return_to:'/judgeme.html'});
+  assert.equal(request.status,202);assert.equal(delivered.length,1);
+  const tokenValue=delivered[0].secret,flowCookie=cookieFrom(request);
+  assert.ok(flowCookie.includes('mcpf_email_flow='));
+  assert.equal((await post('/api/auth/email/inspect',{token:tokenValue})).status,400,'no cross-browser redemption');
+  const inspect=await post('/api/auth/email/inspect',{token:tokenValue},flowCookie);
+  assert.deepEqual(await inspect.json(),{kind:'login'});
+  const signedIn=await post('/api/auth/email/consume',{token:tokenValue},flowCookie);
+  assert.equal(signedIn.status,200);assert.equal((await signedIn.json()).return_to,'/judgeme.html');
+  assert.ok(cookieFrom(signedIn).includes('mcpf_session='));
+  assert.equal((await post('/api/auth/email/consume',{token:tokenValue},flowCookie)).status,400,'replay rejected');
+  const verifiedAccount=(await q('SELECT id,email_verified_at,password_hash FROM accounts WHERE email=$1',[emailAddress])).rows[0];
+  assert.ok(verifiedAccount.email_verified_at);assert.equal(verifiedAccount.password_hash,'SOCIAL_ONLY');
+  const existing=await post('/api/auth/email/request',{kind:'login',email:'restore-fixture-'+suffix+'@foundry.invalid'});
+  assert.equal(existing.status,202);assert.equal(delivered.length,1,'unverified account cannot be silently claimed');
+  const reset=await post('/api/auth/email/request',{kind:'reset',email:emailAddress});
+  assert.equal(reset.status,202);assert.equal(delivered.length,2);
+  const password='DisposableIdentity!'+suffix;
+  const changed=await post('/api/auth/email/consume',{token:delivered[1].secret,password},cookieFrom(reset));
+  assert.equal(changed.status,200);
+  const {passwordMatches}=await import('../src/security.mjs');
+  assert.ok(passwordMatches(password,(await q('SELECT password_hash FROM accounts WHERE id=$1',[verifiedAccount.id])).rows[0].password_hash));
+  assert.equal((await q('SELECT count(*)::int n FROM sessions WHERE account_id=$1',[verifiedAccount.id])).rows[0].n,0,'reset revokes browser sessions');
+  assert.equal((await post('/api/auth/email/consume',{token:delivered[1].secret,password},cookieFrom(reset))).status,400);
+  await q('DELETE FROM accounts WHERE id=$1',[verifiedAccount.id]);
+  console.log('FOUNDRY_EMAIL_ISOLATED_E2E_PASS '+JSON.stringify({magic_login:true,verified_email:true,reset:true,replay_rejected:true,cross_browser_denied:true,legacy_account_protected:true,session_revocation:true,delivery:'injected_test_transport',real_inbox_delivery:false}));
+ }finally{await new Promise(resolve=>identityServer.close(resolve));delete process.env.FOUNDRY_RESEND_API_KEY;delete process.env.FOUNDRY_AUTH_FROM;delete process.env.PUBLIC_URL;}
  const before=(await q("SELECT id,slug,published_snapshot FROM servers WHERE id=$1",[server])).rows[0];
  const tableQuery="SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname='public' ORDER BY tablename";
  const beforeTables=(await q(tableQuery)).rows.map(x=>x.tablename);
