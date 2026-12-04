@@ -31,6 +31,7 @@ import {channelRouter} from './channel.mjs';
 import {renderOperational} from './plugin-kit/operational-render.mjs';
 import {compileIntegration} from './plugin-kit/integration-kit.mjs';
 import {safeRepairRouter} from './repair-draft.mjs';
+import {socialIdentityRouter,safeReturn} from './social-identity.mjs';
 
 const app=express(),port=Number(process.env.PORT||3000);
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../public');
@@ -118,25 +119,29 @@ app.post('/api/stripe/webhook',express.raw({type:'application/json'}),async(req,
 app.use(express.json({limit:'300kb'}));
 app.use(inboundOAuthRouter());
 app.use('/api',enforceOrigin);
+app.use('/api/auth',express.urlencoded({extended:false,limit:'8kb'}));
+app.use(socialIdentityRouter());
+const nativeForm=req=>!!req.is('application/x-www-form-urlencoded');
+function authResult(req,res,status,body){if(!nativeForm(req))return res.status(status).json(body);const u=new URL(safeReturn(req.body?.return_to),'https://foundry.invalid');if(status>=400){u.searchParams.set('auth_error',body.error);u.searchParams.set('auth_mode',req.path.endsWith('/register')?'register':'login')}return res.redirect(303,u.pathname+u.search+u.hash)}
 app.post('/api/auth/register',async(req,res)=>{
   const email=string(req.body?.email,180).toLowerCase();
-  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return j(res,400,'VALID_EMAIL_REQUIRED');
-  let hash;try{hash=passwordHash(req.body?.password);}catch(e){return j(res,400,e.message);}
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return authResult(req,res,400,{error:'VALID_EMAIL_REQUIRED'});
+  let hash;try{hash=passwordHash(req.body?.password);}catch(e){return authResult(req,res,400,{error:'INVALID_PASSWORD'});}
   const uid=randomUUID(),sid=token();
   try{await q('INSERT INTO accounts(id,email,password_hash) VALUES($1,$2,$3)',[uid,email,hash]);
     await q("INSERT INTO sessions(token_hash,account_id,expires_at) VALUES($1,$2,now()+interval '14 days')",[sha(sid),uid]);
     await recordActivation('account_created',uid);
     try{if(req.body?.referral_code)await attachReferral(uid,req.body.referral_code);}catch(e){console.error('signup_referral_write_failed',e?.code||'UNKNOWN');}
-    cookie(res,sid);res.status(201).json({account:{id:uid,email,plan:'free'}});
-  }catch(e){return j(res,e.code==='23505'?409:500,e.code==='23505'?'EMAIL_ALREADY_EXISTS':'REGISTER_FAILED');}
+    cookie(res,sid);authResult(req,res,201,{account:{id:uid,email,plan:'free'}});
+  }catch(e){return authResult(req,res,e.code==='23505'?409:500,{error:e.code==='23505'?'EMAIL_ALREADY_EXISTS':'REGISTER_FAILED'});}
 });
 app.post('/api/auth/login',async(req,res)=>{
  const email=string(req.body?.email,180).toLowerCase(),password=req.body?.password;
- if(typeof password!=='string')return j(res,400,'INVALID_LOGIN');
+ if(typeof password!=='string')return authResult(req,res,400,{error:'INVALID_LOGIN'});
  const {rows}=await q('SELECT * FROM accounts WHERE email=$1',[email]);
- if(!rows.length||!passwordMatches(password,rows[0].password_hash))return j(res,401,'INVALID_LOGIN');
+ if(!rows.length||!passwordMatches(password,rows[0].password_hash))return authResult(req,res,401,{error:'INVALID_LOGIN'});
  const sid=token();await q("INSERT INTO sessions(token_hash,account_id,expires_at) VALUES($1,$2,now()+interval '14 days')",[sha(sid),rows[0].id]);
- cookie(res,sid);res.json({account:{id:rows[0].id,email,plan:rows[0].plan}});
+ cookie(res,sid);authResult(req,res,200,{account:{id:rows[0].id,email,plan:rows[0].plan}});
 });
 app.post('/api/auth/logout',async(req,res)=>{
  const sid=req.headers.cookie?.split(';').map(s=>s.trim()).find(s=>s.startsWith('mcpf_session='))?.slice('mcpf_session='.length);
