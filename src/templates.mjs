@@ -53,7 +53,122 @@ export const STARTER_TEMPLATES=Object.freeze([
           {name:'country',in:'path',type:'string',required:true}
         ]}
     ]
-  }
+  },
+{
+  "id": "currency_reference",
+  "name": "Currency Reference Rates",
+  "category": "Commerce & finance",
+  "description": "Read published reference exchange rates for cross-border catalog pricing research. Not executable FX quotes.",
+  "source": "Frankfurter public API",
+  "source_url": "https://frankfurter.dev/v1/",
+  "sampleArgs": {
+    "base": "USD",
+    "symbols": "CAD,EUR"
+  },
+  "tools": [
+    {
+      "name": "reference_rates",
+      "description": "Read published reference rates for selected currencies",
+      "method": "GET",
+      "url": "https://api.frankfurter.dev/v1/latest",
+      "params": [
+        {
+          "name": "base",
+          "in": "query",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "symbols",
+          "in": "query",
+          "type": "string",
+          "required": true
+        }
+      ]
+    }
+  ]
+},
+{
+  "id": "npm_package",
+  "name": "npm Package Intelligence",
+  "category": "Developer tools",
+  "description": "Inspect latest public package release metadata, license and dependencies. No installation.",
+  "source": "npm public registry",
+  "source_url": "https://github.com/npm/registry/blob/main/docs/REGISTRY-API.md",
+  "sampleArgs": {
+    "package": "express"
+  },
+  "tools": [
+    {
+      "name": "latest_package_metadata",
+      "description": "Read latest public npm metadata for an unscoped package",
+      "method": "GET",
+      "url": "https://registry.npmjs.org/{package}/latest",
+      "params": [
+        {
+          "name": "package",
+          "in": "path",
+          "type": "string",
+          "required": true
+        }
+      ]
+    }
+  ]
+},
+{
+  "id": "pypi_package",
+  "name": "PyPI Package Intelligence",
+  "category": "Developer tools",
+  "description": "Read Python package release metadata and dependencies. No installation.",
+  "source": "PyPI JSON API",
+  "source_url": "https://docs.pypi.org/api/json/",
+  "sampleArgs": {
+    "project": "requests"
+  },
+  "tools": [
+    {
+      "name": "python_package_metadata",
+      "description": "Read Python package metadata and releases",
+      "method": "GET",
+      "url": "https://pypi.org/pypi/{project}/json",
+      "params": [
+        {
+          "name": "project",
+          "in": "path",
+          "type": "string",
+          "required": true
+        }
+      ]
+    }
+  ]
+},
+{
+  "id": "book_catalog",
+  "name": "Book Catalog Search",
+  "category": "Commerce & catalog",
+  "description": "Search public book records by ISBN for catalog enrichment. No stock or price claims.",
+  "source": "Open Library Search API",
+  "source_url": "https://openlibrary.org/dev/docs/api/search",
+  "sampleArgs": {
+    "isbn": "9780140328721"
+  },
+  "tools": [
+    {
+      "name": "book_by_isbn",
+      "description": "Search public book records by ISBN",
+      "method": "GET",
+      "url": "https://openlibrary.org/search.json?limit=5",
+      "params": [
+        {
+          "name": "isbn",
+          "in": "query",
+          "type": "string",
+          "required": true
+        }
+      ]
+    }
+  ]
+}
 ]);
 export function publicTemplates(){
   return STARTER_TEMPLATES.map(({id,name,description,category,source,source_url,sampleArgs,tools})=>({id,name,description,category,source,source_url:source_url||null,sampleArgs,tool_count:tools.length}));

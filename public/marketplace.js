@@ -37,4 +37,10 @@ $('#market-form').addEventListener('submit',async e=>{e.preventDefault();const f
  const r=await api('/api/servers/'+encodeURIComponent(id)+'/listing',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  $('#market-publish-status').textContent='Your published server is now listed. Publisher identity is not independently verified.';await refresh();await showDetails(r.slug);
  }catch(x){$('#market-publish-status').textContent='Listing not saved: '+x.message;}finally{button.disabled=false;}});
-load();
+async function loadCurated(){
+ const target=$('#curated-starters');if(!target)return;
+ const marks={hacker_news:'HN',github_repository:'GH',github_profile:'GH',dexscreener_market:'DEX',world_bank_countries:'WB',currency_reference:'FX',npm_package:'npm',pypi_package:'Py',book_catalog:'ISBN'};
+ try{const data=await api('/api/templates');target.innerHTML=data.templates.map(t=>'<article class="integration-card"><div class="integration-card-top"><span class="integration-mark mark-dev" aria-hidden="true">'+esc(marks[t.id]||'API')+'</span><span class="integration-state starter">API starter</span></div><span class="integration-type">'+esc(t.category)+'</span><h3>'+esc(t.name)+'</h3><p>'+esc(t.description)+'</p><a href="/?starter='+encodeURIComponent(t.id)+'#studio">Build from starter ↗</a></article>').join('');}
+ catch{target.innerHTML='<p role="status">Starter catalog is temporarily unavailable. <a href="/#studio">Open Studio</a> to try again.</p>';}
+}
+loadCurated();load();
