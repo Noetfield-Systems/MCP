@@ -32,6 +32,8 @@ import {renderOperational} from './plugin-kit/operational-render.mjs';
 import {compileIntegration} from './plugin-kit/integration-kit.mjs';
 import {safeRepairRouter} from './repair-draft.mjs';
 import {socialIdentityRouter,safeReturn} from './social-identity.mjs';
+import {passkeyRouter,passkeyOrigin} from './passkeys.mjs';
+import {emailIdentityRouter,emailConfig} from './email-identity.mjs';
 
 const app=express(),port=Number(process.env.PORT||3000);
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../public');
@@ -120,7 +122,9 @@ app.use(express.json({limit:'300kb'}));
 app.use(inboundOAuthRouter());
 app.use('/api',enforceOrigin);
 app.use('/api/auth',express.urlencoded({extended:false,limit:'8kb'}));
-app.use(socialIdentityRouter());
+app.use(socialIdentityRouter({passkey:()=>!!passkeyOrigin(),email:()=>!!emailConfig()}));
+app.use(passkeyRouter());
+app.use(emailIdentityRouter());
 const nativeForm=req=>!!req.is('application/x-www-form-urlencoded');
 function authResult(req,res,status,body){if(!nativeForm(req))return res.status(status).json(body);const u=new URL(safeReturn(req.body?.return_to),'https://foundry.invalid');if(status>=400){u.searchParams.set('auth_error',body.error);u.searchParams.set('auth_mode',req.path.endsWith('/register')?'register':'login')}return res.redirect(303,u.pathname+u.search+u.hash)}
 app.post('/api/auth/register',async(req,res)=>{

@@ -327,6 +327,27 @@ try{
  }
  await page.screenshot({path:'artifacts/judgeme-desktop-store.png',fullPage:true,animations:'disabled'});
  console.log('JUDGEME_INLINE_AUTH_BROWSER_PASS '+JSON.stringify({configured:jm.configured,connected:false,viewports:[390,768,1440],same_page:true}));
+ // Real WebAuthn ceremony against production with Chromium virtual authenticator.
+ const methods=await (await page.request.get(base+'/api/auth/providers')).json();
+ assert.equal(methods.passkey,true,'passkey runtime available on production HTTPS origin');
+ const cdp=await context.newCDPSession(page);await cdp.send('WebAuthn.enable');
+ const {authenticatorId}=await cdp.send('WebAuthn.addVirtualAuthenticator',{options:{protocol:'ctap2',transport:'internal',hasResidentKey:true,hasUserVerification:true,isUserVerified:true,automaticPresenceSimulation:true}});
+ const beforePasskey=(await (await page.request.get(base+'/api/me')).json()).account.id;
+ await page.goto(base+'/account.html',{waitUntil:'domcontentloaded'});
+ await page.locator('#enroll-passkey').waitFor({state:'visible',timeout:15000});
+ await page.locator('#enroll-passkey').click();
+ await page.locator('.identity-passkey-row').waitFor({state:'visible',timeout:15000});
+ assert.equal((await (await page.request.get(base+'/api/auth/passkeys')).json()).passkeys.length,1);
+ await page.request.post(base+'/api/auth/logout',{data:{}});
+ await page.goto(base+'/judgeme.html',{waitUntil:'domcontentloaded'});
+ await page.locator('[data-passkey-login]').waitFor({state:'visible',timeout:15000});
+ await page.locator('[data-passkey-login]').click();
+ await page.locator('#store-action').waitFor({state:'visible',timeout:15000});
+ assert.equal((await (await page.request.get(base+'/api/me')).json()).account.id,beforePasskey);
+ assert.equal(new URL(page.url()).pathname,'/judgeme.html');
+ assert.equal((await page.request.post(base+'/api/auth/passkeys/login/verify',{data:{credential:{id:'invalid'}}})).status(),400);
+ await cdp.send('WebAuthn.removeVirtualAuthenticator',{authenticatorId});await cdp.detach();
+ console.log('FOUNDRY_PASSKEY_REAL_BROWSER_PASS '+JSON.stringify({registered:true,logged_in:true,same_account:true,return_to:'judgeme',missing_challenge_rejected:true,email_configured:methods.email,google_configured:methods.google,github_configured:methods.github}));
  assert.deepEqual(errors,[],'no uncaught production browser JavaScript error');
  console.log(JSON.stringify({result:'PASS',type:'REAL_CHROMIUM',signup:'PASS',starter:'PASS',overview:'PASS',source_test:'PASS',premium_hero:'PASS',canonical_12_page_design:'PASS',tablet_12_page_design:'PASS',two_market_growth:'PASS',partner_roles:'PASS',openapi_yaml_preview:'PASS',openapi_yaml_import:'PASS',faq:'PASS',mobile_menu:'PASS',published:'PASS',client_config:'PASS',scoped_key_studio:'PASS',observed_activation:'PASS',operator_scope:'PASS',mobile:'PASS',external_customer:false}));
 }finally{
