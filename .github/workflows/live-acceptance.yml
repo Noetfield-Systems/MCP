@@ -9,6 +9,7 @@ on:
       - "package.json"
       - "scripts/live-smoke.mjs"
       - "scripts/live-native-builder.mjs"
+      - "scripts/live-native-workspace.mjs"
       - "scripts/live-scoped-agent.mjs"
       - "scripts/live-workspace-oauth.mjs"
       - ".github/workflows/live-acceptance.yml"
@@ -86,3 +87,16 @@ jobs:
             sleep 12
           done
           exit 1
+
+  native-workspace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact deployment project, agent binding and real public MCP workflow
+        env:
+          FOUNDRY_BASE_URL: https://mcp.noetfield.com
+        run: node scripts/live-native-workspace.mjs

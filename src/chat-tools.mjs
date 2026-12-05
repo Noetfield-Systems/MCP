@@ -23,7 +23,7 @@ async function boundedJson(response){
  try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>1024*1024)throw Error('MODEL_TOOL_RESPONSE_TOO_LARGE');parts.push(Buffer.from(value));}}finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
  return JSON.parse(Buffer.concat(parts).toString('utf8'));
 }
-async function openSource(owner,source,signal){
+export async function openSource(owner,source,signal){
  checkSignal(signal);
  if(source==='public'){
   const client=new Client({name:'foundry-native-chat',version:'1.0.0'});

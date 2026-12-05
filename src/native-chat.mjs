@@ -15,7 +15,7 @@ const validProvider=p=>typeof p==='string'&&Object.hasOwn(PROVIDERS,p);
 const keyContext=owner=>'chat:'+owner;
 export function sealProviderKey(key,owner,provider){if(!validProvider(provider)||!allowedBearer(key)||key.length>512)throw Error('INVALID_PROVIDER_KEY');return encryptUpstreamKey(key,keyContext(owner),provider)}
 export function openProviderKey(cipher,owner,provider){if(!validProvider(provider))throw Error('INVALID_PROVIDER');return decryptUpstreamKey(cipher,keyContext(owner),provider)}
-async function storedKey(owner,provider){
+export async function storedKey(owner,provider){
  if(!upstreamEncryptionReady())throw Error('PROVIDER_ENCRYPTION_NOT_CONFIGURED');
  const {rows}=await q('SELECT token_cipher FROM chat_provider_connections WHERE owner_id=$1 AND provider=$2',[owner,provider]);
  if(!rows.length)throw Error('PROVIDER_CONNECTION_REQUIRED');

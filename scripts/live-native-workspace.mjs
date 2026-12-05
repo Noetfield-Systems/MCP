@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+const base=(process.env.FOUNDRY_BASE_URL||'https://mcp.noetfield.com').replace(/\/$/,'');
+const expected=process.env.GITHUB_SHA;
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+let deployed;
+for(let i=0;i<18;i++){
+ try{const r=await fetch(base+'/api/status',{cache:'no-store',signal:AbortSignal.timeout(8000)});if(r.ok){deployed=(await r.json()).deployment.git_sha;if(!expected||deployed===expected)break}}catch{}
+ if(i===17)throw Error('EXACT_DEPLOYMENT_NOT_OBSERVED');await wait(10000);
+}
+assert.ok(deployed);if(expected)assert.equal(deployed,expected);
+const email='conformance-'+randomUUID()+'@foundry.invalid',password='Conformance!'+randomUUID();let cookie='',created=false;
+async function request(path,method='GET',body,auth=true){
+ const r=await fetch(base+path,{method,headers:{...(auth&&cookie?{cookie}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(14000)});
+ if(r.status===429)throw Error('RATE_LIMIT_'+(r.headers.get('retry-after')||'UNKNOWN'));
+ return r;
+}
+async function json(path,method='GET',body){const r=await request(path,method,body);const j=await r.json();assert.ok(r.ok,method+' '+path+' '+r.status+' '+j.error);return j}
+try{
+ const reg=await request('/api/auth/register','POST',{email,password});assert.equal(reg.status,201);cookie=reg.headers.get('set-cookie')?.split(';')[0]||'';assert.ok(cookie);created=true;
+ assert.equal((await request('/api/workspace-assets/projects','GET',undefined,false)).status,401);
+ assert.equal((await request('/api/workflows','GET',undefined,false)).status,401);
+ const {project}=await json('/api/workspace-assets/projects','POST',{name:'Conformance research project',instructions:'Summarize public information.'});
+ const {document}=await json('/api/workspace-assets/projects/'+project.id+'/documents','POST',{name:'Fixture reference',content:'This is test-only reference data.'});
+ assert.equal((await json('/api/workspace-assets/projects/'+project.id+'/documents')).documents[0].id,document.id);
+ const {agent}=await json('/api/workspace-assets/agents','POST',{name:'Conformance assistant',instructions:'Research public sources',provider:'deepseek',model:'fixture-model',source:'public',project_id:project.id});
+ const {conversation}=await json('/api/chat','POST',{project_id:project.id,agent_id:agent.id});assert.equal(conversation.project_id,project.id);assert.equal(conversation.agent_id,agent.id);
+ const reopened=(await json('/api/chat/'+conversation.id)).conversation;assert.equal(reopened.agent_id,agent.id);
+ const invalid=await request('/api/chat','POST',{project_id:randomUUID()});assert.equal(invalid.status,404);
+ const w=(await json('/api/workflows','POST',{name:'Conformance public MCP read',nodes:[{id:'input',type:'input',label:'Input',value:{query:''}},{id:'read',type:'mcp_read',label:'Public directory',source:'public',tool:'search_servers',args:{query:{$ref:'input.query'}}},{id:'output',type:'output',label:'Output',value:{$ref:'read'}}]})).workflow;
+ const response=await fetch(base+'/api/workflows/'+w.id+'/runs',{method:'POST',headers:{cookie,'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(110000)});assert.equal(response.status,200);
+ const events=(await response.text()).split('\n').filter(l=>l.startsWith('data: ')).map(l=>JSON.parse(l.slice(6)));
+ const runId=events.find(e=>e.type==='run')?.id;assert.ok(runId);assert.equal(events.find(e=>e.type==='done')?.status,'succeeded');
+ const {run}=await json('/api/workflows/runs/'+runId);assert.equal(run.status,'succeeded');assert.equal(run.steps.read.status,'succeeded');assert.equal(run.output.verified,true);assert.equal(run.output.source,'https://mcp.noetfield.com/mcp/foundry');
+ assert.ok((await json('/api/workflows/'+w.id+'/runs')).runs.some(r=>r.id===runId));
+ console.log(JSON.stringify({classification:'DEPLOYED_TEST_FIXTURE_NOT_CUSTOMER',commit:deployed,project:true,knowledge:true,agent_configuration:true,conversation_binding:true,unauthorized_denial:true,public_mcp_workflow_execution:true,persisted_run:true,model_inference:false,private_provider_operation:false,external_customer:false}));
+}finally{
+ if(created){try{const r=await json('/api/account','DELETE',{password});assert.equal(r.deleted,true);console.log('TEST_FIXTURE_ACCOUNT_DELETED')}catch(e){console.error('CLEANUP_FAILED',e.message);process.exitCode=1}}
+}
