@@ -50,9 +50,9 @@ const run=async()=>{
   assert.equal(manifestResponse.status,200,'official manifest HTTP 200');
   const expected=JSON.parse(readFileSync(new URL('../server.json',import.meta.url),'utf8'));
   assert.deepEqual(await manifestResponse.json(),expected,'live manifest byte-equivalent JSON to repository canonical metadata');
-  assert.equal(expected.remotes[0].url,base+'/mcp/foundry','remote URL matches deployed MCP endpoint');
+  assert.equal(expected.remotes[0].url,'https://mcp.noetfield.com/mcp/foundry','registry URL is the branded public endpoint');
   const client=new Client({name:'foundry-live-smoke',version:'0.1.0'},{versionNegotiation:{mode:'auto'}});
-  const transport=new StreamableHTTPClientTransport(new URL(base+'/mcp/foundry'));
+  const transport=new StreamableHTTPClientTransport(new URL(expected.remotes[0].url));
   try{
     await client.connect(transport);
     const listed=await client.listTools();
@@ -63,7 +63,13 @@ const run=async()=>{
     assert.equal(planning.structuredContent.status,'CONTEXT_GAPS');
     const invalidPlan=await client.callTool({name:'planning_critique',arguments:{input_json:JSON.stringify({audience:'EVERYONE',targets:[],tasks:[]})}});
     assert.equal(invalidPlan.structuredContent.ok,false);
-    assert.ok(invalidPlan.structuredContent.issues.some(x=>x.code==='AUDIENCE'));
+    assert.ok(invalidPlan.structuredContent.issues.some(x=>x.code==='PLAN_ENVELOPE'));
+    const sample=JSON.parse(readFileSync(new URL('../tests/fixtures/planning-public.json',import.meta.url),'utf8'));
+    sample.tasks[1].priority='P0';
+    const compiled=await client.callTool({name:'planning_compile',arguments:{input_json:JSON.stringify(sample)}});
+    assert.equal(compiled.structuredContent.status,'PARTIAL_PROPOSED_ACTIONS');
+    assert.deepEqual(compiled.structuredContent.actions.map(a=>a.task_id),['evidence']);
+    assert.equal(compiled.structuredContent.version,'0.2.0');
     const response=await client.callTool({name:'search_servers',arguments:{query:'nonexistent-smoke-search'}});
     assert.ok(Array.isArray(response.content),'actual MCP response content');
     assert.ok(!response.isError,'MCP directory tool succeeds');

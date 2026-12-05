@@ -1,0 +1,143 @@
+{
+  "audience": "AGENT",
+  "purpose": "Public synthetic conformance test",
+  "objective": "Improve sample service conversion and delivery",
+  "material": true,
+  "as_of": "2026-12-04T22:00:00Z",
+  "sources": [
+    {
+      "id": "stripe",
+      "ref": "fixture:payment",
+      "kind": "OBSERVED",
+      "finding": "Synthetic payment link available; no payment"
+    },
+    {
+      "id": "gmail",
+      "ref": "fixture:reply",
+      "kind": "OBSERVED",
+      "finding": "Synthetic pending acceptance"
+    }
+  ],
+  "targets": [
+    {
+      "id": "cash",
+      "metric": "collected USD",
+      "baseline": 0,
+      "desired": 3500,
+      "measurement": "paid Stripe receipt"
+    }
+  ],
+  "external_receipts": [
+    {
+      "id": "accepted-scope",
+      "verified": false
+    }
+  ],
+  "tasks": [
+    {
+      "id": "offer",
+      "owner": "sample-owner",
+      "action": "Advance existing accepted-scope discussion when a buyer responds",
+      "expected_receipt": "Buyer written acceptance",
+      "target_id": "cash",
+      "priority": "P1",
+      "state": "WAITING_EXTERNAL",
+      "wait": {
+        "reason": "Buyer reply pending",
+        "source_id": "gmail",
+        "next_action": "Review reply or proportionate follow-up",
+        "review_at": "2026-12-07T17:00:00Z"
+      },
+      "outcome": "Agreed scope",
+      "tools": [
+        "sample authorized tool"
+      ],
+      "resource_estimate": "Bounded existing owner capacity; precise estimate unknown",
+      "acceptance": "Buyer written acceptance",
+      "on_success": "Record actual receipt and advance relevant dependent action",
+      "on_failure": "Record failure and continue independent actions",
+      "evidence_ids": [
+        "gmail"
+      ]
+    },
+    {
+      "id": "collect",
+      "owner": "sample-owner",
+      "action": "Collect agreed fee with existing payment infrastructure",
+      "expected_receipt": "Paid session reconciled to scope",
+      "target_id": "cash",
+      "priority": "P1",
+      "state": "READY",
+      "dependencies": [
+        {
+          "id": "accepted-scope",
+          "reason": "Specific buyer scope must be agreed"
+        }
+      ],
+      "outcome": "Reconciled agreed payment",
+      "tools": [
+        "sample authorized tool"
+      ],
+      "resource_estimate": "Bounded existing owner capacity; precise estimate unknown",
+      "acceptance": "Paid session reconciled to scope",
+      "on_success": "Record actual receipt and advance relevant dependent action",
+      "on_failure": "Record failure and continue independent actions",
+      "evidence_ids": [
+        "stripe"
+      ]
+    },
+    {
+      "id": "evidence",
+      "owner": "sample-owner",
+      "action": "Qualify current demonstration for professional evaluation",
+      "expected_receipt": "Actual evaluation evidence or verified readiness result",
+      "target_id": "cash",
+      "priority": "P1",
+      "state": "READY",
+      "dependencies": [],
+      "outcome": "Verified demo readiness",
+      "tools": [
+        "sample authorized tool"
+      ],
+      "resource_estimate": "Bounded existing owner capacity; precise estimate unknown",
+      "acceptance": "Actual evaluation evidence or verified readiness result",
+      "on_success": "Record actual receipt and advance relevant dependent action",
+      "on_failure": "Record failure and continue independent actions",
+      "evidence_ids": [
+        "gmail"
+      ]
+    }
+  ],
+  "mode": "DEEP",
+  "completed_work": [],
+  "options": [
+    {
+      "id": "parallel",
+      "strategy": "Continue independent evaluation while scope response is pending",
+      "objective_contribution": "Improve buyer confidence and delivery capacity",
+      "economic_impact": "Potential conversion, unquantified",
+      "evidence_quality": "Synthetic fixture",
+      "time_to_outcome": "Evaluation can start now",
+      "resources": "Sample capacity",
+      "opportunity_cost": "Time unavailable for new outreach; bound the evaluation",
+      "reversibility": "High",
+      "dependencies": "No buyer receipt for evaluation",
+      "failure_risk": "Evaluation may not convert demand"
+    },
+    {
+      "id": "wait",
+      "strategy": "Wait on buyer reply before further work",
+      "objective_contribution": "Preserves capacity but delays validation",
+      "economic_impact": "No incremental acquisition during wait",
+      "evidence_quality": "Synthetic fixture",
+      "time_to_outcome": "Unknown",
+      "resources": "Sample capacity",
+      "opportunity_cost": "Lost independent progress",
+      "reversibility": "High",
+      "dependencies": "Buyer reply",
+      "failure_risk": "Indefinite wait"
+    }
+  ],
+  "selected_option": "parallel",
+  "selection_reason": "Evaluation is independently executable; collection is scoped to agreement."
+}

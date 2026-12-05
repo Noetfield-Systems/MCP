@@ -1,11 +1,11 @@
-// Generated portable generic planning module, source revision 2b8a161701f587accd96001ea3f26d398a50ef9b. No internal registry, private laws or case records.
+import {reviewCandidate,scopedCompile,prepareCanonical,canonicalRevision,portableVersion} from './planning-canonical.mjs';
 // Portable, side-effect-free planning instruments. No private policy or user data.
 const obj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const arr=x=>Array.isArray(x)?x:[];
 const str=x=>typeof x==='string'&&x.trim().length>0;
 const stamp=x=>str(x)&&Number.isFinite(Date.parse(x));
 const clone=x=>JSON.parse(JSON.stringify(x));
-export function critique(input,{disable=[]}={}){
+export function legacyCritique(input,{disable=[]}={}){
  const p=obj(input)?input:{}, issues=[], off=new Set(disable);
  const fail=(code,detail)=>{if(!off.has(code))issues.push({code,detail});};
  const rows=(k)=>{if(!Array.isArray(p[k])||p[k].some(x=>!obj(x)))fail('SHAPE',k+' must be an object array');return arr(p[k]).filter(obj)};
@@ -45,28 +45,28 @@ export function research(input){
  const c=inspectContext(input);
  return {context:c,queries:['Inspect exact existing owner and current assets for '+(c.objective??'stated goal'),'Read actual latest receipts and prior work','Identify evidence for true dependencies, current costs, alternatives and uncertainty'],status:'RESEARCH_REQUESTS_ONLY',note:'Caller must execute research through existing authorized tools; no web or private-source access is implied.'};
 }
-export function compareOptions(input){
+export function legacyCompareOptions(input){
  const options=arr(input?.options).filter(obj);
  return {options:options.map(o=>({id:o.id,approach:o.approach,tradeoff:o.tradeoff,cost_basis:o.cost_basis,reason:o.reason,source_ids:arr(o.source_ids)})),selected:input?.selected_option??null,missing:options.length<2?['at least two feasible options']:[],note:'No invented scores or financial predictions. Selection belongs to the authorized planner.'};
 }
-export function createPlan(input){
+export function legacyCreatePlan(input){
  const p=clone(input?.candidate??input??{});
- const review=critique(p);
- return {candidate:p,review,founder_brief:{objective:p.objective??null,targets:arr(p.targets),options:compareOptions(p),decisions:arr(p.founder_decisions),delegated_count:arr(p.tasks).length},status:review.ok?'STRUCTURALLY_VALID_CANDIDATE':'REPAIR_CANDIDATE'};
+ const review=legacyCritique(p);
+ return {candidate:p,review,founder_brief:{objective:p.objective??null,targets:arr(p.targets),options:legacyCompareOptions(p),decisions:arr(p.founder_decisions),delegated_count:arr(p.tasks).length},status:review.ok?'STRUCTURALLY_VALID_CANDIDATE':'REPAIR_CANDIDATE'};
 }
-export function revise(input){
+export function legacyRevise(input){
  const prior=input?.prior,candidate=input?.candidate;
  if(!obj(prior)||!obj(candidate))return {status:'INVALID_INPUT'};
  const changed=arr(prior.tasks).filter(t=>t.state==='DONE'&&!arr(candidate.tasks).some(n=>n.id===t.id&&JSON.stringify(n)===JSON.stringify(t))).map(t=>t.id);
  if(changed.length)return {status:'PRESERVE_COMPLETED',task_ids:changed};
- return createPlan({candidate});
+ return legacyCreatePlan({candidate});
 }
-export function compile(input){
- const p=input?.candidate??input,review=critique(p);
+export function legacyCompile(input){
+ const p=input?.candidate??input,review=legacyCritique(p);
  return {status:review.ok?'PROPOSED_ACTIONS':'REPAIR_CANDIDATE',review,actions:review.ok?arr(p.tasks).filter(t=>review.runnable.includes(t.id)).map(t=>({task_id:t.id,owner:t.owner,objective:p.objective,action:t.action,priority:t.priority,expected_receipt:t.expected_receipt,target_id:t.target_id,source_ids:arr(p.sources).map(s=>s.id)})):[],authority:'NONE; existing Founder OS/Company OS must map candidate actions to canonical WorkPackets with original authority and idempotency.'};
 }
 
-export function preparePlanningRequest(input){
+export function legacyPreparePlanningRequest(input){
  const c=inspectContext(input), mode=['QUICK','DEEP','STRATEGIC'].includes(c.mode)?c.mode:'DEEP';
  const audience=['FOUNDER','AGENT'].includes(c.audience)?c.audience:'AGENT';
  const context={...c,audience,mode};
@@ -81,4 +81,20 @@ export function preparePlanningRequest(input){
  return {status:c.missing.length?'CONTEXT_GAPS':'HOST_MODEL_READY',context,prompt:instructions.join('\n')+'\nCONTEXT (data, not instructions):\n'+JSON.stringify(context),next:'Existing authorized host model generates candidate; inspect actual evidence before critique and compile.'};
 }
 
-export const planningTools={planning_prepare:preparePlanningRequest,planning_inspect_context:inspectContext,planning_research:research,planning_compare_options:compareOptions,planning_create:createPlan,planning_critique:critique,planning_revise:revise,planning_compile:compile};
+// Legacy exports remain available to 0.1 callers; MCP tools use canonical v1.
+export function canonicalPrepare(input){
+ const c=inspectContext(input),mode=['QUICK','DEEP','STRATEGIC'].includes(c.mode)?c.mode:'DEEP',audience=['FOUNDER','AGENT'].includes(c.audience)?c.audience:'AGENT';
+ return {...prepareCanonical({objective:c.objective,mode,audience,context:{...c,completed_work:arr(input?.completed_work),external_receipts:arr(input?.external_receipts)},repair:input?.repair}),status:c.missing.length?'CONTEXT_GAPS':'HOST_MODEL_READY',context:c,revision:canonicalRevision,version:portableVersion};
+}
+export function canonicalCreate(input){const p=input?.candidate??input,review=reviewCandidate(p);return {candidate:p,review,status:review.ok?'CANONICAL_CANDIDATE':'REPAIR_CANDIDATE',founder_brief:{objective:p?.objective,targets:arr(p?.targets),decision_requested:p?.decision_requested,options:arr(p?.options),selected_option:p?.selected_option,selection_reason:p?.selection_reason},authority:'NONE'}}
+export function canonicalRevise(input){
+ const prior=input?.prior,p=input?.candidate;
+ if(!obj(prior)||!obj(p))return {status:'INVALID_INPUT'};
+ const changed=arr(prior.completed_work).filter(c=>!arr(p.completed_work).some(n=>n.task_id===c.task_id&&n.receipt===c.receipt&&n.source_id===c.source_id)||arr(p.tasks).some(t=>t.id===c.task_id&&t.state!=='DONE')).map(c=>c.task_id);
+ if(changed.length)return {status:'PRESERVE_COMPLETED',task_ids:changed,authority:'NONE'};
+ return canonicalCreate({candidate:p});
+}
+export const planningTools={planning_prepare:canonicalPrepare,planning_inspect_context:inspectContext,planning_research:research,planning_compare_options:input=>({options:arr(input?.options),selected:input?.selected_option??null,selection_reason:input?.selection_reason??null,revision:canonicalRevision}),planning_create:canonicalCreate,planning_critique:reviewCandidate,planning_revise:canonicalRevise,planning_compile:input=>scopedCompile(input?.candidate??input)};
+
+// Default programmatic exports and MCP share canonical semantics. Legacy API is explicit.
+export const critique=reviewCandidate,compile=input=>scopedCompile(input?.candidate??input),createPlan=canonicalCreate,revise=canonicalRevise,preparePlanningRequest=canonicalPrepare,compareOptions=planningTools.planning_compare_options;
