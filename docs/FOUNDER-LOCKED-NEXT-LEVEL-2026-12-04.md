@@ -83,6 +83,10 @@ Locked levels under #48 / F01–F27: unified workspace and real inference; Agent
 
 Implementation: existing native routes with shared CSS and rail; actual account and application destinations retained; attachment uses current local document parser and adds bounded text to message for review; organization chooser opens the existing team library rather than pretending shared tenancy exists.
 
+
+## P0 flagship public hero correction
+Founder rejected the generic product-discovery hero. Public homepage and /explore must retain a distinctive developer/hacker identity while remaining accessible to nondevelopers. Reference patterns: Vercel platform positioning, Linear product-first visual hierarchy, Supabase developer-facing entry, Glama MCP discovery. Shared flagship: bold graphite/mint headline, direct Studio/Chat/Docs actions, architecture canvas, existing interactive example workbench, actual explicit public health probe, verified registry link. No fabricated usage metrics, testimonials or execution results. Preserve approved #145 private workspace and commercial flows. Browser source and live production QA remain distinct.
+
 ## Founder P0 — UI-first frontier completion contract (2026-12-04, continuation)
 **Status: Founder direction locked. Implementation and live acceptance remain evidence-based.** Continue #48 and F01–F27, not another product or approval process. The already approved graphite/mint reference above is the binding composition for the app, not a disposable inspiration. Use it as the visual acceptance target. Preserve existing Design System editions and user Light/Dark/System preferences. Build from the visible top of the product down; deploy independently useful UI increments before optional backend expansion. Maintain existing live commerce and customer commitments throughout.
 

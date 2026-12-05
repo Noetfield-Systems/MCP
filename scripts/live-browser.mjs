@@ -38,7 +38,7 @@ try{
  await page.screenshot({path:'artifacts/foundry-desktop.png',fullPage:true,animations:'disabled'});
  const priceLink=page.locator('.featured-price .btn');
  assert.equal(await priceLink.getAttribute('href'),'#implementation','custom plan CTA uses an active commercial funnel');
- assert.ok((await page.locator('.hero-proof').innerText()).includes('Official MCP Registry'),'avoid unsupported self-host portability claim');
+ assert.ok((await page.locator('.frontier-proof').innerText()).includes('Official MCP Registry'),'avoid unsupported self-host portability claim');
  assert.equal(await page.locator('.quickstart-offer').count(),1,'fixed-scope commercial offer is visible');
  const link=page.locator('.quickstart-purchase .btn');
  assert.equal(await link.getAttribute('href'),'https://buy.stripe.com/5kQ7sMaLm81SeWSfPu1Nu0j','real account-specific live Stripe Checkout link');
@@ -66,7 +66,7 @@ try{
   '/agency',
   '/launch','/passport','/doctor','/lab',
   '/connect','/developers','/team','/oauth','/operator','/order','/privacy'];
- const expectedNav=['Platform','For APIs','Web3','Marketplace','Developers','Work with us'];
+ const expectedNav=['Product','Marketplace','Solutions','Business','Developers','Partners'];
  for(const route of publicRoutes){
    const response=await page.goto(base+route,{waitUntil:'domcontentloaded',timeout:20000});
    assert.equal(response.status(),200,'public page '+route+' is live');
