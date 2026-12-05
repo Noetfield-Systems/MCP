@@ -17,7 +17,7 @@ test('canonical 12-page premium design shell is consistent and retains product r
    assert.equal((doc.match(/<header class="nav foundry-nav">/g)||[]).length,1,name+' one standard header');
    assert.equal((doc.match(/<footer class="foundry-footer">/g)||[]).length,1,name+' one standard footer');
    assert.ok(doc.includes('href="/ui-system.css?v=20261204-v4"'),name+' loads final shared theme');
-   assert.ok(doc.includes('href="/foundry-shell.css?v=14"')&&doc.includes('src="/foundry-shell.js?v=14"'),name+' loads the actual V4 common shell');
+   assert.ok(doc.includes('href="/foundry-shell.css?v=15"')&&doc.includes('src="/foundry-shell.js?v=15"'),name+' loads the actual V4 common shell');
    assert.ok(doc.includes('<main id="main"'),name+' has skip-link landmark');
    assert.ok(doc.includes('aria-controls="primary-nav" aria-expanded="false"'),name+' accessible mobile nav');
    assert.ok(doc.includes('href="/privacy"'),name+' visible privacy destination');
