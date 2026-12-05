@@ -58,6 +58,34 @@ try{
  assert.ok((await json('/api/workflows/'+w.id+'/runs')).runs.some(r=>r.id===detachedId));
  console.log(JSON.stringify({classification:'WORKFLOW_RECONNECT_TEST_FIXTURE',commit:deployed,workflow_id:w.id,run_id:detachedId,disconnect_before_done_event:!doneObserved,persisted:true,public_mcp_verified:true,external_customer:false}));
 
+ const organization=(await json('/api/organizations','POST',{name:'Conformance organization'})).organization;
+ const otherEmail='conformance-org-'+randomUUID()+'@foundry.invalid',otherPassword='Conformance!'+randomUUID();let otherCookie='',otherId=null;
+ async function other(path,method='GET',body){return fetch(base+path,{method,headers:{...(otherCookie?{cookie:otherCookie}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(14000)})}
+ async function otherJson(path,method='GET',body){const response=await other(path,method,body),data=await response.json();assert.ok(response.ok,'organization fixture '+response.status+' '+(data.error||''));return data}
+ try{
+  const second=await other('/api/auth/register','POST',{email:otherEmail,password:otherPassword});assert.equal(second.status,201);otherCookie=second.headers.get('set-cookie')?.split(';')[0]||'';assert.ok(otherCookie);otherId=(await second.json()).account.id;
+  const root='/api/organizations/'+organization.id;
+  assert.equal((await other(root)).status,404);
+  const invite=(await json(root+'/invitations','POST',{account_id:otherId,role:'viewer'})).invitation;
+  assert.equal((await other('/api/organizations/invitations/'+invite.id+'/accept','POST',{})).status,200);
+  const shared=(await json(root+'/assets','POST',{kind:'project',source_id:project.id,consent:true})).asset;
+  assert.equal((await otherJson(root)).organization.role,'viewer');
+  assert.equal((await otherJson(root+'/assets/'+shared.id)).asset.snapshot.documents[0].name,'Updated fixture reference');
+  assert.equal((await other(root+'/assets','POST',{kind:'project',source_id:project.id,consent:true})).status,403);
+  const imported=(await otherJson(root+'/assets/'+shared.id+'/import','POST',{})).imported;
+  assert.equal(imported.credential_copied,false);assert.notEqual(imported.id,project.id);
+  assert.equal((await otherJson('/api/workspace-assets/projects/'+imported.id+'/documents')).documents.length,1);
+  const sharedAgent=(await json(root+'/assets','POST',{kind:'agent',source_id:agent.id,consent:true})).asset;
+  const importedAgent=(await otherJson(root+'/assets/'+sharedAgent.id+'/import','POST',{})).imported;
+  assert.equal((await otherJson('/api/workspace-assets/agents')).agents.find(a=>a.id===importedAgent.id).project_id,null);
+  const sharedWorkflow=(await json(root+'/assets','POST',{kind:'workflow',source_id:w.id,consent:true})).asset;
+  const importedWorkflow=(await otherJson(root+'/assets/'+sharedWorkflow.id+'/import','POST',{})).imported;
+  assert.ok((await otherJson('/api/workflows')).workflows.some(x=>x.id===importedWorkflow.id));
+  await json(root+'/members/'+otherId,'DELETE');assert.equal((await other(root)).status,404);
+  assert.equal((await other(root+'/assets/'+shared.id)).status,404);
+  assert.ok((await otherJson('/api/workspace-assets/projects')).projects.some(x=>x.id===imported.id));
+  console.log(JSON.stringify({classification:'REAL_ORGANIZATION_FIXTURE_NOT_CUSTOMER',invited:true,accepted:true,viewer_write_denied:true,project_import:true,agent_import:true,workflow_import:true,revocation:true,credentials_copied:false}));
+ }finally{if(otherCookie){const deleted=await otherJson('/api/account','DELETE',{password:otherPassword});assert.equal(deleted.deleted,true)}}
  const providers=await json('/api/chat/providers');let managedInference=false;
  if(providers.managed?.configured){
  const a=(await json('/api/workspace-assets/agents','POST',{name:'Managed conformance agent',instructions:'Reply briefly to the user.',provider:'managed',model:'openrouter/free',source:'none',project_id:project.id})).agent;
