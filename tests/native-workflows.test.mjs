@@ -21,3 +21,17 @@ test('no next node starts after cancellation',async()=>{let called=false;await a
 test('unverified source result fails instead of completing',async()=>{await assert.rejects(()=>executeWorkflow({owner:'owner-a',workflow:example,signal:new AbortController().signal,open:async()=>({tools:[{name:'search_servers'}],run:async()=>({verified:false}),close:async()=>{}})}),/SOURCE_READ_FAILED/)});
 
 test('model-generated workflow cannot expand selected source or tool authorization',()=>{const tools=[{name:'search_servers'}];assert.equal(parseGeneratedWorkflow(JSON.stringify(example),'public',tools).nodes.length,3);assert.throws(()=>parseGeneratedWorkflow(JSON.stringify(example),'judgeme',tools),/GENERATED_TOOL_NOT_AUTHORIZED/);assert.throws(()=>parseGeneratedWorkflow(example,'public',[]),/GENERATED_TOOL_NOT_AUTHORIZED/);});
+
+test('conditional value resolves only selected branch and requires a boolean',async()=>{
+ const graph={name:'Conditional selection',nodes:[
+ {id:'input',type:'input',label:'Input',value:{flag:true,available:'yes'}},
+ {id:'choose',type:'condition',label:'Choose',value:{condition:{$ref:'input.flag'},whenTrue:{$ref:'input.available'},whenFalse:{$ref:'input.missing'}}},
+ {id:'output',type:'output',label:'Output',value:{$ref:'choose'}}]};
+ const run=()=>executeWorkflow({owner:'owner-a',workflow:graph,signal:new AbortController().signal});
+ assert.equal(await run(),'yes');
+ graph.nodes[0].value.flag='true';await assert.rejects(run,/CONDITION_MUST_BE_BOOLEAN/);
+ graph.nodes[0].value.flag=false;await assert.rejects(run,/REFERENCE_NOT_FOUND/);
+ graph.nodes[1].value.whenFalse='no';assert.equal(await run(),'no');
+ graph.nodes[1].value.whenTrue={$ref:'output'};assert.throws(()=>workflowInput(graph),/INVALID_FORWARD_REFERENCE/);
+ delete graph.nodes[1].value.whenFalse;assert.throws(()=>workflowInput(graph),/INVALID_CONDITION_NODE/);
+});
