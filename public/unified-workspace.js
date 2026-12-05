@@ -4,7 +4,7 @@
  const paths=[
  ['chat','AI Chat','/chat','M4 5h16v12H9l-5 4z'],
  ['projects','Projects','/workspace-assets#projects','M3 7h7l2 2h9v11H3z'],
- ['knowledge','Knowledge','/workspace-assets#knowledge','M5 3h12l3 3v15H5z M8 10h9M8 14h9'],
+ ['knowledge','Knowledge','/workspace-assets#projects','M5 3h12l3 3v15H5z M8 10h9M8 14h9'],
  ['agents','Agents','/workspace-assets#agents','M5 7h14v12H5z M12 3v4M9 12h.01M15 12h.01M9 16h6'],
  ['workflows','Workflows','/workflows','M6 5h5v5H6z M13 14h5v5h-5z M11 7h5v7M8 10v6h5'],
  ['connections','Connections','/workspace#connections','M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0zm6 9v4'],
@@ -26,7 +26,7 @@
  const update=()=>{for(const a of nav.querySelectorAll('[data-app-route]')){if(a.dataset.appRoute===active())a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')}};update();addEventListener('hashchange',update);
  const searchInput=rail.querySelector('#search'),history=rail.querySelector('#history'),historyWrap=node('details','app-history');historyWrap.append(node('summary','','Conversations'));if(searchInput&&history){searchInput.setAttribute('aria-label','Search conversation titles');historyWrap.append(searchInput,history)}
  const account=node('a','app-bottom');account.href='/account.html';account.append(node('span','app-avatar'),node('span','','Account & settings'));
- rail.replaceChildren(brand,sw,newButton,nav,...(history?[historyWrap]:[]),account);
+ const close=node('button','app-mobile-close','×');close.type='button';close.setAttribute('aria-label','Close navigation');close.onclick=e=>{e.preventDefault();e.stopPropagation();(document.querySelector('#sidebar-toggle')||document.querySelector('.app-mobile-toggle'))?.click()};const brandRow=node('div','app-brand-row');brandRow.style.display='flex';brandRow.style.alignItems='flex-start';brandRow.append(brand,close);rail.replaceChildren(brandRow,sw,newButton,nav,...(history?[historyWrap]:[]),account);
  if(history)new MutationObserver(()=>{if(history.children.length)historyWrap.open=true}).observe(history,{childList:true});
  }
  function ready(){const b=document.body;if(!b.classList.contains('foundry-app'))return;let rail=b.querySelector('#chat-sidebar');if(rail){rail.classList.add('app-rail');build(rail);return}
