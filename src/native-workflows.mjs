@@ -1,0 +1,119 @@
+import express from 'express';
+import {randomUUID} from 'node:crypto';
+import {q,requireAuth} from './db.mjs';
+import {openSource,validSource} from './chat-tools.mjs';
+const idPattern=/^[a-zA-Z][a-zA-Z0-9_-]{0,39}$/;
+const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const forbidden=new Set(['__proto__','constructor','prototype']);
+const own=(obj,k)=>obj!==null&&typeof obj==='object'&&Object.hasOwn(obj,k);
+const errorCode=e=>/^[A-Z][A-Z0-9_]{2,100}$/.test(String(e?.message))?e.message:'WORKFLOW_OPERATION_FAILED';
+const fail=(res,status,error)=>res.status(status).json({error});
+function bounded(v,depth=0){
+ if(depth>10)throw Error('INVALID_VALUE_DEPTH');
+ if(typeof v==='string'&&v.length>16000)throw Error('VALUE_TOO_LARGE');
+ if(Array.isArray(v)){if(v.length>100)throw Error('VALUE_TOO_LARGE');v.forEach(x=>bounded(x,depth+1))}
+ else if(v&&typeof v==='object'){const entries=Object.entries(v);if(entries.length>100||entries.some(([k])=>forbidden.has(k)))throw Error('INVALID_VALUE');entries.forEach(([,x])=>bounded(x,depth+1))}
+ else if(v!==null&&!['string','number','boolean'].includes(typeof v))throw Error('INVALID_VALUE');
+ return v;
+}
+export function resolveValue(value,results,depth=0){
+ bounded(value,depth);
+ if(Array.isArray(value))return value.map(v=>resolveValue(v,results,depth+1));
+ if(value&&typeof value==='object'){
+  if(Object.hasOwn(value,'$ref')){
+   if(Object.keys(value).length!==1||typeof value.$ref!=='string'||value.$ref.length>200)throw Error('INVALID_REFERENCE');
+   const parts=value.$ref.split('.');let out=results;
+   for(const p of parts){if(!p||forbidden.has(p)||!own(out,p))throw Error('REFERENCE_NOT_FOUND');out=out[p]}
+   return out;
+  }
+  return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,resolveValue(v,results,depth+1)]));
+ }
+ return value;
+}
+function refs(value){
+ if(Array.isArray(value))return value.flatMap(refs);
+ if(value&&typeof value==='object'){if(Object.hasOwn(value,'$ref')){if(Object.keys(value).length!==1||typeof value.$ref!=='string'||value.$ref.length>200)throw Error('INVALID_REFERENCE');const parts=value.$ref.split('.');if(parts.some(p=>!p||forbidden.has(p)))throw Error('INVALID_REFERENCE');return [parts[0]]}return Object.values(value).flatMap(refs)}
+ return [];
+}
+export function workflowInput(body){
+ const name=body?.name,nodes=body?.nodes;
+ if(typeof name!=='string'||!name.trim()||name.length>100||!Array.isArray(nodes)||nodes.length<2||nodes.length>8||JSON.stringify(nodes).length>50000)throw Error('INVALID_WORKFLOW');
+ const seen=new Set();const out=nodes.map((n,i)=>{
+  if(!n||!idPattern.test(n.id)||seen.has(n.id)||!['input','mcp_read','transform','output'].includes(n.type)||typeof n.label!=='string'||!n.label.trim()||n.label.length>100)throw Error('INVALID_NODE');
+  if((i===0)!==(n.type==='input')||(i===nodes.length-1)!==(n.type==='output'))throw Error('INVALID_TRIGGER_OR_OUTPUT');
+  let cfg;
+  if(n.type==='mcp_read'){
+   if(!validSource(n.source)||!n.source||n.source==='none'||typeof n.tool!=='string'||!/^[a-zA-Z0-9_-]{1,64}$/.test(n.tool)||!n.args||typeof n.args!=='object'||Array.isArray(n.args))throw Error('INVALID_MCP_NODE');
+   cfg={source:n.source,tool:n.tool,args:bounded(n.args)};
+  }else cfg={value:bounded(n.value)};
+  const referenced=refs(n.type==='mcp_read'?cfg.args:cfg.value);
+  if(referenced.some(r=>!seen.has(r)))throw Error('INVALID_FORWARD_REFERENCE');
+  seen.add(n.id);return {id:n.id,type:n.type,label:n.label.trim(),...cfg};
+ });
+ return {name:name.trim(),nodes:out};
+}
+function boundedResult(result){const json=JSON.stringify(result);if(!json||json.length>64000)throw Error('NODE_OUTPUT_TOO_LARGE');return JSON.parse(json)}
+export async function executeWorkflow({owner,workflow,signal,open=openSource,onStep=async()=>{},shouldStop=async()=>false}){
+ const validated=workflowInput(workflow),results=Object.create(null);
+ for(const n of validated.nodes){
+  if(signal.aborted||await shouldStop())throw Error('WORKFLOW_CANCELLED');
+  await onStep(n,{status:'running'});
+  try{
+   let result;
+   if(n.type==='mcp_read'){
+    const connection=await open(owner,n.source,signal);
+    try{
+     if(!connection.tools.some(t=>t.name===n.tool))throw Error('TOOL_NOT_ALLOWED');
+     const args=resolveValue(n.args,results);
+     if(!args||Array.isArray(args)||typeof args!=='object'||JSON.stringify(args).length>30000)throw Error('INVALID_TOOL_ARGUMENTS');
+     const receipt=await connection.run(n.tool,args);
+     if(!receipt.verified)throw Error('SOURCE_READ_FAILED');
+     result={source:receipt.source,verified:true,data:receipt.result};
+    }finally{await connection.close()}
+   }else result=resolveValue(n.value,results);
+   results[n.id]=boundedResult(result);
+   await onStep(n,{status:'succeeded',output:results[n.id]});
+  }catch(e){await onStep(n,{status:'failed',error:errorCode(e)});throw e}
+ }
+ if(signal.aborted||await shouldStop())throw Error('WORKFLOW_CANCELLED');
+ return results[validated.nodes.at(-1).id];
+}
+export async function initWorkflows(){
+ await q(`CREATE TABLE IF NOT EXISTS native_workflows(
+ id uuid PRIMARY KEY, owner_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+ name text NOT NULL, nodes jsonb NOT NULL, version integer NOT NULL DEFAULT 1,
+ updated_at timestamptz NOT NULL DEFAULT now(), UNIQUE(id,owner_id));
+ CREATE TABLE IF NOT EXISTS native_workflow_runs(
+ id uuid PRIMARY KEY, owner_id uuid NOT NULL, workflow_id uuid NOT NULL, workflow_version integer NOT NULL,
+ definition jsonb NOT NULL, status text NOT NULL CHECK(status IN ('running','succeeded','failed','cancelled','interrupted')),
+ cancel_requested boolean NOT NULL DEFAULT false, steps jsonb NOT NULL DEFAULT '{}'::jsonb,
+ output jsonb,error text,started_at timestamptz NOT NULL DEFAULT now(),finished_at timestamptz,
+ expires_at timestamptz NOT NULL DEFAULT now()+interval '120 seconds',
+ FOREIGN KEY(workflow_id,owner_id) REFERENCES native_workflows(id,owner_id) ON DELETE CASCADE);
+ CREATE UNIQUE INDEX IF NOT EXISTS native_workflow_one_run ON native_workflow_runs(owner_id) WHERE status='running';
+ CREATE INDEX IF NOT EXISTS native_workflow_history ON native_workflow_runs(owner_id,workflow_id,started_at DESC);`);
+}
+async function reap(owner){await q("UPDATE native_workflow_runs SET status='interrupted',error='RUN_LEASE_EXPIRED',finished_at=now() WHERE owner_id=$1 AND status='running' AND expires_at<now()",[owner])}
+export function workflowRouter(){
+ const r=express.Router();r.use(requireAuth,(_req,res,next)=>{res.set('Cache-Control','no-store');next()});
+ r.get('/',async(req,res)=>res.json({workflows:(await q('SELECT id,name,nodes,version,updated_at FROM native_workflows WHERE owner_id=$1 ORDER BY updated_at DESC LIMIT 100',[req.user.id])).rows}));
+ r.post('/',async(req,res)=>{let w;try{w=workflowInput(req.body)}catch(e){return fail(res,400,errorCode(e))}const {rows}=await q('INSERT INTO native_workflows(id,owner_id,name,nodes) VALUES($1,$2,$3,$4::jsonb) RETURNING id,name,nodes,version',[randomUUID(),req.user.id,w.name,JSON.stringify(w.nodes)]);res.status(201).json({workflow:rows[0]})});
+ r.get('/runs/:runId',async(req,res)=>{if(!uuid.test(req.params.runId))return fail(res,404,'RUN_NOT_FOUND');await reap(req.user.id);const {rows}=await q('SELECT id,workflow_id,workflow_version,definition,status,cancel_requested,steps,output,error,started_at,finished_at FROM native_workflow_runs WHERE owner_id=$1 AND id=$2',[req.user.id,req.params.runId]);return rows.length?res.json({run:rows[0]}):fail(res,404,'RUN_NOT_FOUND')});
+ r.post('/runs/:runId/cancel',async(req,res)=>{if(!uuid.test(req.params.runId))return fail(res,404,'RUN_NOT_FOUND');const x=await q("UPDATE native_workflow_runs SET cancel_requested=true WHERE owner_id=$1 AND id=$2 AND status='running'",[req.user.id,req.params.runId]);return x.rowCount?res.json({cancel_requested:true}):fail(res,409,'RUN_NOT_ACTIVE')});
+ r.post('/discover',async(req,res)=>{const source=req.body?.source;if(!validSource(source)||!source||source==='none')return fail(res,400,'INVALID_SOURCE');let adapter;try{adapter=await openSource(req.user.id,source,AbortSignal.timeout(20000));res.json({tools:adapter.tools.map(t=>({name:t.name,description:t.description,inputSchema:t.inputSchema})),discovery_only:true})}catch(e){return fail(res,502,errorCode(e))}finally{if(adapter)await adapter.close()}});
+ r.use('/:id',(req,res,next)=>uuid.test(req.params.id)?next():fail(res,404,'WORKFLOW_NOT_FOUND'));
+ r.patch('/:id',async(req,res)=>{let w;try{w=workflowInput(req.body)}catch(e){return fail(res,400,errorCode(e))}const v=req.body?.version;if(!Number.isInteger(v)||v<1)return fail(res,400,'INVALID_VERSION');const {rows}=await q('UPDATE native_workflows SET name=$3,nodes=$4::jsonb,version=version+1,updated_at=now() WHERE owner_id=$1 AND id=$2 AND version=$5 RETURNING id,name,nodes,version',[req.user.id,req.params.id,w.name,JSON.stringify(w.nodes),v]);return rows.length?res.json({workflow:rows[0]}):fail(res,409,'WORKFLOW_CHANGED_OR_NOT_FOUND')});
+ r.get('/:id/runs',async(req,res)=>{await reap(req.user.id);res.json({runs:(await q('SELECT id,workflow_version,status,error,started_at,finished_at FROM native_workflow_runs WHERE owner_id=$1 AND workflow_id=$2 ORDER BY started_at DESC LIMIT 30',[req.user.id,req.params.id])).rows})});
+ // Allocate an owner-bound receipt, then execute only upon explicit request.
+ r.post('/:id/runs',async(req,res)=>{const owner=req.user.id;await reap(owner);const w=(await q('SELECT id,name,nodes,version FROM native_workflows WHERE owner_id=$1 AND id=$2',[owner,req.params.id])).rows[0];if(!w)return fail(res,404,'WORKFLOW_NOT_FOUND');const run=randomUUID();try{await q("INSERT INTO native_workflow_runs(id,owner_id,workflow_id,workflow_version,definition,status) VALUES($1,$2,$3,$4,$5::jsonb,'running')",[run,owner,w.id,w.version,JSON.stringify({name:w.name,nodes:w.nodes})])}catch(e){if(e.code==='23505')return fail(res,409,'WORKFLOW_ALREADY_RUNNING');throw e}
+ const abort=new AbortController(),signal=AbortSignal.any([abort.signal,AbortSignal.timeout(90000)]);const close=()=>abort.abort();res.on('close',close);
+ res.set({'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'no-store','X-Accel-Buffering':'no'});res.flushHeaders();
+ const event=(type,data)=>{if(!res.destroyed)res.write('data: '+JSON.stringify({type,...data})+'\n\n')};
+ event('run',{id:run});
+ let outcome='failed',error=null,output=null;
+ try{output=await executeWorkflow({owner,workflow:w,signal,shouldStop:async()=>{const x=(await q('SELECT status,cancel_requested FROM native_workflow_runs WHERE id=$1 AND owner_id=$2',[run,owner])).rows[0];return !x||x.status!=='running'||x.cancel_requested},onStep:async(n,step)=>{const saved=await q("UPDATE native_workflow_runs SET steps=jsonb_set(steps,ARRAY[$3],$4::jsonb,true) WHERE id=$1 AND owner_id=$2 AND status='running'",[run,owner,n.id,JSON.stringify(step)]);if(!saved.rowCount)throw Error('RUN_NOT_ACTIVE');event('step',{node:n.id,status:step.status})}});outcome='succeeded'}
+ catch(e){error=errorCode(e);outcome=signal.aborted||error==='WORKFLOW_CANCELLED'?'cancelled':'failed'}
+ finally{res.off('close',close);const saved=await q("UPDATE native_workflow_runs SET status=CASE WHEN cancel_requested THEN 'cancelled' ELSE $3 END,error=$4,output=CASE WHEN cancel_requested THEN NULL ELSE $5::jsonb END,finished_at=now() WHERE id=$1 AND owner_id=$2 AND status='running' RETURNING status,error",[run,owner,outcome,error,JSON.stringify(output)]).catch(()=>null);if(saved?.rowCount)event('done',{id:run,status:saved.rows[0].status,error:saved.rows[0].error});else event('error',{error:'RUN_FINAL_STATE_UNCONFIRMED'});res.end()}
+ });
+ return r;
+}
