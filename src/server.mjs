@@ -38,6 +38,7 @@ import {socialIdentityRouter,safeReturn} from './social-identity.mjs';
 import {passkeyRouter,passkeyOrigin} from './passkeys.mjs';
 import {emailIdentityRouter,emailConfig} from './email-identity.mjs';
 import {nativeChatRouter,initNativeChat} from './native-chat.mjs';
+import {workspaceAssetsRouter,initWorkspaceAssets} from './workspace-assets.mjs';
 
 const app=express(),port=Number(process.env.PORT||3000);
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../public');
@@ -128,6 +129,7 @@ app.use(inboundOAuthRouter());
 app.use(inboundOAuthRouter({workspace:true}));
 app.use('/api',enforceOrigin);
 app.use('/api/chat',nativeChatRouter());
+app.use('/api/workspace-assets',workspaceAssetsRouter());
 app.use('/api/auth',express.urlencoded({extended:false,limit:'8kb'}));
 app.use(socialIdentityRouter({passkey:()=>!!passkeyOrigin(),email:()=>!!emailConfig()}));
 app.use(passkeyRouter());
@@ -534,6 +536,7 @@ app.use(express.static(ROOT,{extensions:['html'],maxAge:'5m'}));
 app.use((err,req,res,next)=>{console.error('request_error',err?.message);if(res.headersSent)return next(err);return j(res,500,'INTERNAL_ERROR');});
 await initDb();
 await initNativeChat();
+await initWorkspaceAssets();
 // Prospect research is a commercial convenience, never a blocker for existing
 // customer MCP endpoints, payments, or the public site. Retry seeding after the
 // database/CRM issue is diagnosed; do not pretend the CRM was populated.
