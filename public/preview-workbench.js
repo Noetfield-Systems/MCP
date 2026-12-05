@@ -4,9 +4,9 @@
  const label=document.getElementById('wb-code-label'),kind=document.getElementById('wb-code-kind'),code=document.getElementById('wb-code-content'),title=document.getElementById('wb-source-title'),open=document.getElementById('wb-open-starter');
  if(!tabs.length||!label||!kind||!code)return;
  const examples={
- world_bank_countries:{title:'World Bank Country Data',tool:'get_country',url:'api.worldbank.org/v2/country/CA?format=json',output:'country / capital / region',result:{country:'Canada',capital:'Ottawa',region:'North America'}},
- github_repository:{title:'GitHub Repository',tool:'get_repository',url:'api.github.com/repos/modelcontextprotocol/typescript-sdk',output:'name / description / default_branch',result:{name:'typescript-sdk',description:'Example repository metadata',default_branch:'main'}},
- npm_package:{title:'npm Package Intelligence',tool:'get_package',url:'registry.npmjs.org/@modelcontextprotocol/sdk',output:'name / versions / dist-tags',result:{name:'@modelcontextprotocol/sdk','dist-tags':{latest:'<version>'}}}
+ world_bank_countries:{title:'World Bank Country Data',tool:'country_facts',url:'api.worldbank.org/v2/country/CA?format=json',output:'country / capital / region',result:{country:'Canada',capital:'Ottawa',region:'North America'}},
+ github_repository:{title:'GitHub Repository',tool:'read_repository',url:'api.github.com/repos/Noetfield-Systems/MCP',output:'name / description / default_branch',result:{name:'MCP',description:'Example repository metadata',default_branch:'main'}},
+ npm_package:{title:'npm Package Intelligence',tool:'latest_package_metadata',url:'registry.npmjs.org/express/latest',output:'name / version / license / dependencies',result:{name:'express',version:'<version>',license:'<license>'}}}
  };
  let source='world_bank_countries',tab='definition';
  function render(){
