@@ -58,6 +58,27 @@ try{
  assert.ok((await json('/api/workflows/'+w.id+'/runs')).runs.some(r=>r.id===detachedId));
  console.log(JSON.stringify({classification:'WORKFLOW_RECONNECT_TEST_FIXTURE',commit:deployed,workflow_id:w.id,run_id:detachedId,disconnect_before_done_event:!doneObserved,persisted:true,public_mcp_verified:true,external_customer:false}));
 
+ // Exercise actual durable trigger admission, event payload, replay and revocation.
+ const triggerWorkflow=(await json('/api/workflows','POST',{name:'Conformance event processing',nodes:[{id:'input',type:'input',label:'Input',value:{query:'weather'}},{id:'output',type:'output',label:'Result',value:{$ref:'input.trigger'}}]})).workflow;
+ const hook=await json('/api/workflows/'+triggerWorkflow.id+'/triggers','POST',{kind:'webhook'});
+ const hookKey=randomUUID(),payload={event:'catalog.changed',sample:'fixture'};
+ const fire=(key,body,secret=hook.secret)=>fetch(base+hook.webhook_path,{method:'POST',headers:{'Authorization':'Bearer '+secret,'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(body),signal:AbortSignal.timeout(14000)});
+ assert.equal((await fire(hookKey,payload,'invalid-secret')).status,404);
+ const first=await fire(hookKey,payload);assert.equal(first.status,202);const fired=await first.json();
+ let eventRun;
+ for(let i=0;i<15;i++){eventRun=(await json('/api/workflows/runs/'+fired.id)).run;if(eventRun.status!=='running')break;await wait(1000)}
+ assert.equal(eventRun.status,'succeeded');assert.deepEqual(eventRun.output,payload);
+ const replay=await fire(hookKey,payload);assert.equal(replay.status,200);assert.equal((await replay.json()).id,fired.id);
+ assert.equal((await fire(hookKey,{...payload,sample:'different'})).status,409);
+ const accountTrigger=(await json('/api/workflows/'+triggerWorkflow.id+'/triggers','POST',{kind:'event'})).trigger;
+ const internal=await fetch(base+'/api/workflows/'+triggerWorkflow.id+'/triggers/'+accountTrigger.id+'/events',{method:'POST',headers:{cookie,'Content-Type':'application/json','Idempotency-Key':randomUUID()},body:JSON.stringify({event:'account.fixture'}),signal:AbortSignal.timeout(14000)});assert.equal(internal.status,202);const internalId=(await internal.json()).id;
+ let accountRun;for(let i=0;i<15;i++){accountRun=(await json('/api/workflows/runs/'+internalId)).run;if(accountRun.status!=='running')break;await wait(1000)}assert.equal(accountRun.status,'succeeded');assert.equal(accountRun.output.event,'account.fixture');
+ const schedule=(await json('/api/workflows/'+w.id+'/triggers','POST',{kind:'schedule',interval_minutes:5})).trigger;
+ assert.equal(schedule.kind,'schedule');assert.ok(Date.parse(schedule.next_at)>Date.now());
+ await json('/api/workflows/'+w.id+'/triggers/'+schedule.id,'DELETE');
+ await json('/api/workflows/'+triggerWorkflow.id+'/triggers/'+hook.trigger.id,'DELETE');assert.equal((await fire(randomUUID(),payload)).status,404);
+ assert.equal((await json('/api/workflows/'+triggerWorkflow.id+'/runs')).runs.length,2);
+ console.log(JSON.stringify({classification:'REAL_NATIVE_TRIGGER_FIXTURE_NOT_CUSTOMER',commit:deployed,webhook_run_id:fired.id,account_event_run_id:internalId,persisted_payload:true,same_event_replay:true,changed_payload_denied:true,unauthorized_denied:true,revocation:true,schedule_registered:true,schedule_executed:false}));
  const organization=(await json('/api/organizations','POST',{name:'Conformance organization'})).organization;
  const otherEmail='conformance-org-'+randomUUID()+'@foundry.invalid',otherPassword='Conformance!'+randomUUID();let otherCookie='',otherId=null;
  async function other(path,method='GET',body){return fetch(base+path,{method,headers:{...(otherCookie?{cookie:otherCookie}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(14000)})}

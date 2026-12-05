@@ -1,6 +1,7 @@
+import {createHash} from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {workflowInput,resolveValue,executeWorkflow,parseGeneratedWorkflow} from '../src/native-workflows.mjs';
+import {workflowInput,resolveValue,executeWorkflow,parseGeneratedWorkflow,triggerInput,triggerAuthorized,eventDefinition} from '../src/native-workflows.mjs';
 const example={name:'Read public MCP directory',nodes:[
  {id:'input',type:'input',label:'Input',value:{query:'weather'}},
  {id:'read',type:'mcp_read',label:'Read',source:'public',tool:'search_servers',args:{query:{$ref:'input.query'}}},
@@ -52,3 +53,6 @@ test('false guard skips external adapter entirely; lazy conditional selects succ
 
 test('resume restores committed read without calling provider twice',async()=>{let calls=0;const result=await executeWorkflow({owner:'a',workflow:example,signal:AbortSignal.timeout(1000),checkpoints:{input:{status:'succeeded',output:{query:'weather'}},read:{status:'succeeded',output:{source:'fixture',verified:true,data:{saved:true}}}},open:async()=>{calls++;throw Error('DUPLICATE_READ')}});assert.deepEqual(result,{saved:true});assert.equal(calls,0)});
 test('resume retries failed read and does not trust downstream checkpoint before dependency',async()=>{let calls=0;const result=await executeWorkflow({owner:'a',workflow:example,signal:AbortSignal.timeout(1000),checkpoints:{input:{status:'succeeded',output:{query:'weather'}},read:{status:'failed'},output:{status:'succeeded',output:'stale'}},open:async()=>({tools:[{name:'search_servers'}],run:async()=>{calls++;return {verified:true,source:'fixture',result:'fresh'}},close:async()=>{}})});assert.equal(result,'fresh');assert.equal(calls,1)});
+
+test('automation triggers validate intervals and authenticate only exact webhook secret',()=>{assert.deepEqual(triggerInput({kind:'schedule',interval_minutes:5}),{kind:'schedule',interval:5});assert.throws(()=>triggerInput({kind:'schedule',interval_minutes:1}));assert.throws(()=>triggerInput({kind:'exec'}));const secret='a'.repeat(48),hash=createHash('sha256').update(secret).digest('hex');assert.equal(triggerAuthorized(secret,hash),true);assert.equal(triggerAuthorized('b'.repeat(48),hash),false);assert.equal(triggerAuthorized(secret,'invalid'),false)});
+test('event payload is immutable input data, cannot smuggle graph references',()=>{const definition=eventDefinition(example,{event:'catalog.changed',id:'demo'});assert.equal(definition.nodes[0].value.trigger.event,'catalog.changed');assert.equal(example.nodes[0].value.trigger,undefined);assert.throws(()=>eventDefinition(example,{x:{$ref:'input.query'}}),/TRIGGER_REFERENCES_NOT_ALLOWED/);assert.throws(()=>eventDefinition(example,[]));});
