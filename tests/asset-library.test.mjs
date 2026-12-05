@@ -1,0 +1,3 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {filterAssets} from '../public/asset-library.mjs';
+const rows=[{name:'Research Agent',provider:'deepseek',model:'reasoner'},{name:'Archived research',archived_at:'2026-12-05',provider:'openai'},{name:'Manual',content:'MCP source reference'}];
+test('library searches names, providers, models and reference text while preserving archive state',()=>{assert.equal(filterAssets(rows,'research','active').length,1);assert.equal(filterAssets(rows,'research','archived').length,1);assert.equal(filterAssets(rows,'research deepseek','all').length,1);assert.equal(filterAssets(rows,'mcp reference','all').length,1);assert.equal(filterAssets(rows,'no match','all').length,0);assert.equal(rows.length,3)});
