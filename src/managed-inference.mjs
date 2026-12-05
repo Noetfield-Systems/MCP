@@ -74,10 +74,26 @@ export async function initManagedInference(){
  // customer budget; fixture calls never consume either customer allowance.
  for(const table of ['chat_managed_daily','chat_managed_fabric_daily','chat_managed_acceptance_daily'])await q(`CREATE TABLE IF NOT EXISTS ${table} (day date PRIMARY KEY, turns integer NOT NULL DEFAULT 0, owners jsonb NOT NULL DEFAULT '{}'::jsonb);`);
 }
-export async function reserveManagedTurn(owner,query=q,lane='customer',fabric=false){
+function quotaPolicy(lane,fabric){
  if(!['customer','acceptance'].includes(lane))throw Error('INVALID_MANAGED_LANE');
- const table=lane==='acceptance'?'chat_managed_acceptance_daily':fabric?'chat_managed_fabric_daily':'chat_managed_daily';
- const globalLimit=lane==='acceptance'?4:MANAGED_DAILY_TURNS,ownerLimit=lane==='acceptance'?1:MANAGED_ACCOUNT_DAILY_TURNS;
+ return {table:lane==='acceptance'?'chat_managed_acceptance_daily':fabric?'chat_managed_fabric_daily':'chat_managed_daily',globalLimit:lane==='acceptance'?4:MANAGED_DAILY_TURNS,ownerLimit:lane==='acceptance'?1:MANAGED_ACCOUNT_DAILY_TURNS};
+}
+// Read-only advisory snapshot; admission remains atomic in reserveManagedTurn.
+export async function managedQuota(owner,query=q,lane='customer',fabric=false,now=Date.now()){
+ const {table,globalLimit,ownerLimit}=quotaPolicy(lane,fabric);
+ const {rows}=await query(`SELECT COALESCE(turns,0)::int AS turns, COALESCE((owners->>$1::text)::integer,0) AS owner_turns, ((date_trunc('day',now() AT TIME ZONE 'UTC')+interval '1 day') AT TIME ZONE 'UTC') AS resets_at FROM (SELECT 1) AS anchor LEFT JOIN ${table} ON day=(now() AT TIME ZONE 'UTC')::date`,[owner]);
+ const row=rows[0];if(!row)throw Error('MANAGED_QUOTA_UNAVAILABLE');
+ const accountRemaining=Math.max(0,ownerLimit-row.owner_turns),poolRemaining=Math.max(0,globalLimit-row.turns);
+ const reset=new Date(row.resets_at);
+ return {remaining:Math.min(accountRemaining,poolRemaining),account_remaining:accountRemaining,account_limit:ownerLimit,reason:accountRemaining===0?'account_limit':poolRemaining===0?'shared_capacity':null,resets_at:reset.toISOString(),retry_after_seconds:Math.max(1,Math.ceil((reset.getTime()-now)/1000))};
+}
+export async function managedLimitResponse(res,owner,lane='customer',fabric=false){
+ const quota=await managedQuota(owner,undefined,lane,fabric).catch(()=>null);
+ if(quota)res.set('Retry-After',String(quota.retry_after_seconds));
+ return res.status(429).json({error:'MANAGED_DAILY_LIMIT',quota});
+}
+export async function reserveManagedTurn(owner,query=q,lane='customer',fabric=false){
+ const {table,globalLimit,ownerLimit}=quotaPolicy(lane,fabric);
  const result=await query(`INSERT INTO ${table}(day,turns,owners) VALUES ((now() AT TIME ZONE 'UTC')::date,1,jsonb_build_object($1::text,1))
  ON CONFLICT(day) DO UPDATE SET turns=${table}.turns+1,
  owners=jsonb_set(${table}.owners,ARRAY[$1::text],to_jsonb(COALESCE((${table}.owners->>$1::text)::integer,0)+1),true)

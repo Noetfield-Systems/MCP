@@ -2,7 +2,7 @@ import express from 'express';
 import {randomUUID} from 'node:crypto';
 import {q,requireAuth} from './db.mjs';
 import {augmentChat,validSource} from './chat-tools.mjs';
-import {MANAGED_MODEL,MANAGED_ENDPOINT,managedCredential,createManagedTransport,managedLane,managedRoutes,managedStatus,reserveManagedTurn,managedContextAllowed,observeManagedProvider,classifyManagedProviderStatus} from './managed-inference.mjs';
+import {MANAGED_MODEL,MANAGED_ENDPOINT,managedCredential,createManagedTransport,managedLane,managedRoutes,managedStatus,managedQuota,managedLimitResponse,reserveManagedTurn,managedContextAllowed,observeManagedProvider,classifyManagedProviderStatus} from './managed-inference.mjs';
 import {validId,workspaceContext} from './workspace-assets.mjs';
 import {upstreamEncryptionReady,encryptUpstreamKey,decryptUpstreamKey,allowedBearer} from './upstream.mjs';
 
@@ -94,7 +94,8 @@ export function nativeChatRouter(){
  });
  r.get('/providers',async(req,res)=>{
  const {rows}=await q('SELECT provider,updated_at FROM chat_provider_connections WHERE owner_id=$1',[req.user.id]);
- res.json({managed:managedStatus(),encryption_ready:upstreamEncryptionReady(),providers:Object.keys(PROVIDERS).map(provider=>({provider,configured:rows.some(x=>x.provider===provider),updated_at:rows.find(x=>x.provider===provider)?.updated_at||null}))});
+ const managed=managedStatus();if(managed.configured)managed.quota=await managedQuota(req.user.id,undefined,'customer',managedRoutes()[0]?.provider==='fabric');
+ res.json({managed,encryption_ready:upstreamEncryptionReady(),providers:Object.keys(PROVIDERS).map(provider=>({provider,configured:rows.some(x=>x.provider===provider),updated_at:rows.find(x=>x.provider===provider)?.updated_at||null}))});
  });
  r.put('/providers/:provider',async(req,res)=>{
  const provider=req.params.provider,key=req.body?.key;
@@ -147,7 +148,7 @@ export function nativeChatRouter(){
    const endpoint=managed?MANAGED_ENDPOINT:PROVIDERS[input.provider];
    let lane='customer';if(managed){try{lane=await managedLane(req)}catch{return fail(res,401,'ACCEPTANCE_IDENTITY_INVALID')}}
    const transport=managed?createManagedTransport(process.env,fetch,lane):null;const request=transport?transport.request:fetch;
-   if(managed){if(!managedContextAllowed(messages))return fail(res,413,'MANAGED_CONTEXT_LIMIT');try{await reserveManagedTurn(owner,undefined,lane,managedRoutes()[0]?.provider==='fabric')}catch(e){if(e.message==='MANAGED_DAILY_LIMIT')return fail(res,429,e.message);throw e;}}
+   if(managed){if(!managedContextAllowed(messages))return fail(res,413,'MANAGED_CONTEXT_LIMIT');try{await reserveManagedTurn(owner,undefined,lane,managedRoutes()[0]?.provider==='fabric')}catch(e){if(e.message==='MANAGED_DAILY_LIMIT')return managedLimitResponse(res,owner,lane,managedRoutes()[0]?.provider==='fabric');throw e;}}
    const augmented=await augmentChat({owner,source:input.source,messages,endpoint,key:input.key,model:input.model,signal,request});
    const upstream=await request(endpoint,{method:'POST',redirect:'error',signal,headers:{'Authorization':'Bearer '+input.key,'Content-Type':'application/json'},body:JSON.stringify({model:input.model,messages:augmented.messages,stream:true,max_tokens:managed?1024:2048})});
    if(!upstream.ok){await upstream.body?.cancel();if(managed)observeManagedProvider(classifyManagedProviderStatus(upstream.status));console.warn(JSON.stringify({event:'chat_provider_failure',provider:input.provider,status:upstream.status}));return fail(res,502,'PROVIDER_HTTP_'+upstream.status);}

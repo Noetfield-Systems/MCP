@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {workflowInput,resolveValue,executeWorkflow,parseGeneratedWorkflow,triggerInput,triggerAuthorized,eventDefinition} from '../src/native-workflows.mjs';
+import {workflowTemplate,workflowTemplates} from '../public/workflow-templates.mjs';
 const example={name:'Read public MCP directory',nodes:[
  {id:'input',type:'input',label:'Input',value:{query:'weather'}},
  {id:'read',type:'mcp_read',label:'Read',source:'public',tool:'search_servers',args:{query:{$ref:'input.query'}}},
@@ -69,3 +70,5 @@ test('authorized workflow write has stable run identity and resumes verified che
  assert.throws(()=>parseGeneratedWorkflow(graph,'public',[]),/GENERATED_TOOL_NOT_AUTHORIZED/);
  const bad=structuredClone(graph);bad.nodes[1].args.request_id='override';assert.throws(()=>workflowInput(bad),/INVALID_WORKFLOW_WRITE_NODE/);
 });
+
+test('all workflow starters are valid independent editable read-only drafts and execute through the existing DAG',async()=>{for(const {id} of workflowTemplates()){const w=workflowTemplate(id),copy=workflowTemplate(id);assert.deepEqual(workflowInput(w),w);w.nodes[0].label='Changed';assert.notEqual(copy.nodes[0].label,w.nodes[0].label);assert.ok(w.nodes.every(n=>n.type!=='mcp_write'));const calls=[];const result=await executeWorkflow({owner:'fixture',run:'fixture',workflow:copy,signal:new AbortController().signal,open:async(owner,source)=>{assert.equal(source,'public');return {tools:[{name:'search_servers'}],run:async(tool,args)=>{calls.push(args.query);return {source:'public',verified:true,result:{query:args.query}}},close:async()=>{}}}});assert.ok(result);assert.equal(calls.length,id==='compare-integrations'?2:1);if(id==='conditional-search')assert.deepEqual(calls,['commerce']);}assert.equal(workflowTemplate('unknown'),null);});
