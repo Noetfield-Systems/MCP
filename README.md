@@ -16,6 +16,10 @@ The guided [Agent Launch Kit](/launch) reuses existing authenticated APIs for re
 
 [Production application](https://mcp.noetfield.com) · [Public directory MCP](https://mcp.noetfield.com/mcp/foundry) · [Product strategy](docs/PRODUCT.md) · [Architecture](docs/ARCHITECTURE.md) · [Strategy V3: commercial and execution priorities](docs/STRATEGY-PRIORITIES-2026-11-18.md) · [legacy 100-initiative backlog](docs/GROWTH-AND-ROADMAP.md)
 
+## Free Shopify and Gadget source readiness assessment
+
+[Run the free assessment](https://mcp.noetfield.com/commerce?utm_source=github#source-readiness) in your browser. Examine redacted source for token lifecycle and Gadget dependency signals, export a JSON report, and choose a fixed-scope paid assessment only if needed. No source upload, no sign-in required for the local scanner; static evidence does not establish runtime compliance.
+
 ## GA acceptance: customer delivery, real restore drill and named hosts (18 Nov 2026)
 
 - [Customer-accepted delivery](src/order-acceptance.mjs) is now separate from verified Stripe payment: an operator must provide a nontrivial real source-backed delivery reference, actual customer sign-off reference and approver before a paid scoped order can be marked fulfilled. The order and acceptance are recorded in PostgreSQL. No new customer or transaction is inferred.

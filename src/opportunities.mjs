@@ -15,7 +15,8 @@ export class OpportunityError extends Error{
   constructor(code){super(code);this.code=code;}
 }
 const bounded=(v,max)=>typeof v==='string'?v.trim().slice(0,max):'';
-const allowedSources=new Set(['direct','organic','github','referral','community','social','web3','partner','other']);
+import {DISCOVERY_SOURCES} from '../public/discovery-source.mjs';
+const allowedSources=new Set(DISCOVERY_SOURCES);
 const optionalUrl=(raw,hosts=null)=>{
   const value=bounded(raw,400);
   if(!value)return '';

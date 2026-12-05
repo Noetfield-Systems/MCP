@@ -1,9 +1,9 @@
+import {discoverySource} from './discovery-source.mjs';
 const form=document.querySelector('#opportunity-form');
 const roles=[...document.querySelectorAll('[data-track]')];
 const status=document.querySelector('#op-feedback');
 const field=document.querySelector('#op-track');
-const source=(new URLSearchParams(location.search).get('utm_source')||'').trim().toLowerCase();
-const allowedSources=new Set(['direct','organic','github','referral','community','social','web3','partner','other']);
+const source=discoverySource(location.search,document.referrer);
 function chooseRole(role,scroll=false){
  if(!roles.some(r=>r.dataset.track===role))return;
  field.value=role;
@@ -24,7 +24,7 @@ form.addEventListener('submit',async event=>{
     organization:fd.get('organization'),website:fd.get('website'),github_url:fd.get('github_url'),
     project_brief:fd.get('project_brief'),nickname:fd.get('nickname'),
     contact_consent:fd.has('contact_consent'),updates_consent:fd.has('updates_consent'),
-    source:allowedSources.has(source)?source:'direct'};
+    source};
   const response=await fetch('/api/opportunities',{method:'POST',credentials:'same-origin',
     headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const result=await response.json().catch(()=>({}));
