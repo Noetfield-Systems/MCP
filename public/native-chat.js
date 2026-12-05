@@ -1,4 +1,9 @@
 const $=id=>document.getElementById(id),base='/api/chat';
+let assetProjects=[],assetAgents=[],selectedProject=null,selectedAgent=null;
+const query=new URLSearchParams(location.search);
+async function assets(){const get=async p=>{const r=await fetch('/api/workspace-assets/'+p,{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error('WORKSPACE_ASSETS_UNAVAILABLE');return r.json()};const [p,a]=await Promise.all([get('projects'),get('agents')]);assetProjects=p.projects;assetAgents=a.agents;}
+function bindContext(projectId,agentId){const a=assetAgents.find(x=>x.id===agentId),p=assetProjects.find(x=>x.id===projectId);if(agentId&&!a||projectId&&!p)throw Error('WORKSPACE_CONTEXT_NOT_FOUND');selectedAgent=a||null;selectedProject=p||null;if(a){$('provider').value=a.provider;$('model').value=a.model;$('tool-source').value=a.source;$('tool-consent').hidden=a.source==='none';$('key').value='';} $('context-label').textContent=[p?.name,a? a.name+' · v'+a.version:null].filter(Boolean).join(' / ')||'Personal chat';$('context-disclosure').hidden=!p&&!a;controls();}
+
 let account=false,current=null,controller=null,loadSerial=0,providerBusy=false,providerSerial=0,conversationSnapshot=null;
 const compactScreen=matchMedia('(max-width:780px)');
 function setSidebar(open){document.querySelector('.chat-layout').classList.toggle('sidebar-collapsed',!open);$('sidebar-toggle').setAttribute('aria-expanded',String(open));}
@@ -22,7 +27,7 @@ async function api(path='',method='GET',body){
  if(!res.ok)throw Error(json.error||'REQUEST_FAILED');
  return json;
 }
-function controls(){const busy=!!controller||providerBusy;$('new').disabled=!account||busy;$('rename').disabled=!current||busy;$('delete').disabled=!current||busy;$('export').disabled=!current||busy;$('send').disabled=!account||busy;$('stop').disabled=!controller;for(const id of ['connect-provider','discover-models','revoke-provider','provider'])$(id).disabled=!account||busy;for(const b of $('history').querySelectorAll('button'))b.disabled=busy}
+function controls(){const busy=!!controller||providerBusy;$('new').disabled=!account||busy;$('rename').disabled=!current||busy;$('delete').disabled=!current||busy;$('export').disabled=!current||busy;$('send').disabled=!account||busy;$('stop').disabled=!controller;for(const id of ['connect-provider','discover-models','revoke-provider','provider'])$(id).disabled=!account||busy;for(const b of $('history').querySelectorAll('button'))b.disabled=busy;for(const id of ['provider','model','tool-source'])$(id).disabled=!account||busy||!!selectedAgent;}
 function renderMessageText(container,text){
  container.replaceChildren();
  const lines=String(text||'').split('\n');let code=null,block=null;
@@ -51,10 +56,10 @@ function append(role,content,meta=''){
  article.className='chat-message '+role;label.textContent=role==='user'?'You':'Assistant'+(meta?' · '+meta:'');p.className='chat-message-body';p.textContent=content;article.append(label,p);$('messages').append(article);return p;
 }
 function renderTool(r){const node=document.createElement('small');node.textContent=(r.verified?'Source read succeeded: ':'Source operation failed: ')+r.source+' · '+r.tool;node.style.display='block';$('messages').append(node)}
-function render(c){conversationSnapshot=c||null;current=c?.id||null;$('title').textContent=c?.title||'New conversation';$('messages').replaceChildren();if(!c?.messages?.length)$('messages').append($('chat-welcome-template').content.cloneNode(true));for(const m of c?.messages||[]){for(const r of m.tools||[])renderTool(r);const node=append(m.role,m.content,m.model||'');if(m.role==='assistant')renderMessageText(node,m.content);}controls();$('messages').scrollTop=$('messages').scrollHeight}
+function render(c){if(c)bindContext(c.project_id,c.agent_id);else bindContext(null,null);conversationSnapshot=c||null;current=c?.id||null;$('title').textContent=c?.title||'New conversation';$('messages').replaceChildren();if(!c?.messages?.length)$('messages').append($('chat-welcome-template').content.cloneNode(true));for(const m of c?.messages||[]){for(const r of m.tools||[])renderTool(r);const node=append(m.role,m.content,m.model||'');if(m.role==='assistant')renderMessageText(node,m.content);}controls();$('messages').scrollTop=$('messages').scrollHeight}
 async function list(){const serial=++loadSerial;const r=await api('?'+new URLSearchParams({q:$('search').value}));if(serial!==loadSerial)return;$('history').replaceChildren();for(const c of r.conversations){const b=document.createElement('button');b.type='button';b.textContent=c.title;b.setAttribute('aria-current',String(c.id===current));b.onclick=()=>open(c.id).catch(e=>status(e.message));$('history').append(b)}controls()}
-async function open(id){if(controller)return;const {conversation}=await api('/'+id);render(conversation);await list();if(compactScreen.matches)setSidebar(false);status('Conversation loaded.')}
-async function create(){const {conversation}=await api('','POST',{});render(conversation);await list();return conversation.id}
+async function open(id){if(controller)return;const {conversation}=await api('/'+id);render(conversation);await list();if(compactScreen.matches)setSidebar(false);await providerState(true).catch(e=>providerStatus(e.message));status('Conversation loaded.')}
+async function create(){const {conversation}=await api('','POST',{project_id:selectedProject?.id||null,agent_id:selectedAgent?.id||null});render(conversation);await list();return conversation.id}
 $('new').onclick=()=>create().then(()=>{if(compactScreen.matches)setSidebar(false);$('prompt').focus();status('New conversation.');}).catch(e=>status(e.message));
 $('search').oninput=()=>list().catch(e=>status(e.message));
 $('rename').onclick=async()=>{const title=window.prompt('Rename conversation',$('title').textContent);if(!title)return;try{await api('/'+current,'PATCH',{title});await open(current)}catch(e){status(e.message)}};
@@ -83,4 +88,4 @@ $('composer').onsubmit=async e=>{
  }catch(error){status(error.name==='AbortError'?'Stopped. Unfinished response was not saved.':error.message+' · Retry using the retained prompt.');if(answer&&!saved)answer.textContent+='\n\n[Incomplete — not confirmed saved]'}
  finally{$('key').value='';controller=null;controls();if(saved&&current){try{const {conversation}=await api('/'+current);render(conversation);await list()}catch{status('Saved; refresh to reopen conversation.')}}}
 };
-(async()=>{try{await list();account=true;controls();status('Ready. Choose your provider and model.');await providerState(true).catch(e=>providerStatus(e.message))}catch(e){$('signin').hidden=false;status(e.message==='LOGIN_REQUIRED'||e.message==='SESSION_EXPIRED'?'Sign in to use AI Chat.':'Chat unavailable: '+e.message)}})();
+(async()=>{try{await list();account=true;const aid=query.get('agent'),pid=query.get('project');await assets().catch(e=>{if(aid||pid)throw e;});if(aid||pid){const agent=assetAgents.find(a=>a.id===aid);if(aid&&!agent)throw Error('AGENT_NOT_FOUND');bindContext(agent?.project_id||pid,aid);status('Context selected. Send a message to start a new conversation.')}else status('Ready. Choose your provider and model.');controls();await providerState(true).catch(e=>providerStatus(e.message))}catch(e){$('signin').hidden=false;status(e.message==='LOGIN_REQUIRED'||e.message==='SESSION_EXPIRED'?'Sign in to use AI Chat.':'Chat unavailable: '+e.message)}})();
