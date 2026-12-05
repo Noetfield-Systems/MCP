@@ -2,7 +2,7 @@ import {layoutWorkflow} from './workflow-graph.mjs';
 const $=id=>document.getElementById(id),base='/api/workflows';
 let list=[],active=null,nodes=[],selected=null,runId=null,running=false,authorized=false,dirty=false,steps={},catalog=[],writeCatalog=[],discoverSerial=0,generating=false;
 const status=m=>$('status').textContent=m;
-async function api(path='',method='GET',body){const r=await fetch(base+path,{method,credentials:'same-origin',cache:'no-store',...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.error||'REQUEST_FAILED');return j}
+async function api(path='',method='GET',body){const r=await fetch(base+path,{method,credentials:'same-origin',cache:'no-store',...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});const j=await r.json().catch(()=>({}));if(!r.ok){if(j.error==='MANAGED_DAILY_LIMIT')throw Error('Foundry AI daily capacity used. '+(j.quota?.resets_at?'Resets '+new Date(j.quota.resets_at).toLocaleString()+'. ':'')+'Choose your connected provider or retry after reset. Your workflow goal is retained.');throw Error(j.error||'REQUEST_FAILED')}return j}
 function make(tag,t,cls){const n=document.createElement(tag);if(t!==undefined)n.textContent=t;if(cls)n.className=cls;return n}
 function button(t,fn){const b=make('button',t);b.type='button';b.onclick=()=>perform(fn);return b}
 async function perform(fn){try{await fn()}catch(e){status(e.message)}}
