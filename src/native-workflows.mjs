@@ -159,6 +159,7 @@ export async function initWorkflows(){
  CREATE TABLE IF NOT EXISTS native_workflow_triggers(id uuid PRIMARY KEY,owner_id uuid NOT NULL,workflow_id uuid NOT NULL,kind text NOT NULL CHECK(kind IN ('schedule','webhook','event')),enabled boolean NOT NULL DEFAULT true,interval_minutes integer,next_at timestamptz,secret_hash text,created_at timestamptz NOT NULL DEFAULT now(),FOREIGN KEY(workflow_id,owner_id) REFERENCES native_workflows(id,owner_id) ON DELETE CASCADE);
  ALTER TABLE native_workflow_runs ADD COLUMN IF NOT EXISTS trigger_id uuid;
  ALTER TABLE native_workflow_runs ADD COLUMN IF NOT EXISTS trigger_event text;
+ ALTER TABLE native_workflow_runs ADD COLUMN IF NOT EXISTS trigger_payload_hash text;
  CREATE UNIQUE INDEX IF NOT EXISTS native_workflow_event_once ON native_workflow_runs(trigger_id,trigger_event) WHERE trigger_id IS NOT NULL;
  CREATE INDEX IF NOT EXISTS native_workflow_due ON native_workflow_triggers(next_at) WHERE enabled AND kind='schedule';`);
 }
@@ -194,14 +195,15 @@ export function eventDefinition(w,payload){
  return workflowInput(definition);
 }
 async function dispatchEvent(t,key,payload){
- const existing=(await q('SELECT id,status FROM native_workflow_runs WHERE trigger_id=$1 AND trigger_event=$2',[t.id,key])).rows[0];
- if(existing)return {id:existing.id,status:existing.status,replayed:true};
+ const payloadHash=triggerHash(JSON.stringify(payload??null));
+ const existing=(await q('SELECT id,status,trigger_payload_hash FROM native_workflow_runs WHERE trigger_id=$1 AND trigger_event=$2',[t.id,key])).rows[0];
+ if(existing){if(existing.trigger_payload_hash!==payloadHash)throw Error('IDEMPOTENCY_PAYLOAD_CONFLICT');return {id:existing.id,status:existing.status,replayed:true}}
  const w=(await q('SELECT id,name,nodes,version FROM native_workflows WHERE id=$1 AND owner_id=$2',[t.workflow_id,t.owner_id])).rows[0];
  if(!w)throw Error('WORKFLOW_NOT_FOUND');
  const definition=eventDefinition(w,payload),run=randomUUID(),lease=randomUUID();
  try{
- const inserted=await q("INSERT INTO native_workflow_runs(id,owner_id,workflow_id,workflow_version,definition,status,lease_id,trigger_id,trigger_event) SELECT $1,t.owner_id,t.workflow_id,$4,$5::jsonb,'running',$6,t.id,$7 FROM native_workflow_triggers t WHERE t.id=$2 AND t.owner_id=$3 AND t.enabled AND t.kind<>'schedule' ON CONFLICT DO NOTHING RETURNING id",[run,t.id,t.owner_id,w.version,JSON.stringify(definition),lease,key]);
- if(!inserted.rowCount){const old=(await q('SELECT id,status FROM native_workflow_runs WHERE trigger_id=$1 AND trigger_event=$2',[t.id,key])).rows[0];if(old)return {...old,replayed:true};throw Error('WORKFLOW_ALREADY_RUNNING_OR_TRIGGER_DISABLED')}
+ const inserted=await q("INSERT INTO native_workflow_runs(id,owner_id,workflow_id,workflow_version,definition,status,lease_id,trigger_id,trigger_event,trigger_payload_hash) SELECT $1,t.owner_id,t.workflow_id,$4,$5::jsonb,'running',$6,t.id,$7,$8 FROM native_workflow_triggers t WHERE t.id=$2 AND t.owner_id=$3 AND t.enabled AND t.kind<>'schedule' ON CONFLICT DO NOTHING RETURNING id",[run,t.id,t.owner_id,w.version,JSON.stringify(definition),lease,key,payloadHash]);
+ if(!inserted.rowCount){const old=(await q('SELECT id,status,trigger_payload_hash FROM native_workflow_runs WHERE trigger_id=$1 AND trigger_event=$2',[t.id,key])).rows[0];if(old){if(old.trigger_payload_hash!==payloadHash)throw Error('IDEMPOTENCY_PAYLOAD_CONFLICT');return {id:old.id,status:old.status,replayed:true}}throw Error('WORKFLOW_ALREADY_RUNNING_OR_TRIGGER_DISABLED')}
  }catch(e){if(e.code==='23505')throw Error('WORKFLOW_ALREADY_RUNNING');throw e}
  void executeReceipt({owner:t.owner_id,run,lease,definition}).catch(()=>console.warn('workflow_trigger_execution_failed'));
  return {id:run,status:'running',replayed:false};
