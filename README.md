@@ -1,3 +1,5 @@
+[Founder-approved visual baseline](docs/FOUNDER-VISUAL-BASELINE.md) — Golden Atelier default; preserve original visual identity; Nocturne retired.
+
 ## Founder-approved next-level execution (2026-12-04)
 
 [Locked product roadmap and acceptance ledger](docs/FOUNDER-LOCKED-NEXT-LEVEL-2026-12-04.md). Continue existing commercial delivery in parallel. This supersedes sequencing only where explicitly stated; preserve existing working contracts.
