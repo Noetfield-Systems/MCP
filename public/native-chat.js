@@ -1,10 +1,12 @@
 const $=id=>document.getElementById(id),base='/api/chat';
-let account=false,current=null,controller=null,loadSerial=0,providerBusy=false,providerSerial=0;
+let account=false,current=null,controller=null,loadSerial=0,providerBusy=false,providerSerial=0,conversationSnapshot=null;
 const selectedProvider=()=>$('provider').value;
 const providerStatus=msg=>$('provider-state').textContent=msg;
+$('tool-source').onchange=()=>$('tool-consent').hidden=$('tool-source').value==='none';
+$('prompt').addEventListener('keydown',event=>{if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();if(!$('send').disabled)$('composer').requestSubmit();}});
 function renderModels(models){$('model-list').replaceChildren();for(const m of models||[]){const o=document.createElement('option');o.value=m.id;o.label=m.name+(m.context_length?' · '+m.context_length+' context':'');$('model-list').append(o)}}
-async function providerState(discover=false){const serial=++providerSerial,p=selectedProvider();renderModels([]);const data=await api('/providers');if(serial!==providerSerial||p!==selectedProvider())return;const c=data.providers.find(x=>x.provider===p);providerStatus(c?.configured?(data.encryption_ready?'Saved connection available.':'Saved connection encryption unavailable.'):(data.encryption_ready?'Connect once or enter a temporary key.':'Persistent encryption unavailable; temporary keys remain supported.'));if(discover&&c?.configured&&data.encryption_ready){const r=await api('/providers/'+p+'/models');if(serial===providerSerial&&p===selectedProvider()){renderModels(r.models);providerStatus(r.models.length+' models discovered; inference not yet verified.')}}}
-async function providerAction(action){if(!account||controller||providerBusy)return;providerBusy=true;controls();const p=selectedProvider();try{if(action==='connect'){const key=$('key').value;if(!key)throw Error('Enter your provider key first.');const r=await api('/providers/'+p,'PUT',{key});$('key').value='';renderModels(r.models);providerStatus('Connected · '+r.models.length+' models discovered.')}else if(action==='revoke'){await api('/providers/'+p,'DELETE');$('key').value='';renderModels([]);providerStatus('Connection revoked.')}else await providerState(true)}catch(e){providerStatus(e.message)}finally{providerBusy=false;controls()}}
+async function providerState(discover=false){const serial=++providerSerial,p=selectedProvider();renderModels([]);const data=await api('/providers');if(serial!==providerSerial||p!==selectedProvider())return;const c=data.providers.find(x=>x.provider===p);$('provider-settings').open=!c?.configured;providerStatus(c?.configured?(data.encryption_ready?'Saved connection available.':'Saved connection encryption unavailable.'):(data.encryption_ready?'Connect once or enter a temporary key.':'Persistent encryption unavailable; temporary keys remain supported.'));if(discover&&c?.configured&&data.encryption_ready){const r=await api('/providers/'+p+'/models');if(serial===providerSerial&&p===selectedProvider()){renderModels(r.models);providerStatus(r.models.length+' models discovered; inference not yet verified.')}}}
+async function providerAction(action){if(!account||controller||providerBusy)return;providerBusy=true;controls();const p=selectedProvider();try{if(action==='connect'){const key=$('key').value;if(!key)throw Error('Enter your provider key first.');const r=await api('/providers/'+p,'PUT',{key});$('key').value='';renderModels(r.models);providerStatus('Connected · '+r.models.length+' models discovered.');$('provider-settings').open=false}else if(action==='revoke'){await api('/providers/'+p,'DELETE');$('key').value='';renderModels([]);providerStatus('Connection revoked.')}else await providerState(true)}catch(e){providerStatus(e.message)}finally{providerBusy=false;controls()}}
 $('provider').onchange=()=>{ $('model').value='';$('key').value='';providerState(true).catch(e=>providerStatus(e.message))};
 $('connect-provider').onclick=()=>providerAction('connect');$('discover-models').onclick=()=>providerAction('discover');$('revoke-provider').onclick=()=>providerAction('revoke');
 const status=message=>$('status').textContent=message;
@@ -14,13 +16,36 @@ async function api(path='',method='GET',body){
  if(!res.ok)throw Error(json.error||'REQUEST_FAILED');
  return json;
 }
-function controls(){const busy=!!controller||providerBusy;$('new').disabled=!account||busy;$('rename').disabled=!current||busy;$('delete').disabled=!current||busy;$('send').disabled=!account||busy;$('stop').disabled=!controller;for(const id of ['connect-provider','discover-models','revoke-provider','provider'])$(id).disabled=!account||busy;for(const b of $('history').querySelectorAll('button'))b.disabled=busy}
+function controls(){const busy=!!controller||providerBusy;$('new').disabled=!account||busy;$('rename').disabled=!current||busy;$('delete').disabled=!current||busy;$('export').disabled=!current||busy;$('send').disabled=!account||busy;$('stop').disabled=!controller;for(const id of ['connect-provider','discover-models','revoke-provider','provider'])$(id).disabled=!account||busy;for(const b of $('history').querySelectorAll('button'))b.disabled=busy}
+function renderMessageText(container,text){
+ container.replaceChildren();
+ const lines=String(text||'').split('\n');let code=null,block=null;
+ for(const line of lines){
+  if(line.startsWith('\x60\x60\x60')){
+   if(code){code=null;block=null;}else{const pre=document.createElement('pre');code=document.createElement('code');pre.append(code);container.append(pre);block=code;}
+   continue;
+  }
+  if(code){code.textContent+=(code.textContent?'\n':'')+line;continue;}
+  const heading=/^(#{1,4})\s+(.+)$/.exec(line),bullet=/^[-*]\s+(.+)$/.exec(line);
+  const node=document.createElement(heading?'h'+Math.min(heading[1].length+2,6):'p');
+  if(!line.trim()){node.className='chat-space';node.textContent=' ';container.append(node);continue;}
+  if(bullet){node.className='chat-bullet';node.textContent='• ';}
+  const value=heading?heading[2]:bullet?bullet[1]:line;
+  for(const piece of value.split(/(\x60[^\x60\n]+\x60|\*\*[^*\n]+\*\*)/g)){
+   if(!piece)continue;
+   if(piece.startsWith('\x60')&&piece.endsWith('\x60')){const inline=document.createElement('code');inline.textContent=piece.slice(1,-1);node.append(inline);}
+   else if(piece.startsWith('**')&&piece.endsWith('**')){const strong=document.createElement('strong');strong.textContent=piece.slice(2,-2);node.append(strong);}
+   else node.append(document.createTextNode(piece));
+  }
+  container.append(node);
+ }
+}
 function append(role,content,meta=''){
- const article=document.createElement('article'),label=document.createElement('small'),p=document.createElement('p');
- article.className='chat-message '+role;label.textContent=role==='user'?'You':'Assistant'+(meta?' · '+meta:'');p.textContent=content;article.append(label,p);$('messages').append(article);return p;
+ const article=document.createElement('article'),label=document.createElement('small'),p=document.createElement('div');
+ article.className='chat-message '+role;label.textContent=role==='user'?'You':'Assistant'+(meta?' · '+meta:'');p.className='chat-message-body';p.textContent=content;article.append(label,p);$('messages').append(article);return p;
 }
 function renderTool(r){const node=document.createElement('small');node.textContent=(r.verified?'Source read succeeded: ':'Source operation failed: ')+r.source+' · '+r.tool;node.style.display='block';$('messages').append(node)}
-function render(c){current=c?.id||null;$('title').textContent=c?.title||'New conversation';$('messages').replaceChildren();for(const m of c?.messages||[]){for(const r of m.tools||[])renderTool(r);append(m.role,m.content,m.model||'');}controls()}
+function render(c){conversationSnapshot=c||null;current=c?.id||null;$('title').textContent=c?.title||'New conversation';$('messages').replaceChildren();for(const m of c?.messages||[]){for(const r of m.tools||[])renderTool(r);const node=append(m.role,m.content,m.model||'');if(m.role==='assistant')renderMessageText(node,m.content);}controls();$('messages').scrollTop=$('messages').scrollHeight}
 async function list(){const serial=++loadSerial;const r=await api('?'+new URLSearchParams({q:$('search').value}));if(serial!==loadSerial)return;$('history').replaceChildren();for(const c of r.conversations){const b=document.createElement('button');b.type='button';b.textContent=c.title;b.setAttribute('aria-current',String(c.id===current));b.onclick=()=>open(c.id).catch(e=>status(e.message));$('history').append(b)}controls()}
 async function open(id){if(controller)return;const {conversation}=await api('/'+id);render(conversation);await list();status('Conversation loaded.')}
 async function create(){const {conversation}=await api('','POST',{});render(conversation);await list();return conversation.id}
@@ -28,6 +53,12 @@ $('new').onclick=()=>create().then(()=>status('New conversation.')).catch(e=>sta
 $('search').oninput=()=>list().catch(e=>status(e.message));
 $('rename').onclick=async()=>{const title=window.prompt('Rename conversation',$('title').textContent);if(!title)return;try{await api('/'+current,'PATCH',{title});await open(current)}catch(e){status(e.message)}};
 $('delete').onclick=async()=>{if(!window.confirm('Delete this conversation permanently?'))return;try{await api('/'+current,'DELETE');render(null);await list();status('Conversation deleted.')}catch(e){status(e.message)}};
+$('export').onclick=()=>{
+ if(!conversationSnapshot||controller)return;
+ const name=String(conversationSnapshot.title||'conversation');
+ const content='# '+name+'\n\n'+(conversationSnapshot.messages||[]).map(m=>'## '+(m.role==='user'?'You':'Assistant'+(m.model?' — '+m.model:''))+'\n\n'+(m.content||'')+(m.tools?.length?'\n\nSources: '+m.tools.map(r=>r.source+' / '+r.tool+' ('+(r.verified?'read succeeded':'failed')+')').join('; '):'')).join('\n\n');
+ const url=URL.createObjectURL(new Blob([content],{type:'text/markdown;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download=name.replace(/[^a-zA-Z0-9_-]+/g,'-').slice(0,60)+'.md';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
 $('stop').onclick=()=>controller?.abort();
 $('composer').onsubmit=async e=>{
  e.preventDefault();if(!account||controller||providerBusy)return;
@@ -39,7 +70,7 @@ $('composer').onsubmit=async e=>{
   if(!response.ok){const j=await response.json().catch(()=>({}));throw Error(j.error||'REQUEST_FAILED')}
   const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
   try{
-   while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});let n;while((n=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,n);buffer=buffer.slice(n+1);if(!line.startsWith('data: '))continue;const event=JSON.parse(line.slice(6));if(event.type==='tool'){renderTool(event)}else if(event.type==='delta'){answer.textContent+=event.text;status('Generating…')}else if(event.type==='done'){saved=true;status(event.usage?'Saved · '+event.usage.total_tokens+' provider-reported tokens':'Saved to your conversation.')}else if(event.type==='error')throw Error(event.error);}}
+   while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});let n;while((n=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,n);buffer=buffer.slice(n+1);if(!line.startsWith('data: '))continue;const event=JSON.parse(line.slice(6));if(event.type==='tool'){renderTool(event)}else if(event.type==='delta'){answer.textContent+=event.text;$('messages').scrollTop=$('messages').scrollHeight;status('Generating…')}else if(event.type==='done'){saved=true;status(event.usage?'Saved · '+event.usage.total_tokens+' provider-reported tokens':'Saved to your conversation.')}else if(event.type==='error')throw Error(event.error);}}
   }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
   if(!saved)throw Error('STREAM_INTERRUPTED');
   $('prompt').value='';
