@@ -2,6 +2,7 @@ import express from 'express';
 import {randomUUID} from 'node:crypto';
 import {q,requireAuth} from './db.mjs';
 import {augmentChat,validSource} from './chat-tools.mjs';
+import {MANAGED_MODEL,MANAGED_ENDPOINT,managedCredential,managedStatus,reserveManagedTurn,managedContextAllowed} from './managed-inference.mjs';
 import {validId,workspaceContext} from './workspace-assets.mjs';
 import {upstreamEncryptionReady,encryptUpstreamKey,decryptUpstreamKey,allowedBearer} from './upstream.mjs';
 
@@ -38,7 +39,7 @@ const fail=(res,status,error)=>res.status(status).json({error});
 export function validateTurn(body){
  const {provider,model,key,prompt,source}=body||{};
  if(!validSource(source))throw Error('INVALID_TOOL_SOURCE');
- if(!Object.hasOwn(PROVIDERS,provider)||typeof model!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$/.test(model)||(key!==undefined&&(typeof key!=='string'||key.length<8||key.length>512||!/^[!-~]+$/.test(key)))||typeof prompt!=='string'||!prompt.trim()||prompt.length>12000)throw Error('INVALID_CHAT_INPUT');
+ if((provider!=='managed'&&!Object.hasOwn(PROVIDERS,provider))||(provider==='managed'&&(model!==MANAGED_MODEL||key!==undefined))||typeof model!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$/.test(model)||(key!==undefined&&(typeof key!=='string'||key.length<8||key.length>512||!/^[!-~]+$/.test(key)))||typeof prompt!=='string'||!prompt.trim()||prompt.length>12000)throw Error('INVALID_CHAT_INPUT');
  return {provider,model,key,prompt:prompt.trim(),source};
 }
 export async function* providerEvents(stream){
@@ -93,7 +94,7 @@ export function nativeChatRouter(){
  });
  r.get('/providers',async(req,res)=>{
  const {rows}=await q('SELECT provider,updated_at FROM chat_provider_connections WHERE owner_id=$1',[req.user.id]);
- res.json({encryption_ready:upstreamEncryptionReady(),providers:Object.keys(PROVIDERS).map(provider=>({provider,configured:rows.some(x=>x.provider===provider),updated_at:rows.find(x=>x.provider===provider)?.updated_at||null}))});
+ res.json({managed:managedStatus(),encryption_ready:upstreamEncryptionReady(),providers:Object.keys(PROVIDERS).map(provider=>({provider,configured:rows.some(x=>x.provider===provider),updated_at:rows.find(x=>x.provider===provider)?.updated_at||null}))});
  });
  r.put('/providers/:provider',async(req,res)=>{
  const provider=req.params.provider,key=req.body?.key;
@@ -131,7 +132,7 @@ export function nativeChatRouter(){
  r.post('/:id/turn',async(req,res)=>{
   let input;try{input=validateTurn(req.body)}catch{return fail(res,400,'INVALID_CHAT_INPUT')}
   const owner=req.user.id,id=req.params.id,run=randomUUID();
-  if(input.key===undefined){try{input.key=await storedKey(owner,input.provider)}catch(e){return fail(res,409,/^PROVIDER_(CONNECTION_REQUIRED|ENCRYPTION_NOT_CONFIGURED)$/.test(e.message)?e.message:'PROVIDER_RECONNECT_REQUIRED')}}
+  if(input.provider==='managed'){try{input.key=managedCredential()}catch{return fail(res,503,'MANAGED_INFERENCE_NOT_CONFIGURED')}}else if(input.key===undefined){try{input.key=await storedKey(owner,input.provider)}catch(e){return fail(res,409,/^PROVIDER_(CONNECTION_REQUIRED|ENCRYPTION_NOT_CONFIGURED)$/.test(e.message)?e.message:'PROVIDER_RECONNECT_REQUIRED')}}
   const locked=await q("UPDATE chat_conversations SET run_id=$3,running_until=now()+interval '120 seconds' WHERE id=$1 AND owner_id=$2 AND (running_until IS NULL OR running_until<now()) RETURNING messages,project_id,agent_id",[id,owner,run]);
   if(!locked.rowCount)return fail(res,409,'CONVERSATION_UNAVAILABLE_OR_RUNNING');
   const abort=new AbortController(),signal=AbortSignal.any([abort.signal,AbortSignal.timeout(90000)]);
@@ -142,8 +143,11 @@ export function nativeChatRouter(){
    if(!Array.isArray(history)||history.length>=100)return fail(res,409,'CONVERSATION_LIMIT_START_NEW_CHAT');
    let context;try{context=await workspaceContext(owner,locked.rows[0].project_id,locked.rows[0].agent_id,input)}catch(e){return fail(res,409,/^(AGENT_NOT_FOUND|PROJECT_NOT_FOUND|AGENT_CONFIG_CHANGED|AGENT_PROJECT_MISMATCH|INVALID_CONTEXT)$/.test(e.message)?e.message:'CONTEXT_UNAVAILABLE')}
    const messages=[...context.messages,...history.slice(-24).map(({role,content})=>({role,content})),{role:'user',content:input.prompt}];
-   const augmented=await augmentChat({owner,source:input.source,messages,endpoint:PROVIDERS[input.provider],key:input.key,model:input.model,signal});
-   const upstream=await fetch(PROVIDERS[input.provider],{method:'POST',redirect:'error',signal,headers:{'Authorization':'Bearer '+input.key,'Content-Type':'application/json'},body:JSON.stringify({model:input.model,messages:augmented.messages,stream:true,max_tokens:2048})});
+   const managed=input.provider==='managed';
+   const endpoint=managed?MANAGED_ENDPOINT:PROVIDERS[input.provider];
+   if(managed){if(!managedContextAllowed(messages))return fail(res,413,'MANAGED_CONTEXT_LIMIT');try{await reserveManagedTurn(owner)}catch(e){if(e.message==='MANAGED_DAILY_LIMIT')return fail(res,429,e.message);throw e;}}
+   const augmented=await augmentChat({owner,source:input.source,messages,endpoint,key:input.key,model:input.model,signal});
+   const upstream=await fetch(endpoint,{method:'POST',redirect:'error',signal,headers:{'Authorization':'Bearer '+input.key,'Content-Type':'application/json'},body:JSON.stringify({model:input.model,messages:augmented.messages,stream:true,max_tokens:managed?1024:2048})});
    if(!upstream.ok){await upstream.body?.cancel();return fail(res,502,'PROVIDER_HTTP_'+upstream.status);}
    if(!upstream.body||!upstream.headers.get('content-type')?.includes('text/event-stream')){await upstream.body?.cancel();return fail(res,502,'PROVIDER_STREAM_UNAVAILABLE');}
    res.set({'Content-Type':'text/event-stream; charset=utf-8','X-Accel-Buffering':'no','Cache-Control':'no-store'});res.flushHeaders();
