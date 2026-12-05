@@ -5,7 +5,7 @@ export function graphRefs(value,found=new Set()){
 export function layoutWorkflow(nodes){
  const columns=new Map(),points=[],edges=[],problems=[];const seen=new Map();
  for(const [i,n] of nodes.entries()){
-  const refs=new Set([...(n.dependsOn??(i?[nodes[i-1].id]:[])),...graphRefs(n.type==='mcp_read'?n.args:n.value),...graphRefs(n.when),...(i?[nodes[0].id]:[]),...(n.type==='output'?nodes.slice(0,-1).map(x=>x.id):[])]);
+  const refs=new Set([...(n.dependsOn??(i?[nodes[i-1].id]:[])),...graphRefs(['mcp_read','mcp_write'].includes(n.type)?n.args:n.value),...graphRefs(n.when),...(i?[nodes[0].id]:[]),...(n.type==='output'?nodes.slice(0,-1).map(x=>x.id):[])]);
   const dependencies=[...refs].filter(id=>{if(!seen.has(id)){problems.push({node:n.id,dependency:id});return false}return true});
   const depth=dependencies.length?1+Math.max(...dependencies.map(id=>seen.get(id).depth)):0;
   const lane=columns.get(depth)||0;columns.set(depth,lane+1);
