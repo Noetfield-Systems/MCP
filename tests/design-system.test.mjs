@@ -42,7 +42,7 @@ test('canonical design system establishes responsive layout, keyboard and reduce
 
 test('approved graphite product preview is installed without replacing live Studio',()=>{
  const home=html('index');
- assert.ok(home.includes('Make your software<br><em>work with AI.</em>'));
+ assert.ok(home.includes('The infrastructure for<br><em>connected AI.</em>'));
  assert.ok(home.includes('class="preview-shell"'));
  assert.ok(home.includes('id="wb-code-content"'));
  assert.ok(home.includes('src="/preview-workbench.js"'));
@@ -90,3 +90,5 @@ test('curated catalog keeps provider statuses separate from community listings',
 });
 
 test('public discovery reaches all four audiences and actual application routes',()=>{const explore=html('explore');for(const id of ['personal','business','teams','developers'])assert.ok(explore.includes('id="'+id+'"'));for(const p of ['/chat','/workflows','/marketplace','/workspace-assets#agents','/team'])assert.ok(explore.includes('href="'+p+'"'));for(const name of ['index','marketplace','team','solutions'])assert.ok(html(name).includes('href="/chat"'));for(const name of ['marketplace','team','chat','workflows','workspace-assets','workspace'])assert.ok(html(name).includes('/unified-workspace.js'));});
+
+test('flagship hero retains both product entry points and honest live probe',()=>{for(const name of ['index','explore']){const doc=html(name);assert.ok(doc.includes('The infrastructure for<br><em>connected AI.</em>'));assert.ok(doc.includes('data-frontier-probe'));assert.ok(doc.includes('Workbench example · Live health probe'));assert.ok(doc.includes('/frontier-hero.css'));assert.ok(doc.includes('href="/chat"'));assert.ok(doc.includes('href="/developers"'));}const script=readFileSync(new URL('../public/frontier-hero.js',import.meta.url),'utf8');assert.match(script,/fetch\('\/healthz'/);assert.match(script,/r\.ok&&data\.ok===true/)});
