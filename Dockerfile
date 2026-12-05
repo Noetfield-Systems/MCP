@@ -14,6 +14,8 @@ COPY src ./src
 COPY data ./data
 RUN node -e "const fs=require('node:fs'); const p=JSON.parse(fs.readFileSync('/app/data/researched-prospects.json','utf8')); if(!Array.isArray(p.prospects)) process.exit(1)"
 COPY public ./public
+COPY scripts/prepare-knowledge-vendor.mjs ./scripts/prepare-knowledge-vendor.mjs
+RUN npm run prepare:knowledge
 COPY server.json ./server.json
 COPY --from=foundry-app-build /app/dist ./dist
 ENV NODE_ENV=production
