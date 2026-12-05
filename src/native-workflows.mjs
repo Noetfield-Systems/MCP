@@ -39,7 +39,7 @@ export function workflowInput(body){
  const name=body?.name,nodes=body?.nodes;
  if(typeof name!=='string'||!name.trim()||name.length>100||!Array.isArray(nodes)||nodes.length<2||nodes.length>8||JSON.stringify(nodes).length>50000)throw Error('INVALID_WORKFLOW');
  const seen=new Set();const out=nodes.map((n,i)=>{
-  if(!n||!idPattern.test(n.id)||seen.has(n.id)||!['input','mcp_read','transform','output'].includes(n.type)||typeof n.label!=='string'||!n.label.trim()||n.label.length>100)throw Error('INVALID_NODE');
+  if(!n||typeof n.id!=='string'||!idPattern.test(n.id)||seen.has(n.id)||!['input','mcp_read','transform','output'].includes(n.type)||typeof n.label!=='string'||!n.label.trim()||n.label.length>100)throw Error('INVALID_NODE');
   if((i===0)!==(n.type==='input')||(i===nodes.length-1)!==(n.type==='output'))throw Error('INVALID_TRIGGER_OR_OUTPUT');
   let cfg;
   if(n.type==='mcp_read'){
