@@ -1,6 +1,6 @@
 import {credentialState} from './credential-state.mjs';
 const $=id=>document.getElementById(id),el=(tag,t)=>{const e=document.createElement(tag);if(t!==undefined)e.textContent=String(t);return e};
-const base='/api/integrations/google-agent',views={overview:['Overview','Connect, build and operate from one place.'],connections:['Connections','Manage provider grants and verify real access.'],servers:['Servers','Create and manage your source-backed MCP servers.'],agents:['Agent access','Review and revoke authorized client credentials.'],activity:['Activity','Inspect observed provider operations.'],billing:['Billing','Your current plan and existing payment options.']};
+const base='/api/integrations/google-agent',views={overview:['Overview','Connect, build and operate from one place.'],connections:['Connections','Manage provider grants and verify real access.'],servers:['Servers','Create and manage your source-backed MCP servers.'],agents:['Agent access','Review and revoke authorized client credentials.'],activity:['Activity','Inspect observed provider operations.'],gateway:['Execution','Discover and invoke authorized provider tools.'],billing:['Billing','Your current plan and existing payment options.']};
 let account=null,data={},generation=0,pendingKey=null;const status=$('session-state');
 async function api(path,method='GET',body){const r=await fetch(path,{method,credentials:'same-origin',cache:'no-store',...(body!==undefined?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});const j=await r.json().catch(()=>({}));if(!r.ok){const e=Error(j.error||'REQUEST_FAILED');e.status=r.status;throw e}return j}
 function notify(message){$('notice').textContent=message;$('notice').hidden=!message}
@@ -21,7 +21,7 @@ $('overview-health').replaceChildren(row('Google Workspace',g?verified.length+' 
 const svc=$('google-services');svc.replaceChildren();if(!grants.length)empty(svc,g?'No services authorized.':'Sign in or refresh to inspect grants.');for(const id of grants){const c=g.checks?.find(x=>x.service===id),label=c?.outcome==='success'?'Verified':c?'Needs attention':'Authorized · unverified';let action=chip(label);if(['calendar','tasks'].includes(id))action=button('Verify '+id,async()=>{action.disabled=true;try{const r=await api(base+'/verify','POST',{service:id});notify(r.verified?'Verified '+id+' with a real provider call.':'Verification incomplete.');}catch(e){notify('Google '+id+': '+e.message)}finally{await refresh(false)}});svc.append(row(id,label,action))}
 const list=$('server-list');list.replaceChildren();if(!servers?.length)empty(list,servers?'No servers yet. Create a draft or use a starter.':'Server data unavailable.');for(const s of servers||[]){const action=link('Open Builder','/?server='+encodeURIComponent(s.id)+'#studio');list.append(row(s.name,s.slug+' · '+s.status+' · '+s.tool_count+' tools',action))}
 const kl=$('key-list');kl.replaceChildren();if(!keys?.length)empty(kl,keys?'No credentials yet. Connect a client first.':'Credential data unavailable.');for(const k of keys||[]){const state=credentialState(k);const action=state==='Active'||state==='Renewable'?button('Revoke',()=>{pendingKey=k;$('revoke-name').textContent=k.label+' · '+k.prefix;$('revoke-dialog').showModal()}):chip(state);kl.append(row(k.label+' · '+state,(k.oauth_client_id?'OAuth client':'API key')+' · '+(k.scopes||['Legacy scope']).join(', ')+(k.renewable?' · Renewable until '+timestamp(k.oauth_refresh_expires_at):''),action))}
-renderReceipts('recent',g?.receipts?.slice(0,4));renderActivity();$('billing-plan').textContent=billing?.plan||'Unknown';$('billing-status').textContent=billing?(billing.checkout_available?'Existing subscription checkout is available.':'Subscription checkout is not configured. Engineering offers remain available.'):'Billing data unavailable.';$('checkout').disabled=!billing?.checkout_available;$('create-server').disabled=!account;
+renderReceipts('recent',g?.receipts?.slice(0,4));renderActivity();$('billing-plan').textContent=billing?.plan||'Unknown';$('billing-status').textContent=billing?(billing.checkout_available?'Existing subscription checkout is available.':'Subscription checkout is not configured. Engineering offers remain available.'):'Billing data unavailable.';$('checkout').disabled=!billing?.checkout_available;$('create-server').disabled=!account;$('gateway-run').disabled=!account;if(!account){$('gateway-result').textContent='Sign in to start.';$('gateway-state').textContent='Not run';}
 }
 function renderActivity(){const rows=data.google?.receipts,filter=$('outcome-filter').value;renderReceipts('activity-list',rows?.filter(r=>filter==='all'||(filter==='success'?r.outcome==='success':r.outcome!=='success')))}
 $('outcome-filter').onchange=renderActivity;
@@ -30,4 +30,21 @@ $('refresh').onclick=()=>refresh();
 $('server-form').onsubmit=async e=>{e.preventDefault();if(!account)return;$('create-server').disabled=true;try{const r=await api('/api/servers','POST',{name:$('server-name').value,slug:$('server-slug').value,description:$('server-description').value});$('server-form').reset();await refresh(false);notify('Draft created: '+r.server.name+'. Continue in Builder.')}catch(e){notify('Server creation failed: '+e.message)}finally{$('create-server').disabled=!account}};
 $('revoke-cancel').onclick=()=>$('revoke-dialog').close();$('revoke-dialog').addEventListener('close',()=>{pendingKey=null});$('revoke-confirm').onclick=async()=>{if(!pendingKey)return;const id=pendingKey.id;$('revoke-confirm').disabled=true;try{const r=await api('/api/keys/'+encodeURIComponent(id),'DELETE');if(!r.revoked)throw Error('NOT_REVOKED');$('revoke-dialog').close();await refresh(false);notify('Credential revoked.')}catch(e){notify('Revocation failed: '+e.message)}finally{$('revoke-confirm').disabled=false}};
 $('checkout').onclick=async()=>{$('checkout').disabled=true;try{const r=await api('/api/billing/checkout','POST',{});const u=new URL(r.url);if(u.protocol!=='https:'||u.hostname!=='checkout.stripe.com')throw Error('UNEXPECTED_CHECKOUT_URL');location.assign(u.href)}catch(e){notify('Checkout: '+e.message);$('checkout').disabled=!data.billing?.checkout_available}};
+// Execution output stays in the current authenticated session and is never interpreted as HTML.
+let gatewayGeneration=0;
+const gatewayFields=()=>{$('gateway-service-wrap').hidden=$('gateway-provider').value!=='google';$('gateway-read-fields').hidden=$('gateway-operation').value!=='read'};
+$('gateway-provider').onchange=gatewayFields;$('gateway-operation').onchange=gatewayFields;gatewayFields();
+$('gateway-form').onsubmit=async e=>{
+ e.preventDefault();if(!account)return;
+ const owner=account.id,run=++gatewayGeneration,provider=$('gateway-provider').value,operation=$('gateway-operation').value;
+ $('gateway-run').disabled=true;$('gateway-state').textContent='Running';$('gateway-result').textContent='';
+ try{
+  const input={provider,operation,...(provider==='google'?{service:$('gateway-service').value.trim()}:{}),...(operation==='read'?{tool:$('gateway-tool').value.trim(),arguments_json:$('gateway-args').value}:{})};
+  const out=await api('/api/provider-gateway/read','POST',input);
+  if(run!==gatewayGeneration||account?.id!==owner)return;
+  $('gateway-state').textContent=out.provider_read_verified?'Provider read completed':operation==='discover'?'Discovery only':'Provider read not verified';
+  $('gateway-result').textContent=JSON.stringify(out,null,2);
+ }catch(e){if(run===gatewayGeneration&&account?.id===owner){$('gateway-state').textContent='Not completed';$('gateway-result').textContent=e.message}}
+ finally{if(run===gatewayGeneration)$('gateway-run').disabled=!account}
+};
 refresh();

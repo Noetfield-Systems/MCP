@@ -77,7 +77,7 @@ export async function discoverGoogleTools(service){
  if(!Array.isArray(live.tools))throw Error('GOOGLE_MCP_INVALID_TOOL_CATALOG');
  return {service,tools:eligibleTools(service,live.tools),source:'Google Workspace MCP',mode:'read-only',partial:!!live.nextCursor,authorization_verified:false};
 }
-async function execute(account,service,tool,args){
+export async function execute(account,service,tool,args){
  if(!Object.hasOwn(services,service))throw Error('INVALID_SERVICE');if(tool&&!services[service].tools.includes(tool))throw Error('TOOL_NOT_ALLOWED');if(tool&&(!args||typeof args!=='object'||Array.isArray(args)||JSON.stringify(args).length>30000))throw Error('INVALID_ARGUMENTS');
  try{const row=(await q('SELECT services FROM google_agent_connections WHERE account_id=$1',[account])).rows[0];if(!row?.services.includes(service))throw Error('GOOGLE_SERVICE_NOT_CONNECTED');const discovery=await discoverGoogleTools(service),tools=discovery.tools;
  if(!tool){await receipt(account,service,'tools/list','success');return discovery}
