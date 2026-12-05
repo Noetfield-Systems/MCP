@@ -1,6 +1,7 @@
 import {generateClientInstall,generateDocsInstallLink} from './client-config.mjs';
 const $=s=>document.querySelector(s);
 function render(){
+ document.querySelectorAll('[data-pq-host]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.pqHost===$('#client-host').value)));
  const slug=$('#client-slug').value.trim().toLowerCase();
  const endpoint=location.origin+'/mcp/'+slug;
  const publicLink=/^[a-z][a-z0-9-]{2,48}$/.test(slug)&&!$('#client-private').checked;
@@ -39,5 +40,6 @@ $('#docs-embed-copy').addEventListener('click',async()=>{
   $('#docs-embed-hint').textContent='HTML link copied. Add it to your public API documentation and confirm the endpoint is published.';
  }catch{$('#docs-embed-hint').textContent='Clipboard unavailable. Select the displayed HTML and copy manually.';}
 });
+document.querySelectorAll('[data-pq-host]').forEach(b=>b.addEventListener('click',()=>{$('#client-host').value=b.dataset.pqHost;render()}));
 render();
 fetch('/healthz').then(r=>r.json()).then(x=>{$('#client-status').textContent=x.ok?'Foundry gateway operational · live PostgreSQL check':'Gateway unavailable';}).catch(()=>{$('#client-status').textContent='Gateway status unavailable';});
