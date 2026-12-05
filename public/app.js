@@ -316,7 +316,7 @@ if(Object.hasOwn(commerceBriefs,commerceOffer)){const field=document.querySelect
 $('#public-mcp-url').textContent=url();
 const gateway=$('#hero-gateway');
 request('GET','/healthz').then(s=>{
- if(gateway)gateway.textContent=s.ok?'Gateway operational':'Service unavailable';
+ if(gateway){gateway.textContent=s.ok?'Gateway operational':'Service unavailable';gateway.dataset.health=s.ok?'online':'offline'}
  document.querySelector('.status-light')?.classList.toggle('online',!!s.ok);
-}).catch(()=>{if(gateway)gateway.textContent='Status temporarily unavailable';});
+}).catch(()=>{if(gateway){gateway.textContent='Status temporarily unavailable';gateway.dataset.health='unknown'}});
 loadCatalog();loadMe();request('GET','/api/status').then(s=>{if(s.protocol)document.documentElement.dataset.protocol=s.protocol;}).catch(()=>{});
