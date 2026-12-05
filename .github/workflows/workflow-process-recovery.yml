@@ -1,0 +1,41 @@
+name: Native workflow actual process interruption
+on:
+  pull_request:
+    paths:
+      - 'src/native-workflows.mjs'
+      - 'scripts/workflow-process-recovery.mjs'
+      - '.github/workflows/workflow-process-recovery.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'src/native-workflows.mjs'
+      - 'scripts/workflow-process-recovery.mjs'
+      - '.github/workflows/workflow-process-recovery.yml'
+permissions:
+  contents: read
+jobs:
+  worker-interruption:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: foundry
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: foundry_recovery
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U foundry -d foundry_recovery"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://foundry:fixture-only@127.0.0.1:5432/foundry_recovery
+      FOUNDRY_RECOVERY_ISOLATED_DB: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: node scripts/workflow-process-recovery.mjs
