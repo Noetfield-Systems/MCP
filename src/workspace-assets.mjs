@@ -24,13 +24,13 @@ export async function retrieveProjectKnowledge(owner,projectId,prompt){
   candidate AS (SELECT d.id,d.name,d.content,d.updated_at FROM chat_project_documents d,target
    WHERE d.owner_id=$1 AND d.project_id=$2 AND to_tsvector('simple',d.name||' '||d.content) @@ target.query
    ORDER BY ts_rank_cd(to_tsvector('simple',d.name||' '||d.content),target.query) DESC,d.updated_at DESC LIMIT 20),
-  chunks AS (SELECT d.id,d.name,d.updated_at,offsets.start AS offset,substring(d.content FROM offsets.start FOR 4000) AS content FROM candidate d
+  chunks AS (SELECT d.id,d.name,d.updated_at,offsets.start AS chunk_offset,substring(d.content FROM offsets.start FOR 4000) AS content FROM candidate d
    CROSS JOIN LATERAL generate_series(1,greatest(1,char_length(d.content)),3500) AS offsets(start)),
   scored AS (SELECT chunks.*,ts_rank_cd(to_tsvector('simple',chunks.name||' '||chunks.content),target.query) AS relevance FROM chunks,target)
-  SELECT id,name,offset,content,relevance FROM scored WHERE relevance>0 ORDER BY relevance DESC,updated_at DESC,id,offset LIMIT 5`,[owner,projectId,query])).rows;
+  SELECT id,name,chunk_offset AS "offset",content,relevance FROM scored WHERE relevance>0 ORDER BY relevance DESC,updated_at DESC,id,chunk_offset LIMIT 5`,[owner,projectId,query])).rows;
   if(ranked.length)return {documents:ranked,mode:'keyword_ranked'};
  }
- const recent=(await q('SELECT id,name,1 AS offset,left(content,4000) AS content FROM chat_project_documents WHERE owner_id=$1 AND project_id=$2 ORDER BY updated_at DESC,id LIMIT 5',[owner,projectId])).rows;
+ const recent=(await q('SELECT id,name,1 AS "offset",left(content,4000) AS content FROM chat_project_documents WHERE owner_id=$1 AND project_id=$2 ORDER BY updated_at DESC,id LIMIT 5',[owner,projectId])).rows;
  return {documents:recent,mode:recent.length?'recent_fallback':'none'};
 }
 export function contextMessages({project,agent,documents=[]}){
