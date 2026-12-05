@@ -87,8 +87,8 @@ export function nativeChatRouter(){
  r.post('/',async(req,res)=>{
   const project=req.body?.project_id??null,agent=req.body?.agent_id??null,owner=req.user.id;
   if((project!==null&&!validId(project))||(agent!==null&&!validId(agent)))return fail(res,400,'INVALID_CONTEXT');
-  if(project&&!(await q('SELECT 1 FROM chat_projects WHERE id=$1 AND owner_id=$2',[project,owner])).rowCount)return fail(res,404,'PROJECT_NOT_FOUND');
-  if(agent){const a=(await q('SELECT project_id FROM chat_agents WHERE id=$1 AND owner_id=$2',[agent,owner])).rows[0];if(!a)return fail(res,404,'AGENT_NOT_FOUND');if(a.project_id&&a.project_id!==project)return fail(res,409,'AGENT_PROJECT_MISMATCH')}
+  if(project&&!(await q('SELECT 1 FROM chat_projects WHERE id=$1 AND owner_id=$2 AND archived_at IS NULL',[project,owner])).rowCount)return fail(res,404,'PROJECT_NOT_FOUND');
+  if(agent){const a=(await q('SELECT project_id FROM chat_agents WHERE id=$1 AND owner_id=$2 AND archived_at IS NULL',[agent,owner])).rows[0];if(!a)return fail(res,404,'AGENT_NOT_FOUND');if(a.project_id&&a.project_id!==project)return fail(res,409,'AGENT_PROJECT_MISMATCH')}
   const {rows}=await q("INSERT INTO chat_conversations(id,owner_id,project_id,agent_id) VALUES($1,$2,$3,$4) RETURNING id,title,updated_at,messages,project_id,agent_id",[randomUUID(),owner,project,agent]);
   res.status(201).json({conversation:rows[0]});
  });
@@ -164,7 +164,7 @@ export function nativeChatRouter(){
    }
    if(!answer.trim())throw Error('EMPTY_PROVIDER_RESPONSE');
    if(signal.aborted)throw Error('CANCELLED');
-   const next=[...history,{role:'user',content:input.prompt},{role:'assistant',content:answer,provider:input.provider,model:input.model,observed_model:observedModel,usage,tools:augmented.receipts,context:{agent:context.agent,project:context.project,documents:context.documents}}];
+   const next=[...history,{role:'user',content:input.prompt},{role:'assistant',content:answer,provider:input.provider,model:input.model,observed_model:observedModel,usage,tools:augmented.receipts,context:{agent:context.agent,project:context.project,documents:context.documents,retrieval:context.retrieval}}];
    const saved=await q("UPDATE chat_conversations SET messages=$4::jsonb,title=CASE WHEN title='New conversation' THEN $5 ELSE title END,updated_at=now(),run_id=NULL,running_until=NULL WHERE id=$1 AND owner_id=$2 AND run_id=$3 RETURNING id",[id,owner,run,JSON.stringify(next),input.prompt.slice(0,80)]);
    if(!saved.rowCount)throw Error('SAVE_FAILED');
    event('done',{usage,observed_model:observedModel});res.end();
