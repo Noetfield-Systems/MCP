@@ -248,7 +248,12 @@ try{
  assert.equal(await page.locator('.growth-bridge-card').count(),3,'real business, web3 and partner paths on homepage');
  await page.locator('#auth-email').fill(email);
  await page.locator('#auth-password').fill(password);
+ await reserveOperationWindow();
+ const registration=page.waitForResponse(r=>r.url().endsWith('/api/auth/register')&&r.request().method()==='POST',{timeout:15000});
  await click('#auth-submit');
+ const registeredResponse=await registration;
+ const registrationError=registeredResponse.status()===201?'':((await registeredResponse.json().catch(()=>({}))).error||'UNKNOWN');
+ assert.equal(registeredResponse.status(),201,'Studio registration HTTP '+registeredResponse.status()+' '+registrationError);
  await page.locator('#studio-app').waitFor({state:'visible',timeout:15000});
  // Issue a scoped credential through Studio, then inspect the persisted grant and revoke it.
  await click('[data-panel="keys"]');
