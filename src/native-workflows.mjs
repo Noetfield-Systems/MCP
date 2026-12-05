@@ -66,9 +66,16 @@ export function workflowInput(body){
  return {name:name.trim(),nodes:out};
 }
 function boundedResult(result){const json=JSON.stringify(result);if(!json||json.length>64000)throw Error('NODE_OUTPUT_TOO_LARGE');return JSON.parse(json)}
-export async function executeWorkflow({owner,workflow,signal,open=openSource,onStep=async()=>{},shouldStop=async()=>false}){
+export async function executeWorkflow({owner,workflow,signal,open=openSource,onStep=async()=>{},shouldStop=async()=>false,checkpoints={}}){
  const validated=workflowInput(workflow),results=Object.create(null),completed=new Set();
  const graph=validated.nodes.map((n,i)=>({n,deps:new Set([...(n.dependsOn??(i?[validated.nodes[i-1].id]:[])),...refs(n.type==='mcp_read'?n.args:n.value),...refs(n.when),...(i?[validated.nodes[0].id]:[]),...(n.type==='output'?validated.nodes.slice(0,-1).map(x=>x.id):[])])}));
+ // Restore only dependency-consistent committed checkpoints from this run's immutable definition.
+ for(const {n,deps} of graph){
+  if(![...deps].every(id=>completed.has(id)))continue;
+  const step=checkpoints[n.id];
+  if(step?.status==='skipped'&&n.when){completed.add(n.id);continue}
+  if(step?.status==='succeeded'&&own(step,'output')){results[n.id]=boundedResult(step.output);completed.add(n.id)}
+ }
  const executeNode=async n=>{
   if(signal.aborted||await shouldStop())throw Error('WORKFLOW_CANCELLED');
   if(n.when){
@@ -144,32 +151,52 @@ export async function initWorkflows(){
  output jsonb,error text,started_at timestamptz NOT NULL DEFAULT now(),finished_at timestamptz,
  expires_at timestamptz NOT NULL DEFAULT now()+interval '120 seconds',
  FOREIGN KEY(workflow_id,owner_id) REFERENCES native_workflows(id,owner_id) ON DELETE CASCADE);
+ ALTER TABLE native_workflow_runs ADD COLUMN IF NOT EXISTS lease_id uuid;
+ ALTER TABLE native_workflow_runs ADD COLUMN IF NOT EXISTS recovery_attempts integer NOT NULL DEFAULT 0;
  CREATE UNIQUE INDEX IF NOT EXISTS native_workflow_one_run ON native_workflow_runs(owner_id) WHERE status='running';
  CREATE INDEX IF NOT EXISTS native_workflow_history ON native_workflow_runs(owner_id,workflow_id,started_at DESC);`);
 }
-async function reap(owner){await q("UPDATE native_workflow_runs SET status='interrupted',error='RUN_LEASE_EXPIRED',finished_at=now() WHERE owner_id=$1 AND status='running' AND expires_at<now()",[owner])}
+async function reap(owner){await q("UPDATE native_workflow_runs SET status=CASE WHEN cancel_requested THEN 'cancelled' ELSE 'interrupted' END,error='RUN_LEASE_EXPIRED',finished_at=now() WHERE owner_id=$1 AND status='running' AND expires_at<now() AND (cancel_requested OR recovery_attempts>=2)",[owner])}
+async function executeReceipt({owner,run,lease,definition,steps={},event=()=>{}}){
+ const signal=AbortSignal.timeout(90000);let outcome='failed',error=null,output=null;
+ try{output=await executeWorkflow({owner,workflow:definition,checkpoints:steps,signal,shouldStop:async()=>{const x=(await q('SELECT status,cancel_requested FROM native_workflow_runs WHERE id=$1 AND owner_id=$2 AND lease_id=$3',[run,owner,lease])).rows[0];return !x||x.status!=='running'||x.cancel_requested},onStep:async(n,step)=>{const saved=await q("UPDATE native_workflow_runs SET steps=jsonb_set(steps,ARRAY[$3],$4::jsonb,true) WHERE id=$1 AND owner_id=$2 AND lease_id=$5 AND status='running'",[run,owner,n.id,JSON.stringify(step),lease]);if(!saved.rowCount)throw Error('RUN_NOT_ACTIVE');event('step',{node:n.id,status:step.status})}});outcome='succeeded'}
+ catch(e){error=errorCode(e);outcome=error==='WORKFLOW_CANCELLED'?'cancelled':'failed'}
+ const saved=await q("UPDATE native_workflow_runs SET status=CASE WHEN cancel_requested THEN 'cancelled' ELSE $3 END,error=$4,output=CASE WHEN cancel_requested THEN NULL ELSE $5::jsonb END,finished_at=now() WHERE id=$1 AND owner_id=$2 AND lease_id=$6 AND status='running' RETURNING status,error",[run,owner,outcome,error,JSON.stringify(output),lease]).catch(()=>null);
+ if(saved?.rowCount)event('done',{id:run,status:saved.rows[0].status,error:saved.rows[0].error});else event('error',{error:'RUN_FINAL_STATE_UNCONFIRMED'});
+ return saved?.rows[0]||null;
+}
+let recoveryBusy=false;
+export async function recoverExpiredWorkflow(){
+ if(recoveryBusy)return;recoveryBusy=true;
+ try{
+ await q("UPDATE native_workflow_runs SET status=CASE WHEN cancel_requested THEN 'cancelled' ELSE 'interrupted' END,error='RUN_LEASE_EXPIRED',finished_at=now() WHERE status='running' AND expires_at<now() AND (cancel_requested OR recovery_attempts>=2)");
+ const lease=randomUUID();
+ const x=(await q("WITH candidate AS (SELECT id FROM native_workflow_runs WHERE status='running' AND expires_at<now() AND NOT cancel_requested AND recovery_attempts<2 ORDER BY expires_at LIMIT 1 FOR UPDATE SKIP LOCKED) UPDATE native_workflow_runs r SET lease_id=$1,expires_at=now()+interval '120 seconds',recovery_attempts=recovery_attempts+1 FROM candidate WHERE r.id=candidate.id RETURNING r.id,r.owner_id,r.definition,r.steps",[lease])).rows[0];
+ if(x)await executeReceipt({owner:x.owner_id,run:x.id,lease,definition:x.definition,steps:x.steps});
+ }finally{recoveryBusy=false}
+}
+export function startWorkflowRecovery(){const tick=()=>recoverExpiredWorkflow().catch(()=>console.warn('workflow_recovery_failed'));const timer=setInterval(tick,10000);timer.unref();void tick();return timer}
+
 export function workflowRouter(){
  const r=express.Router();r.use(requireAuth,(_req,res,next)=>{res.set('Cache-Control','no-store');next()});
  r.get('/',async(req,res)=>res.json({workflows:(await q('SELECT id,name,nodes,version,updated_at FROM native_workflows WHERE owner_id=$1 ORDER BY updated_at DESC LIMIT 100',[req.user.id])).rows}));
  r.post('/',async(req,res)=>{let w;try{w=workflowInput(req.body)}catch(e){return fail(res,400,errorCode(e))}const {rows}=await q('INSERT INTO native_workflows(id,owner_id,name,nodes) VALUES($1,$2,$3,$4::jsonb) RETURNING id,name,nodes,version',[randomUUID(),req.user.id,w.name,JSON.stringify(w.nodes)]);res.status(201).json({workflow:rows[0]})});
- r.get('/runs/:runId',async(req,res)=>{if(!uuid.test(req.params.runId))return fail(res,404,'RUN_NOT_FOUND');await reap(req.user.id);const {rows}=await q('SELECT id,workflow_id,workflow_version,definition,status,cancel_requested,steps,output,error,started_at,finished_at FROM native_workflow_runs WHERE owner_id=$1 AND id=$2',[req.user.id,req.params.runId]);return rows.length?res.json({run:rows[0]}):fail(res,404,'RUN_NOT_FOUND')});
+ r.get('/runs/:runId',async(req,res)=>{if(!uuid.test(req.params.runId))return fail(res,404,'RUN_NOT_FOUND');await reap(req.user.id);const {rows}=await q('SELECT id,workflow_id,workflow_version,definition,status,cancel_requested,steps,output,error,started_at,finished_at,recovery_attempts FROM native_workflow_runs WHERE owner_id=$1 AND id=$2',[req.user.id,req.params.runId]);return rows.length?res.json({run:rows[0]}):fail(res,404,'RUN_NOT_FOUND')});
  r.post('/runs/:runId/cancel',async(req,res)=>{if(!uuid.test(req.params.runId))return fail(res,404,'RUN_NOT_FOUND');const x=await q("UPDATE native_workflow_runs SET cancel_requested=true WHERE owner_id=$1 AND id=$2 AND status='running'",[req.user.id,req.params.runId]);return x.rowCount?res.json({cancel_requested:true}):fail(res,409,'RUN_NOT_ACTIVE')});
+ r.post('/runs/:runId/resume',async(req,res)=>{if(!uuid.test(req.params.runId))return fail(res,404,'RUN_NOT_FOUND');const owner=req.user.id,lease=randomUUID();await reap(owner);let x;try{x=(await q("UPDATE native_workflow_runs SET status='running',lease_id=$3,expires_at=now()+interval '120 seconds',recovery_attempts=recovery_attempts+1,finished_at=NULL,error=NULL WHERE id=$1 AND owner_id=$2 AND status IN ('failed','interrupted') AND NOT cancel_requested AND recovery_attempts<2 RETURNING id,definition,steps",[req.params.runId,owner,lease])).rows[0]}catch(e){if(e.code==='23505')return fail(res,409,'WORKFLOW_ALREADY_RUNNING');throw e}if(!x)return fail(res,409,'RUN_NOT_RESUMABLE');res.status(202).json({id:x.id,status:'running'});void executeReceipt({owner,run:x.id,lease,definition:x.definition,steps:x.steps}).catch(()=>console.warn('workflow_resume_failed'))});
  r.post('/discover',async(req,res)=>{const source=req.body?.source;if(!validSource(source)||!source||source==='none')return fail(res,400,'INVALID_SOURCE');let adapter;try{adapter=await openSource(req.user.id,source,AbortSignal.timeout(20000));res.json({tools:adapter.tools.map(t=>({name:t.name,description:t.description,inputSchema:t.inputSchema})),discovery_only:true})}catch(e){return fail(res,502,errorCode(e))}finally{if(adapter)await adapter.close()}});
  r.post('/generate',async(req,res)=>{try{const workflow=await generateDraft(req.user.id,req.body);res.json({workflow,generated:true,executed:false})}catch(e){return fail(res,502,errorCode(e))}});
  r.use('/:id',(req,res,next)=>uuid.test(req.params.id)?next():fail(res,404,'WORKFLOW_NOT_FOUND'));
  r.patch('/:id',async(req,res)=>{let w;try{w=workflowInput(req.body)}catch(e){return fail(res,400,errorCode(e))}const v=req.body?.version;if(!Number.isInteger(v)||v<1)return fail(res,400,'INVALID_VERSION');const {rows}=await q('UPDATE native_workflows SET name=$3,nodes=$4::jsonb,version=version+1,updated_at=now() WHERE owner_id=$1 AND id=$2 AND version=$5 RETURNING id,name,nodes,version',[req.user.id,req.params.id,w.name,JSON.stringify(w.nodes),v]);return rows.length?res.json({workflow:rows[0]}):fail(res,409,'WORKFLOW_CHANGED_OR_NOT_FOUND')});
  r.get('/:id/runs',async(req,res)=>{await reap(req.user.id);res.json({runs:(await q('SELECT id,workflow_version,status,error,started_at,finished_at FROM native_workflow_runs WHERE owner_id=$1 AND workflow_id=$2 ORDER BY started_at DESC LIMIT 30',[req.user.id,req.params.id])).rows})});
  // Allocate an owner-bound receipt, then execute only upon explicit request.
- r.post('/:id/runs',async(req,res)=>{const owner=req.user.id;await reap(owner);const w=(await q('SELECT id,name,nodes,version FROM native_workflows WHERE owner_id=$1 AND id=$2',[owner,req.params.id])).rows[0];if(!w)return fail(res,404,'WORKFLOW_NOT_FOUND');const run=randomUUID();try{await q("INSERT INTO native_workflow_runs(id,owner_id,workflow_id,workflow_version,definition,status) VALUES($1,$2,$3,$4,$5::jsonb,'running')",[run,owner,w.id,w.version,JSON.stringify({name:w.name,nodes:w.nodes})])}catch(e){if(e.code==='23505')return fail(res,409,'WORKFLOW_ALREADY_RUNNING');throw e}
- // A browser/network disconnect is not an explicit cancellation. Keep the existing bounded read-only execution alive and persist its result for history readback.
- const signal=AbortSignal.timeout(90000);
+ r.post('/:id/runs',async(req,res)=>{const owner=req.user.id;await reap(owner);const w=(await q('SELECT id,name,nodes,version FROM native_workflows WHERE owner_id=$1 AND id=$2',[owner,req.params.id])).rows[0];if(!w)return fail(res,404,'WORKFLOW_NOT_FOUND');const run=randomUUID(),lease=randomUUID();try{await q("INSERT INTO native_workflow_runs(id,owner_id,workflow_id,workflow_version,definition,status,lease_id) VALUES($1,$2,$3,$4,$5::jsonb,'running',$6)",[run,owner,w.id,w.version,JSON.stringify({name:w.name,nodes:w.nodes}),lease])}catch(e){if(e.code==='23505')return fail(res,409,'WORKFLOW_ALREADY_RUNNING');throw e}
+ // The response is an observation channel, not the run's execution owner.
  res.set({'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'no-store','X-Accel-Buffering':'no'});res.flushHeaders();
  const event=(type,data)=>{if(!res.destroyed)res.write('data: '+JSON.stringify({type,...data})+'\n\n')};
  event('run',{id:run});
- let outcome='failed',error=null,output=null;
- try{output=await executeWorkflow({owner,workflow:w,signal,shouldStop:async()=>{const x=(await q('SELECT status,cancel_requested FROM native_workflow_runs WHERE id=$1 AND owner_id=$2',[run,owner])).rows[0];return !x||x.status!=='running'||x.cancel_requested},onStep:async(n,step)=>{const saved=await q("UPDATE native_workflow_runs SET steps=jsonb_set(steps,ARRAY[$3],$4::jsonb,true) WHERE id=$1 AND owner_id=$2 AND status='running'",[run,owner,n.id,JSON.stringify(step)]);if(!saved.rowCount)throw Error('RUN_NOT_ACTIVE');event('step',{node:n.id,status:step.status})}});outcome='succeeded'}
- catch(e){error=errorCode(e);outcome=signal.aborted||error==='WORKFLOW_CANCELLED'?'cancelled':'failed'}
- finally{const saved=await q("UPDATE native_workflow_runs SET status=CASE WHEN cancel_requested THEN 'cancelled' ELSE $3 END,error=$4,output=CASE WHEN cancel_requested THEN NULL ELSE $5::jsonb END,finished_at=now() WHERE id=$1 AND owner_id=$2 AND status='running' RETURNING status,error",[run,owner,outcome,error,JSON.stringify(output)]).catch(()=>null);if(saved?.rowCount)event('done',{id:run,status:saved.rows[0].status,error:saved.rows[0].error});else event('error',{error:'RUN_FINAL_STATE_UNCONFIRMED'});if(!res.destroyed)res.end()}
+ try{await executeReceipt({owner,run,lease,definition:w,event})}finally{if(!res.destroyed)res.end()}
+
  });
  return r;
 }
