@@ -3,7 +3,7 @@ import {mkdir,readFile,stat} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import path from 'node:path';
 import {chromium} from 'playwright';
-const routes=['/','/solutions','/providers','/readiness','/blueprints','/web3','/collaborate','/marketplace','/channel','/agency','/launch','/passport','/doctor','/lab','/connect','/developers','/team','/oauth','/operator','/order','/privacy','/commerce','/account.html','/judgeme.html','/email-auth.html','/google-workspace','/workspace','/design-system','/chat','/workspace-assets','/workflows'];
+const routes=['/','/solutions','/providers','/readiness','/blueprints','/web3','/collaborate','/marketplace','/channel','/agency','/launch','/passport','/doctor','/lab','/connect','/developers','/team','/oauth','/operator','/order','/privacy','/commerce','/account.html','/judgeme.html','/email-auth.html','/google-workspace','/workspace','/design-system','/chat','/workspace-assets','/workflows','/signin'];
 let server,base=process.env.FOUNDRY_BASE_URL;
 if(!base){
  const dir=path.resolve('public'),mime={'.html':'text/html','.css':'text/css','.js':'application/javascript','.mjs':'application/javascript','.json':'application/json','.svg':'image/svg+xml','.png':'image/png'};
@@ -30,6 +30,7 @@ try{
  await page.goto(base+'/google-workspace');await page.waitForFunction(()=>document.body.dataset.theme==='light');assert.equal(await page.locator('html').getAttribute('data-foundry-preference'),'system');await page.emulateMedia({colorScheme:'dark'});await page.waitForFunction(()=>document.body.dataset.theme==='dark');
  await page.locator('#theme-toggle').click();await page.locator('[data-appearance-choice=light]').click();await page.waitForFunction(()=>document.body.dataset.theme==='light');await page.emulateMedia({colorScheme:'dark'});assert.equal(await page.locator('html').getAttribute('data-foundry-theme'),'light');await page.goto(base+'/');
  assert.equal(await page.locator('html').getAttribute('data-foundry-preference'),'light');console.log('APPEARANCE_LIGHT_DARK_SYSTEM_LIVE_MEDIA_AND_PERSISTENCE_PASS');
+ await page.goto(base+'/signin');await page.locator('#signin-form').waitFor();await page.locator('#auth-switch').click();assert.equal(await page.locator('#auth-password').getAttribute('autocomplete'),'new-password');await page.locator('#auth-switch').click();assert.equal(await page.locator('#auth-password').getAttribute('autocomplete'),'current-password');
  await page.goto(base+'/chat');await page.waitForSelector('#composer');assert.equal(await page.locator('#send').isDisabled(),true);assert.equal(await page.locator('#export').isDisabled(),true);
  await page.locator('[data-chat-prompt][data-source=public]').click();assert.match(await page.locator('#prompt').inputValue(),/MCP integrations/);assert.equal(await page.locator('#tool-source').inputValue(),'public');await page.locator('#prompt').fill('');await page.locator('#tool-source').selectOption('none');assert.equal(await page.locator('.chat-top-actions .fd-controls').count(),1);await page.locator('#sidebar-toggle').click();assert.equal(await page.locator('#chat-sidebar').isVisible(),false);await page.locator('#sidebar-toggle').click();assert.equal(await page.locator('#chat-sidebar').isVisible(),true);
  await page.locator('#provider-settings summary').click();assert.equal(await page.locator('#provider-settings').evaluate(el=>el.open),true);await page.locator('#provider-settings summary').click();
@@ -61,7 +62,7 @@ try{
      if(a.heading!==null)assert.ok(a.heading>=4.5,'heading contrast '+JSON.stringify(a));
      for(const ratio of a.controls)assert.ok(ratio>=4.5,'shell contrast '+JSON.stringify(a));
      records.push({route,mode,width,status:'pass'});
-     if(['/','/marketplace','/developers','/commerce','/judgeme.html','/account.html','/google-workspace','/workspace','/chat','/workspace-assets','/workflows'].includes(route))await page.screenshot({path:'artifacts/platform-'+mode+'-'+width+'-'+(route.slice(1).replace(/[^a-z0-9-]/gi,'-')||'home')+'.png',animations:'disabled'});
+     if(['/','/marketplace','/developers','/commerce','/judgeme.html','/account.html','/google-workspace','/workspace','/chat','/workspace-assets','/workflows','/signin'].includes(route))await page.screenshot({path:'artifacts/platform-'+mode+'-'+width+'-'+(route.slice(1).replace(/[^a-z0-9-]/gi,'-')||'home')+'.png',animations:'disabled'});
     }catch(e){issues.push({route,mode,width,error:String(e.message).slice(0,600)})}
    }
   }
