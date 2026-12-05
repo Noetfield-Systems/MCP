@@ -1,0 +1,20 @@
+name: Ordinary customer Managed AI and generated workflow
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/live-customer-workflow.mjs'
+      - '.github/workflows/customer-workflow-qualification.yml'
+permissions:
+  contents: read
+jobs:
+  ordinary-customer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/live-customer-workflow.mjs

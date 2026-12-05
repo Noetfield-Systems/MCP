@@ -164,7 +164,7 @@ export async function initWorkflows(){
  CREATE INDEX IF NOT EXISTS native_workflow_due ON native_workflow_triggers(next_at) WHERE enabled AND kind='schedule';`);
 }
 async function reap(owner){await q("UPDATE native_workflow_runs SET status=CASE WHEN cancel_requested THEN 'cancelled' ELSE 'interrupted' END,error='RUN_LEASE_EXPIRED',finished_at=now() WHERE owner_id=$1 AND status='running' AND expires_at<now() AND (cancel_requested OR recovery_attempts>=2)",[owner])}
-async function executeReceipt({owner,run,lease,definition,steps={},event=()=>{}}){
+export async function executeReceipt({owner,run,lease,definition,steps={},event=()=>{}}){
  const signal=AbortSignal.timeout(90000);let outcome='failed',error=null,output=null;
  try{output=await executeWorkflow({owner,workflow:definition,checkpoints:steps,signal,shouldStop:async()=>{const x=(await q('SELECT status,cancel_requested FROM native_workflow_runs WHERE id=$1 AND owner_id=$2 AND lease_id=$3',[run,owner,lease])).rows[0];return !x||x.status!=='running'||x.cancel_requested},onStep:async(n,step)=>{const saved=await q("UPDATE native_workflow_runs SET steps=jsonb_set(steps,ARRAY[$3],$4::jsonb,true) WHERE id=$1 AND owner_id=$2 AND lease_id=$5 AND status='running'",[run,owner,n.id,JSON.stringify(step),lease]);if(!saved.rowCount)throw Error('RUN_NOT_ACTIVE');event('step',{node:n.id,status:step.status})}});outcome='succeeded'}
  catch(e){error=errorCode(e);outcome=error==='WORKFLOW_CANCELLED'?'cancelled':'failed'}
