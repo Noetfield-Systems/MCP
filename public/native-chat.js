@@ -2,8 +2,12 @@ const $=id=>document.getElementById(id),base='/api/chat';
 let managedAvailable=false;
 let assetProjects=[],assetAgents=[],selectedProject=null,selectedAgent=null;
 const query=new URLSearchParams(location.search);
-async function assets(){const get=async p=>{const r=await fetch('/api/workspace-assets/'+p,{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error('WORKSPACE_ASSETS_UNAVAILABLE');return r.json()};const [p,a]=await Promise.all([get('projects'),get('agents')]);assetProjects=p.projects;assetAgents=a.agents;}
-function bindContext(projectId,agentId){const a=assetAgents.find(x=>x.id===agentId),p=assetProjects.find(x=>x.id===projectId);if(agentId&&!a||projectId&&!p)throw Error('WORKSPACE_CONTEXT_NOT_FOUND');selectedAgent=a||null;selectedProject=p||null;if(a){$('provider').value=a.provider;$('model').value=a.model;$('tool-source').value=a.source;$('tool-consent').hidden=a.source==='none';$('key').value='';} $('context-label').textContent=[p?.name,a? a.name+' · v'+a.version:null].filter(Boolean).join(' / ')||'Personal chat';$('context-disclosure').hidden=!p&&!a;controls();}
+async function assets(){const get=async p=>{const r=await fetch('/api/workspace-assets/'+p,{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error('WORKSPACE_ASSETS_UNAVAILABLE');return r.json()};const [p,a]=await Promise.all([get('projects'),get('agents')]);assetProjects=p.projects.filter(x=>!x.archived_at);assetAgents=a.agents.filter(x=>!x.archived_at);refreshContextOptions();}
+function refreshContextOptions(){for(const [id,items,label] of [['chat-project',assetProjects,'No project'],['chat-agent',assetAgents,'General assistant']]){$(id).replaceChildren(new Option(label,''),...items.map(x=>new Option(x.name,x.id)))}syncContextOptions()}
+function syncContextOptions(){$('chat-project').value=selectedProject?.id||'';$('chat-agent').value=selectedAgent?.id||'';}
+function changeContext(){if(!account||controller)return;const a=assetAgents.find(x=>x.id===$('chat-agent').value),pid=a?.project_id||$('chat-project').value;const p=new URLSearchParams();if(pid)p.set('project',pid);if(a)p.set('agent',a.id);location.assign('/chat'+(p.size?'?'+p:''))}
+$('chat-agent').onchange=changeContext;$('chat-project').onchange=()=>{$('chat-agent').value='';changeContext()};$('signin').href='/signin?next='+encodeURIComponent(location.pathname+location.search);
+function bindContext(projectId,agentId){const a=assetAgents.find(x=>x.id===agentId),p=assetProjects.find(x=>x.id===projectId);if(agentId&&!a||projectId&&!p)throw Error('WORKSPACE_CONTEXT_NOT_FOUND');selectedAgent=a||null;selectedProject=p||null;syncContextOptions();if(a){$('provider').value=a.provider;$('model').value=a.model;$('tool-source').value=a.source;$('tool-consent').hidden=a.source==='none';$('key').value='';} $('context-label').textContent=[p?.name,a? a.name+' · v'+a.version:null].filter(Boolean).join(' / ')||'Personal chat';$('context-disclosure').hidden=!p&&!a;controls();}
 
 let account=false,current=null,controller=null,loadSerial=0,providerBusy=false,providerSerial=0,conversationSnapshot=null;
 const compactScreen=matchMedia('(max-width:780px)');
@@ -13,7 +17,7 @@ compactScreen.addEventListener('change',e=>setSidebar(!e.matches));
 $('sidebar-toggle').onclick=()=>setSidebar($('sidebar-toggle').getAttribute('aria-expanded')!=='true');
 if(matchMedia('(max-width:780px)').matches)setSidebar(false);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&matchMedia('(max-width:780px)').matches)setSidebar(false)});
-$('messages').addEventListener('click',e=>{const button=e.target.closest('[data-chat-prompt]');if(!button||controller)return;$('prompt').value=button.dataset.chatPrompt;$('tool-source').value=button.dataset.source||'none';$('tool-source').dispatchEvent(new Event('change'));$('prompt').focus();});
+$('messages').addEventListener('click',e=>{const button=e.target.closest('[data-chat-prompt]');if(!button||controller)return;$('prompt').value=button.dataset.chatPrompt;if(!selectedAgent){$('tool-source').value=button.dataset.source||'none';$('tool-source').dispatchEvent(new Event('change'));}$('prompt').focus();});
 const selectedProvider=()=>$('provider').value;
 const providerStatus=msg=>$('provider-state').textContent=msg;
 $('tool-source').onchange=()=>$('tool-consent').hidden=$('tool-source').value==='none';
@@ -33,7 +37,7 @@ async function api(path='',method='GET',body){
  if(!res.ok)throw Error(json.error||'REQUEST_FAILED');
  return json;
 }
-function controls(){const busy=!!controller||providerBusy,managed=$('provider').value==='managed';$('attach-file').disabled=busy;$('provider-settings').hidden=managed;$('managed-notice').hidden=!managed;$('new').disabled=!account||busy;$('rename').disabled=!current||busy;$('delete').disabled=!current||busy;$('export').disabled=!current||busy;$('send').disabled=!account||busy||(managed&&!managedAvailable);$('stop').disabled=!controller;for(const id of ['connect-provider','discover-models','revoke-provider','provider'])$(id).disabled=!account||busy;for(const b of $('history').querySelectorAll('button'))b.disabled=busy;for(const id of ['provider','model','tool-source'])$(id).disabled=!account||busy||!!selectedAgent||(id==='model'&&managed);}
+function controls(){const busy=!!controller||providerBusy,managed=$('provider').value==='managed';$('attach-file').disabled=busy;$('provider-settings').hidden=managed;$('managed-notice').hidden=!managed;$('new').disabled=!account||busy;$('chat-project').disabled=!account||busy;$('chat-agent').disabled=!account||busy;$('rename').disabled=!current||busy;$('delete').disabled=!current||busy;$('export').disabled=!current||busy;$('send').disabled=!account||busy||(managed&&!managedAvailable);$('stop').disabled=!controller;for(const id of ['connect-provider','discover-models','revoke-provider','provider'])$(id).disabled=!account||busy;for(const b of $('history').querySelectorAll('button'))b.disabled=busy;for(const id of ['provider','model','tool-source'])$(id).disabled=!account||busy||!!selectedAgent||(id==='model'&&managed);}
 function renderMessageText(container,text){
  container.replaceChildren();
  const lines=String(text||'').split('\n');let code=null,block=null;

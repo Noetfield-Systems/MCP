@@ -1,0 +1,6 @@
+import {continuation,identityApi,authError} from './identity.js';
+const $=id=>document.getElementById(id);let register=new URLSearchParams(location.search).get('mode')==='register',busy=false;
+function mode(){ $('auth-heading').textContent=register?'Create your Foundry account':'Sign in to Foundry';$('auth-description').textContent=register?'Start with your own AI workspace.':'Continue to your AI workspace.';$('auth-password').autocomplete=register?'new-password':'current-password';$('auth-password').minLength=register?12:0;$('auth-submit').textContent=register?'Create account':'Sign in';$('auth-switch').textContent=register?'Already have an account? Sign in':'New to Foundry? Create an account';}
+mode();$('auth-switch').onclick=()=>{if(busy)return;register=!register;mode();$('auth-feedback').textContent=''};
+$('signin-form').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;$('auth-submit').disabled=true;$('auth-feedback').textContent='Connecting…';try{await identityApi('/api/auth/'+(register?'register':'login'),'POST',{email:$('auth-email').value,password:$('auth-password').value});location.assign(continuation())}catch(e){$('auth-feedback').textContent=authError(e.message)}finally{busy=false;$('auth-submit').disabled=false}};
+identityApi('/api/me').then(()=>location.assign(continuation())).catch(()=>{});

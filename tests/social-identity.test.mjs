@@ -9,3 +9,5 @@ test('Google branded callback can be set independently of GitHub and legacy publ
  try{Object.assign(process.env,values);assert.equal(providerConfig('google').callback,'https://mcp.noetfield.com/api/auth/social/google/callback');assert.equal(providerConfig('github').callback,'https://legacy.example.com/api/auth/social/github/callback');}
  finally{for(const [k,v] of Object.entries(prior)){if(v===undefined)delete process.env[k];else process.env[k]=v;}}
 });
+
+test('AI workspace return targets are same-origin and restrict context keys',()=>{assert.equal(safeReturn('/chat'),'/chat');assert.equal(safeReturn('/chat?agent=12345678-1234-1234-1234-123456789abc&next=https://evil.example'),'/chat?agent=12345678-1234-1234-1234-123456789abc');assert.equal(safeReturn('/workflows?redirect=//evil.example'),'/workflows');assert.equal(safeReturn('//evil.example/chat'),'/#studio')});
