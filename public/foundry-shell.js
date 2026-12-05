@@ -3,31 +3,32 @@
  'use strict';
  const root=document.documentElement,KEY='foundry-theme-v4',legacy='foundry-workspace-theme';
  const media=matchMedia('(prefers-color-scheme: light)');
- const get=()=>{try{const t=localStorage.getItem(KEY)||localStorage.getItem(legacy);return ['light','dark','system','auto'].includes(t)?t:'system'}catch{return 'system'}};
+ const get=()=>{try{const t=localStorage.getItem(KEY)||localStorage.getItem(legacy);return ['light','dark','system','auto'].includes(t)?t:'light'}catch{return 'light'}};
  const system=()=>media.matches?'light':'dark';
- const STYLE='foundry-design-profile-v1',profiles={atelier:{mode:'light',canvas:'#dfe5e8'},carbon:{mode:'dark',canvas:'#151c29'},verdigris:{mode:'light',canvas:'#e1e8e1'},nocturne:{mode:'dark',canvas:'#24212e'},mist:{mode:'light',canvas:'#b8c5ce'}};
+ const STYLE='foundry-design-profile-v1',profiles={atelier:{mode:'light',canvas:'#eae6de'},porcelain:{mode:'light',canvas:'#dfe5e8'},carbon:{mode:'dark',canvas:'#151c29'},verdigris:{mode:'light',canvas:'#e1e8e1'},nocturne:{mode:'dark',canvas:'#24212e'},mist:{mode:'light',canvas:'#b8c5ce'}};
  const standard=mode=>mode==='light'?'atelier':'carbon';
  const preferred=mode=>{try{const id=localStorage.getItem(STYLE);if(Object.hasOwn(profiles,id)&&profiles[id].mode===mode)return id}catch{}return standard(mode)};
  let preference=get();
  function apply(theme,save=false,profile){
   preference=['light','dark','system','auto'].includes(theme)?theme:'system';
-  const t=preference==='system'?'light':preference==='auto'?system():preference,id=preference==='system'?'mist':preference==='auto'?standard(t):Object.hasOwn(profiles,profile)&&profiles[profile].mode===t&&profile!=='mist'?profile:preferred(t);
+  const followsDevice=preference==='system'||preference==='auto';
+  const t=followsDevice?system():preference,id=followsDevice?standard(t):Object.hasOwn(profiles,profile)&&profiles[profile].mode===t?profile:preferred(t);
   root.dataset.foundryPreference=preference;root.dataset.foundryTheme=t;root.dataset.foundryStyle=id;root.style.colorScheme=t;
   if(document.body?.classList.contains('gw'))document.body.dataset.theme=t;
   const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=profiles[id].canvas;
   if(save)try{localStorage.setItem(KEY,preference);localStorage.setItem(legacy,preference);if(preference==='system'||preference==='auto')localStorage.removeItem(STYLE);else localStorage.setItem(STYLE,id)}catch{}
   document.querySelectorAll('[data-fd-theme],#theme-toggle').forEach(b=>{b.setAttribute('aria-label','Appearance: '+preference.charAt(0).toUpperCase()+preference.slice(1));b.title=b.getAttribute('aria-label');b.innerHTML=(preference==='system'||preference==='auto')?monitor:t==='light'?sun:moon});
-  document.querySelectorAll('[data-appearance-choice]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.appearanceChoice===preference)));
+  document.querySelectorAll('[data-appearance-choice]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.appearanceChoice===(followsDevice?'system':id===standard(t)?t:id))));
   window.dispatchEvent(new CustomEvent('foundry:theme',{detail:{mode:t,id,preference}}));
  }
  function choose(mode){if(!['light','dark','system','auto'].includes(mode))return false;apply(mode,true,(mode==='system'||mode==='auto')?undefined:standard(mode));return true}
- window.FoundryDesign=Object.freeze({select(id){if(!Object.hasOwn(profiles,id))return false;apply(id==='mist'?'system':profiles[id].mode,true,id);return true},setAppearance:choose,current(){return {mode:root.dataset.foundryTheme,id:root.dataset.foundryStyle,preference}}});
+ window.FoundryDesign=Object.freeze({select(id){if(!Object.hasOwn(profiles,id))return false;apply(profiles[id].mode,true,id);return true},setAppearance:choose,current(){return {mode:root.dataset.foundryTheme,id:root.dataset.foundryStyle,preference}}});
  const sun='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>';
  const moon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M20.9 13.3A9 9 0 0 1 10.7 3.1 9 9 0 1 0 20.9 13.3Z"/></svg>';
  const searchIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>';
  const monitor='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4M8 21h8"/></svg>';
  apply(preference);
- media.addEventListener('change',()=>{if(preference==='auto')apply('auto')});
+ media.addEventListener('change',()=>{if(preference==='system'||preference==='auto')apply(preference)});
  const routes=[
  ['Product discovery','/explore','Explore Foundry for individuals, businesses, teams and developers'],['Platform','/','Build, test and publish MCP servers'],['Workspace','/workspace','Manage account, connections, servers and credentials'],['AI Chat','/chat','Chat with a selected AI provider and save conversations'],['Projects','/workspace-assets#projects','Manage personal projects and knowledge'],['AI Agents','/workspace-assets#agents','Create reusable AI assistants'],['Workflow Studio','/workflows','Build and run native MCP workflows'],['Studio','/#studio','Create and manage your MCP servers'],['Marketplace','/marketplace','Browse public integration listings'],['Google Workspace','/google-workspace','Connect Google services and AI clients'],['Judge.me','/judgeme.html','Connect merchant reviews'],['Connect AI client','/connect','Installation and connection settings'],['Developer documentation','/developers','API and MCP technical reference'],['Commerce engineering','/commerce','Shopify authentication and Gadget migration'],['Solutions','/solutions','API integration solutions'],['Providers','/providers','Provider integrations'],['Readiness','/readiness','Agent readiness assessment'],['Blueprints','/blueprints','MCP implementation blueprints'],['Web3','/web3','Blockchain tools and services'],['Agency','/agency','Agency engineering'],['Channel','/channel','Partnership distribution'],['Launch','/launch','Launch intelligence'],['Evidence Passport','/passport','Server evidence and capability record'],['MCP Doctor','/doctor','Connection diagnostics'],['Verification Lab','/lab','Verification tools'],['Teams','/team','Team access'],['OAuth','/oauth','Authorization settings'],['Account','/account.html','Sign-in and account access'],['Work with us','/collaborate','Technical partnerships'],['Privacy','/privacy','Privacy and data practices']];
  function ready(){
@@ -47,8 +48,8 @@
   const heading=document.createElement('div');heading.className='fd-appearance-label';heading.textContent='Appearance';appearance.append(heading);
   let anchor=null;
   function closeAppearance(restore=false){if(!anchor)return;const last=anchor;anchor.setAttribute('aria-expanded','false');anchor=null;appearance.hidden=true;if(restore)last.focus()}
-  for(const [id,label,graphic] of [['light','Light',sun],['dark','Dark',moon],['system','System · Mist',monitor],['auto','Follow device',monitor]]){const btn=document.createElement('button');btn.type='button';btn.dataset.appearanceChoice=id;btn.setAttribute('aria-pressed',String(id===preference));btn.innerHTML=graphic+'<span>'+label+'</span><span class="fd-appearance-check" aria-hidden="true">✓</span>';btn.onclick=()=>{choose(id);closeAppearance(true)};appearance.append(btn)}
-  const note=document.createElement('p');note.textContent='System is Foundry’s balanced Mist palette. Follow device tracks OS appearance.';appearance.append(note);body.append(appearance);
+  for(const [id,label,graphic] of [['light','Original Light',sun],['dark','Dark · Carbon',moon],['mist','Mist',sun],['porcelain','Porcelain',sun],['verdigris','Verdigris',sun],['nocturne','Nocturne',moon],['system','System · Follow device',monitor]]){const btn=document.createElement('button');btn.type='button';btn.dataset.appearanceChoice=id;btn.setAttribute('aria-pressed',String(id===preference));btn.innerHTML=graphic+'<span>'+label+'</span><span class="fd-appearance-check" aria-hidden="true">✓</span>';const swatch=document.createElement('i');swatch.className='fd-theme-swatch';swatch.setAttribute('aria-hidden','true');swatch.style.background=profiles[id==='light'?'atelier':id==='dark'?'carbon':id]?.canvas||'linear-gradient(135deg,#eae6de 50%,#151c29 50%)';btn.insertBefore(swatch,btn.lastElementChild);btn.onclick=()=>{if(Object.hasOwn(profiles,id))window.FoundryDesign.select(id);else choose(id);closeAppearance(true)};appearance.append(btn)}
+  const note=document.createElement('p');note.textContent='Original Light is the default. System follows your device; all other editions are fixed.';appearance.append(note);body.append(appearance);
   function openAppearance(btn){if(anchor===btn){closeAppearance(true);return}closeAppearance();anchor=btn;btn.setAttribute('aria-expanded','true');appearance.hidden=false;const rect=btn.getBoundingClientRect(),w=appearance.offsetWidth,h=appearance.offsetHeight;appearance.style.left=Math.max(8,Math.min(innerWidth-w-8,rect.right-w))+'px';appearance.style.top=Math.max(8,rect.bottom+h+8<=innerHeight?rect.bottom+8:rect.top-h-8)+'px';appearance.querySelector('[aria-pressed=true]')?.focus()}
   function bindAppearance(btn){btn.removeAttribute('aria-pressed');btn.setAttribute('aria-expanded','false');btn.setAttribute('aria-controls','fd-appearance');btn.onclick=()=>openAppearance(btn)}
   document.addEventListener('pointerdown',e=>{if(anchor&&!appearance.contains(e.target)&&!anchor.contains(e.target))closeAppearance()});
