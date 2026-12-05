@@ -13,6 +13,9 @@ const context=await browser.newContext({viewport:{width:1440,height:900}});
 const page=await context.newPage();
 let registered=false;
 const errors=[];
+const operationTimes=[];const wait=ms=>new Promise(r=>setTimeout(r,ms));
+context.on('request',r=>{try{const u=new URL(r.url());if(u.origin===new URL(base).origin&&!(/^\/[a-z0-9_-]+\.(?:css|js|mjs|ico|png|svg|webp|woff2)$/i.test(u.pathname)&&['GET','HEAD'].includes(r.method())))operationTimes.push(Date.now())}catch{}});
+async function reserveOperationWindow(){const recent=operationTimes.filter(t=>t>Date.now()-60000);if(recent.length>=110){const delay=Math.max(0,recent[0]+60050-Date.now());if(delay){console.log('BROWSER_QA_OPERATION_BUDGET_COOLDOWN_MS '+delay);await wait(delay)}}}
 page.on('pageerror',error=>errors.push(error.message));
 page.on('response',response=>{if(response.url().endsWith('/api/auth/register')&&response.status()===201)registered=true;});
 async function click(selector){await page.locator(selector).click({timeout:15000});}
@@ -384,6 +387,8 @@ try{
  }
  await page.screenshot({path:'artifacts/judgeme-desktop-store.png',fullPage:true,animations:'disabled'});
  console.log('JUDGEME_INLINE_AUTH_BROWSER_PASS '+JSON.stringify({configured:jm.configured,connected:false,viewports:[390,768,1440],same_page:true}));
+ // Reserve headroom for the real WebAuthn ceremony rather than weakening production rate limits.
+ await reserveOperationWindow();
  // Real WebAuthn ceremony against production with Chromium virtual authenticator.
  const methods=await (await page.request.get(base+'/api/auth/providers')).json();
  assert.equal(methods.passkey,true,'passkey runtime available on production HTTPS origin');
