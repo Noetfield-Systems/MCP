@@ -2,7 +2,7 @@ import express from 'express';
 import {randomUUID} from 'node:crypto';
 import {q,requireAuth} from './db.mjs';
 import {augmentChat,validSource} from './chat-tools.mjs';
-import {MANAGED_MODEL,MANAGED_ENDPOINT,managedCredential,createManagedTransport,managedStatus,reserveManagedTurn,managedContextAllowed,observeManagedProvider,classifyManagedProviderStatus} from './managed-inference.mjs';
+import {MANAGED_MODEL,MANAGED_ENDPOINT,managedCredential,createManagedTransport,managedLane,managedRoutes,managedStatus,reserveManagedTurn,managedContextAllowed,observeManagedProvider,classifyManagedProviderStatus} from './managed-inference.mjs';
 import {validId,workspaceContext} from './workspace-assets.mjs';
 import {upstreamEncryptionReady,encryptUpstreamKey,decryptUpstreamKey,allowedBearer} from './upstream.mjs';
 
@@ -145,8 +145,9 @@ export function nativeChatRouter(){
    const messages=[...context.messages,...history.slice(-24).map(({role,content})=>({role,content})),{role:'user',content:input.prompt}];
    const managed=input.provider==='managed';
    const endpoint=managed?MANAGED_ENDPOINT:PROVIDERS[input.provider];
-   const transport=managed?createManagedTransport():null;const request=transport?transport.request:fetch;
-   if(managed){if(!managedContextAllowed(messages))return fail(res,413,'MANAGED_CONTEXT_LIMIT');try{await reserveManagedTurn(owner)}catch(e){if(e.message==='MANAGED_DAILY_LIMIT')return fail(res,429,e.message);throw e;}}
+   let lane='customer';if(managed){try{lane=await managedLane(req)}catch{return fail(res,401,'ACCEPTANCE_IDENTITY_INVALID')}}
+   const transport=managed?createManagedTransport(process.env,fetch,lane):null;const request=transport?transport.request:fetch;
+   if(managed){if(!managedContextAllowed(messages))return fail(res,413,'MANAGED_CONTEXT_LIMIT');try{await reserveManagedTurn(owner,undefined,lane,managedRoutes()[0]?.provider==='fabric')}catch(e){if(e.message==='MANAGED_DAILY_LIMIT')return fail(res,429,e.message);throw e;}}
    const augmented=await augmentChat({owner,source:input.source,messages,endpoint,key:input.key,model:input.model,signal,request});
    const upstream=await request(endpoint,{method:'POST',redirect:'error',signal,headers:{'Authorization':'Bearer '+input.key,'Content-Type':'application/json'},body:JSON.stringify({model:input.model,messages:augmented.messages,stream:true,max_tokens:managed?1024:2048})});
    if(!upstream.ok){await upstream.body?.cancel();if(managed)observeManagedProvider(classifyManagedProviderStatus(upstream.status));console.warn(JSON.stringify({event:'chat_provider_failure',provider:input.provider,status:upstream.status}));return fail(res,502,'PROVIDER_HTTP_'+upstream.status);}
