@@ -33,7 +33,15 @@ try{
  const runId=events.find(e=>e.type==='run')?.id;assert.ok(runId);assert.equal(events.find(e=>e.type==='done')?.status,'succeeded');
  const {run}=await json('/api/workflows/runs/'+runId);assert.equal(run.status,'succeeded');assert.equal(run.steps.read.status,'succeeded');assert.equal(run.output.verified,true);assert.equal(run.output.source,'https://mcp.noetfield.com/mcp/foundry');
  assert.ok((await json('/api/workflows/'+w.id+'/runs')).runs.some(r=>r.id===runId));
- console.log(JSON.stringify({classification:'DEPLOYED_TEST_FIXTURE_NOT_CUSTOMER',commit:deployed,project:true,knowledge:true,agent_configuration:true,conversation_binding:true,unauthorized_denial:true,public_mcp_workflow_execution:true,persisted_run:true,model_inference:false,private_provider_operation:false,external_customer:false}));
+ const providers=await json('/api/chat/providers');let managedInference=false;
+ if(providers.managed?.configured){
+ const a=(await json('/api/workspace-assets/agents','POST',{name:'Managed conformance agent',instructions:'Reply briefly to the user.',provider:'managed',model:'openrouter/free',source:'none',project_id:project.id})).agent;
+ const c=(await json('/api/chat','POST',{project_id:project.id,agent_id:a.id})).conversation;
+ const response=await fetch(base+'/api/chat/'+c.id+'/turn',{method:'POST',headers:{cookie,'Content-Type':'application/json'},body:JSON.stringify({provider:'managed',model:'openrouter/free',source:'none',prompt:'Reply with a short greeting.'}),signal:AbortSignal.timeout(100000)});
+ assert.equal(response.status,200,'managed inference HTTP status');const events=(await response.text()).split('\n').filter(l=>l.startsWith('data: ')).map(l=>JSON.parse(l.slice(6)));assert.ok(events.some(e=>e.type==='delta'&&e.text));assert.ok(events.some(e=>e.type==='done'));const saved=(await json('/api/chat/'+c.id)).conversation.messages.at(-1);assert.equal(saved.role,'assistant');assert.ok(saved.content);assert.equal(saved.context.agent.id,a.id);assert.equal(saved.context.project.id,project.id);managedInference=true;
+ console.log(JSON.stringify({classification:'REAL_MANAGED_PROVIDER_INFERENCE_TEST_FIXTURE',commit:deployed,streaming:true,persisted:true,agent_bound:true,model:saved.observed_model||null}));
+ }
+ console.log(JSON.stringify({classification:'DEPLOYED_TEST_FIXTURE_NOT_CUSTOMER',commit:deployed,project:true,knowledge:true,agent_configuration:true,conversation_binding:true,unauthorized_denial:true,public_mcp_workflow_execution:true,persisted_run:true,model_inference:managedInference,private_provider_operation:false,external_customer:false}));
 }finally{
  if(created){try{const r=await json('/api/account','DELETE',{password});assert.equal(r.deleted,true);console.log('TEST_FIXTURE_ACCOUNT_DELETED')}catch(e){console.error('CLEANUP_FAILED',e.message);process.exitCode=1}}
 }
