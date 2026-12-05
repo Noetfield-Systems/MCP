@@ -152,8 +152,9 @@ export function nativeChatRouter(){
    if(!upstream.body||!upstream.headers.get('content-type')?.includes('text/event-stream')){await upstream.body?.cancel();return fail(res,502,'PROVIDER_STREAM_UNAVAILABLE');}
    res.set({'Content-Type':'text/event-stream; charset=utf-8','X-Accel-Buffering':'no','Cache-Control':'no-store'});res.flushHeaders();
    for(const receipt of augmented.receipts)event('tool',receipt);
-   let answer='',usage=null;
+   let answer='',usage=null,observedModel=null;
    for await(const chunk of providerEvents(upstream.body)){
+    if(typeof chunk.model==='string'&&chunk.model.length<=200)observedModel=chunk.model;
     const delta=chunk.choices?.[0]?.delta?.content;
     if(typeof delta==='string'&&delta){
      answer+=delta;if(answer.length>48000)throw Error('OUTPUT_LIMIT');
@@ -163,10 +164,10 @@ export function nativeChatRouter(){
    }
    if(!answer.trim())throw Error('EMPTY_PROVIDER_RESPONSE');
    if(signal.aborted)throw Error('CANCELLED');
-   const next=[...history,{role:'user',content:input.prompt},{role:'assistant',content:answer,provider:input.provider,model:input.model,usage,tools:augmented.receipts,context:{agent:context.agent,project:context.project,documents:context.documents}}];
+   const next=[...history,{role:'user',content:input.prompt},{role:'assistant',content:answer,provider:input.provider,model:input.model,observed_model:observedModel,usage,tools:augmented.receipts,context:{agent:context.agent,project:context.project,documents:context.documents}}];
    const saved=await q("UPDATE chat_conversations SET messages=$4::jsonb,title=CASE WHEN title='New conversation' THEN $5 ELSE title END,updated_at=now(),run_id=NULL,running_until=NULL WHERE id=$1 AND owner_id=$2 AND run_id=$3 RETURNING id",[id,owner,run,JSON.stringify(next),input.prompt.slice(0,80)]);
    if(!saved.rowCount)throw Error('SAVE_FAILED');
-   event('done',{usage});res.end();
+   event('done',{usage,observed_model:observedModel});res.end();
   }catch(e){
    if(!res.destroyed){if(res.headersSent){event('error',{error:'CHAT_INTERRUPTED_NOT_SAVED'});res.end()}else fail(res,502,/^(TOOL_MODEL_HTTP_[0-9]+|NO_READ_TOOLS_AVAILABLE|GOOGLE_[A-Z0-9_]+|JUDGEME_[A-Z0-9_]+|INVALID_TOOL_CALL|INVALID_TOOL_ARGUMENTS|TOOL_CALL_LIMIT)$/.test(e.message)?e.message:'PROVIDER_OR_CHAT_UNAVAILABLE');}
   }finally{
