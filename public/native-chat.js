@@ -1,5 +1,12 @@
 const $=id=>document.getElementById(id),base='/api/chat';
-let account=false,current=null,controller=null,loadSerial=0;
+let account=false,current=null,controller=null,loadSerial=0,providerBusy=false,providerSerial=0;
+const selectedProvider=()=>$('provider').value;
+const providerStatus=msg=>$('provider-state').textContent=msg;
+function renderModels(models){$('model-list').replaceChildren();for(const m of models||[]){const o=document.createElement('option');o.value=m.id;o.label=m.name+(m.context_length?' · '+m.context_length+' context':'');$('model-list').append(o)}}
+async function providerState(discover=false){const serial=++providerSerial,p=selectedProvider();renderModels([]);const data=await api('/providers');if(serial!==providerSerial||p!==selectedProvider())return;const c=data.providers.find(x=>x.provider===p);providerStatus(c?.configured?(data.encryption_ready?'Saved connection available.':'Saved connection encryption unavailable.'):(data.encryption_ready?'Connect once or enter a temporary key.':'Persistent encryption unavailable; temporary keys remain supported.'));if(discover&&c?.configured&&data.encryption_ready){const r=await api('/providers/'+p+'/models');if(serial===providerSerial&&p===selectedProvider()){renderModels(r.models);providerStatus(r.models.length+' models discovered; inference not yet verified.')}}}
+async function providerAction(action){if(!account||controller||providerBusy)return;providerBusy=true;controls();const p=selectedProvider();try{if(action==='connect'){const key=$('key').value;if(!key)throw Error('Enter your provider key first.');const r=await api('/providers/'+p,'PUT',{key});$('key').value='';renderModels(r.models);providerStatus('Connected · '+r.models.length+' models discovered.')}else if(action==='revoke'){await api('/providers/'+p,'DELETE');$('key').value='';renderModels([]);providerStatus('Connection revoked.')}else await providerState(true)}catch(e){providerStatus(e.message)}finally{providerBusy=false;controls()}}
+$('provider').onchange=()=>{ $('model').value='';$('key').value='';providerState(true).catch(e=>providerStatus(e.message))};
+$('connect-provider').onclick=()=>providerAction('connect');$('discover-models').onclick=()=>providerAction('discover');$('revoke-provider').onclick=()=>providerAction('revoke');
 const status=message=>$('status').textContent=message;
 async function api(path='',method='GET',body){
  const res=await fetch(base+path,{method,credentials:'same-origin',cache:'no-store',...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});
@@ -7,7 +14,7 @@ async function api(path='',method='GET',body){
  if(!res.ok)throw Error(json.error||'REQUEST_FAILED');
  return json;
 }
-function controls(){const busy=!!controller;$('new').disabled=!account||busy;$('rename').disabled=!current||busy;$('delete').disabled=!current||busy;$('send').disabled=!account||busy;$('stop').disabled=!busy;for(const b of $('history').querySelectorAll('button'))b.disabled=busy}
+function controls(){const busy=!!controller||providerBusy;$('new').disabled=!account||busy;$('rename').disabled=!current||busy;$('delete').disabled=!current||busy;$('send').disabled=!account||busy;$('stop').disabled=!controller;for(const id of ['connect-provider','discover-models','revoke-provider','provider'])$(id).disabled=!account||busy;for(const b of $('history').querySelectorAll('button'))b.disabled=busy}
 function append(role,content,meta=''){
  const article=document.createElement('article'),label=document.createElement('small'),p=document.createElement('p');
  article.className='chat-message '+role;label.textContent=role==='user'?'You':'Assistant'+(meta?' · '+meta:'');p.textContent=content;article.append(label,p);$('messages').append(article);return p;
@@ -22,12 +29,12 @@ $('rename').onclick=async()=>{const title=window.prompt('Rename conversation',$(
 $('delete').onclick=async()=>{if(!window.confirm('Delete this conversation permanently?'))return;try{await api('/'+current,'DELETE');render(null);await list();status('Conversation deleted.')}catch(e){status(e.message)}};
 $('stop').onclick=()=>controller?.abort();
 $('composer').onsubmit=async e=>{
- e.preventDefault();if(!account||controller)return;
+ e.preventDefault();if(!account||controller||providerBusy)return;
  const prompt=$('prompt').value.trim(),provider=$('provider').value,model=$('model').value.trim(),key=$('key').value;if(!prompt)return;
  controller=new AbortController();controls();let saved=false,answer=null;
  try{
   if(!current)await create();controls();append('user',prompt);answer=append('assistant','',model);status('Connecting to provider…');
-  const response=await fetch(base+'/'+current+'/turn',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({provider,model,key,prompt})});
+  const response=await fetch(base+'/'+current+'/turn',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({provider,model,...(key?{key}:{}),prompt})});
   if(!response.ok){const j=await response.json().catch(()=>({}));throw Error(j.error||'REQUEST_FAILED')}
   const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
   try{
@@ -38,4 +45,4 @@ $('composer').onsubmit=async e=>{
  }catch(error){status(error.name==='AbortError'?'Stopped. Unfinished response was not saved.':error.message+' · Retry using the retained prompt.');if(answer&&!saved)answer.textContent+='\n\n[Incomplete — not confirmed saved]'}
  finally{$('key').value='';controller=null;controls();if(saved&&current){try{const {conversation}=await api('/'+current);render(conversation);await list()}catch{status('Saved; refresh to reopen conversation.')}}}
 };
-(async()=>{try{await list();account=true;controls();status('Ready. Choose your provider and model.')}catch(e){$('signin').hidden=false;status(e.message==='LOGIN_REQUIRED'||e.message==='SESSION_EXPIRED'?'Sign in to use AI Chat.':'Chat unavailable: '+e.message)}})();
+(async()=>{try{await list();account=true;controls();status('Ready. Choose your provider and model.');await providerState(true).catch(e=>providerStatus(e.message))}catch(e){$('signin').hidden=false;status(e.message==='LOGIN_REQUIRED'||e.message==='SESSION_EXPIRED'?'Sign in to use AI Chat.':'Chat unavailable: '+e.message)}})();
