@@ -322,6 +322,8 @@ try{
    return target&&target.textContent.includes('SELECTED SERVER · published');
  },undefined,{timeout:15000});
  await context.grantPermissions(['clipboard-read','clipboard-write'],{origin:base});
+ await page.locator('[data-copy="mcp-config"]').scrollIntoViewIfNeeded();
+ assert.ok(await page.locator('[data-copy="mcp-config"]').evaluate(e=>{const r=e.getBoundingClientRect();const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return e===hit||e.contains(hit)}),'client config button not covered by runner or status toast');
  await click('[data-copy="mcp-config"]');
  const copied=await page.evaluate(()=>navigator.clipboard.readText());
  assert.ok(copied.includes('mcpServers')&&copied.includes(base+'/mcp/'),'real portable client configuration copied');
