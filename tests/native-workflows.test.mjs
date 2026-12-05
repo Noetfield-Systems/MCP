@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {workflowInput,resolveValue,executeWorkflow} from '../src/native-workflows.mjs';
+import {workflowInput,resolveValue,executeWorkflow,parseGeneratedWorkflow} from '../src/native-workflows.mjs';
 const example={name:'Read public MCP directory',nodes:[
  {id:'input',type:'input',label:'Input',value:{query:'weather'}},
  {id:'read',type:'mcp_read',label:'Read',source:'public',tool:'search_servers',args:{query:{$ref:'input.query'}}},
@@ -19,3 +19,5 @@ test('execute uses discovered existing adapter and persists actual node outputs 
 });
 test('no next node starts after cancellation',async()=>{let called=false;await assert.rejects(()=>executeWorkflow({owner:'owner-a',workflow:example,signal:new AbortController().signal,open:async()=>{called=true},shouldStop:async()=>true}),/WORKFLOW_CANCELLED/);assert.equal(called,false)});
 test('unverified source result fails instead of completing',async()=>{await assert.rejects(()=>executeWorkflow({owner:'owner-a',workflow:example,signal:new AbortController().signal,open:async()=>({tools:[{name:'search_servers'}],run:async()=>({verified:false}),close:async()=>{}})}),/SOURCE_READ_FAILED/)});
+
+test('model-generated workflow cannot expand selected source or tool authorization',()=>{const tools=[{name:'search_servers'}];assert.equal(parseGeneratedWorkflow(JSON.stringify(example),'public',tools).nodes.length,3);assert.throws(()=>parseGeneratedWorkflow(JSON.stringify(example),'judgeme',tools),/GENERATED_TOOL_NOT_AUTHORIZED/);assert.throws(()=>parseGeneratedWorkflow(example,'public',[]),/GENERATED_TOOL_NOT_AUTHORIZED/);});
