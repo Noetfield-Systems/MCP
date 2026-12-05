@@ -159,3 +159,15 @@ html[data-foundry-theme][data-foundry-style=verdigris]{--fr-lilac:#527563;--fr-g
 html[data-foundry-theme][data-foundry-style=mist]{--fr-lilac:#716552;--fr-glow:#255e6010;--fr-violet-glow:#6d7eae16}
 .pq-public .frontier-stage-grid.fr-unified-console>*{min-width:0}
 .pq-public .frontier-hero.wrap{box-sizing:border-box}
+
+/* Atelier reference restoration: approved warm canvas, restrained lavender accents only.
+   Recovered from 136da6ac; no change to alternative themes or widescreen geometry. */
+html[data-foundry-theme=light][data-foundry-style=atelier] body.pq-public:has(#home){--fr-lilac:#624c9c;--fr-violet-glow:#7154ae0b;background-image:radial-gradient(ellipse at 8% 0%,light-dark(#bddbc63c,#152f365c),transparent 38rem),radial-gradient(ellipse at 98% 13%,light-dark(#d4c7ee3b,#34265442),transparent 48rem)!important;background-repeat:no-repeat!important}
+html[data-foundry-theme=light][data-foundry-style=atelier] body.pq-public .foundry-nav .foundry-launch{background:linear-gradient(130deg,#f5f1ff,#c4b6f6)!important;color:#201b35!important;border-color:#ded4ff!important;box-shadow:0 3px 17px #a38cf72c!important}
+html[data-foundry-theme=light][data-foundry-style=atelier] body.pq-public #home:before{inset:-10px -2% 0;mask-image:linear-gradient(#000 80%,transparent);background:radial-gradient(ellipse 63% 95% at -17% 100%,transparent 69.5%,light-dark(#54ad8b19,#8df7d4b3) 70%,light-dark(#54ad8b08,#2b76665c) 70.6%,transparent 76%),radial-gradient(ellipse 64% 90% at 119% 100%,transparent 69.5%,light-dark(#9776c51c,#b9a0fbad) 70%,light-dark(#9776c509,#54418058) 70.7%,transparent 78%),linear-gradient(90deg,light-dark(#1b624b09,#b2c5ed09) 1px,transparent 1px),linear-gradient(light-dark(#1b624b09,#b2c5ed09) 1px,transparent 1px)!important;background-size:auto,auto,54px 54px,54px 54px!important}
+html[data-foundry-theme=light][data-foundry-style=atelier] body.pq-public #home .frontier-secondary{border-color:light-dark(#b3a9cc,#756a97)!important;background:var(--fr-panel)!important}
+html[data-foundry-theme=light][data-foundry-style=atelier] body.pq-public #home .frontier-stage{border:1px solid transparent!important;background:linear-gradient(var(--fr-deep),var(--fr-deep)) padding-box,linear-gradient(125deg,light-dark(#84b7a5,#92e4cf),var(--fr-line) 38%,light-dark(#b3a4ce,#9d8ccf)) border-box!important;border-radius:var(--fr-radius)!important;box-shadow:0 14px 50px #0002,0 0 26px var(--fr-glow),0 0 24px var(--fr-violet-glow)!important}
+html[data-foundry-theme=light][data-foundry-style=atelier] body.pq-public #home .fr-test-cta{background:#d8cdfb!important;color:#201c35!important}
+html[data-foundry-theme=light][data-foundry-style=atelier] body.pq-public #home #fr-orbit-b stop:first-child,html[data-foundry-theme=light][data-foundry-style=atelier] body.pq-public #home #fr-orbit-b stop:last-child{stop-color:#9182e7}
+html[data-foundry-theme=light][data-foundry-style=atelier] body.pq-public #home #fr-orbit-b stop:nth-child(3){stop-color:#d7c1ff}
+html[data-foundry-theme=light][data-foundry-style=atelier] body.pq-public #home .fr-celestial path[fill="#d9bb8d"]{fill:#8b71f5}
