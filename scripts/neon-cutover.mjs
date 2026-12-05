@@ -29,7 +29,36 @@ const qname=t=>qi(t.s)+'.'+qi(t.n);
 const rows=async(c,sql,args=[])=> (await c.query(sql,args)).rows;
 const connect=async(url)=>{const c=new Client({connectionString:url,connectionTimeoutMillis:12000,query_timeout:120000});await c.connect();return c;};
 const dsnEnv=uri=>{const u=new URL(uri);return {...process.env,PGHOST:u.hostname,PGPORT:u.port||'5432',PGUSER:decodeURIComponent(u.username),PGPASSWORD:decodeURIComponent(u.password),PGDATABASE:decodeURIComponent(u.pathname.slice(1)),PGSSLMODE:u.searchParams.get('sslmode')||'prefer',PGCONNECT_TIMEOUT:'15',PGOPTIONS:'-c timezone=UTC'}};
-function cmd(exe,args,env,output=false){return new Promise((resolve,reject)=>{const p=spawn(exe,args,{env,stdio:['ignore',output?'pipe':'ignore','ignore']});let text='';if(output)p.stdout.on('data',b=>{text+=b;if(text.length>8000000)p.kill();});const timer=setTimeout(()=>p.kill('SIGKILL'),120000);p.on('error',e=>{clearTimeout(timer);reject(Error(exe+'_spawn_'+e.code))});p.on('exit',code=>{clearTimeout(timer);if(code===0)resolve(text);else reject(Error(exe+'_exit_'+code))})})}
+function cmd(exe,args,env,output=false){
+ return new Promise((resolve,reject)=>{
+  const p=spawn(exe,args,{env,stdio:['ignore',output?'pipe':'ignore','pipe']});
+  let text='',err='';
+  if(output)p.stdout.on('data',b=>{text+=b;if(text.length>8000000)p.kill()});
+  p.stderr.on('data',b=>{err=(err+b.toString()).slice(-24000)});
+  const timer=setTimeout(()=>p.kill('SIGKILL'),120000);
+  p.on('error',e=>{clearTimeout(timer);reject(Error(exe+'_spawn_'+e.code))});
+  p.on('close',code=>{
+   clearTimeout(timer);
+   if(code===0)return resolve(text);
+   const categories=[
+    ['permission_denied',/permission denied|must be superuser|not owner/i],
+    ['duplicate_object',/already exists|duplicate key/i],
+    ['unsupported_setting',/unrecognized configuration parameter|invalid value for parameter/i],
+    ['unsupported_version',/unsupported version|server version mismatch/i],
+    ['missing_extension',/extension .* is not available|could not open extension control/i],
+    ['missing_object',/does not exist|undefined object/i],
+    ['invalid_sql',/syntax error/i],
+    ['connection',/connection refused|could not connect|timeout expired|connection reset|server closed the connection/i],
+    ['tls',/certificate|SSL error/i],
+    ['constraint',/violates .*constraint/i],
+    ['read_only',/read.only transaction/i]
+   ].filter(([,re])=>re.test(err)).map(([name])=>name);
+   const param=err.match(/unrecognized configuration parameter "([a-z_]{1,50})"/i)?.[1];
+   say('TOOL_FAILURE '+exe+' exit='+code+' categories='+categories.join(',')+(param?' parameter='+param:''));
+   reject(Error(exe+'_exit_'+code));
+  });
+ });
+}
 async function marker(c){
  const [m]=await rows(c,"SELECT to_regclass('_noetfield_cutover.foundry_receipt') IS NOT NULL AS present");
  return m.present&&(await rows(c,"SELECT EXISTS(SELECT 1 FROM _noetfield_cutover.foundry_receipt WHERE marker=$1) AS present",[mark]))[0].present;
@@ -96,6 +125,9 @@ async function main(){
   const filtered=toc.split('\n').filter(l=>!/\bSCHEMA - public\b|\bCOMMENT - SCHEMA public\b/.test(l)).join('\n');
   await writeFile(list,filtered,{mode:0o600});
   phase='restore';
+  const [sourceVersion]=await rows(a,'SHOW server_version_num');
+  const [targetVersion]=await rows(b,'SHOW server_version_num');
+  say('POSTGRES_VERSIONS source='+sourceVersion.server_version_num+' target='+targetVersion.server_version_num);
   await cmd('pg_restore',['--exit-on-error','--single-transaction','--no-owner','--no-acl','--use-list='+list,'--dbname='+u.pathname.slice(1),dump],dsnEnv(target));
   phase='verify';
   if(JSON.stringify(await rows(b,tableSQL))!==JSON.stringify(tables))throw Error('table catalog mismatch');
