@@ -3,9 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 const routeNames=['index','solutions','web3','collaborate','marketplace','connect','developers','team','oauth','operator','order','privacy'];
 const html=name=>readFileSync(new URL('../public/'+name+'.html',import.meta.url),'utf8');
-const linkLabels=['Platform','For APIs','Web3','Marketplace','Developers','Work with us'];
+const linkLabels=['Product','Marketplace','Solutions','Business','Developers','Partners'];
 test('canonical 12-page premium design shell is consistent and retains product routes',()=>{
- let originalNavigation;
+ const originalNavigation=['/explore','/marketplace','/solutions','/commerce','/developers','/collaborate'];
  for(const name of routeNames){
    const doc=html(name);
    const nav=doc.match(/<nav aria-label="Primary navigation" id="primary-nav">([\s\S]*?)<\/nav>/);
@@ -13,7 +13,6 @@ test('canonical 12-page premium design shell is consistent and retains product r
    const links=[...nav[1].matchAll(/<a href="([^"]+)"(?: aria-current="page")?>([^<]+)<\/a>/g)];
    assert.deepEqual(links.map(x=>x[2]),linkLabels,name+' same ordered information architecture');
    const hrefs=links.map(x=>x[1]);
-   if(!originalNavigation)originalNavigation=hrefs;
    assert.deepEqual(hrefs,originalNavigation,name+' same canonical destinations');
    assert.equal((doc.match(/<header class="nav foundry-nav">/g)||[]).length,1,name+' one standard header');
    assert.equal((doc.match(/<footer class="foundry-footer">/g)||[]).length,1,name+' one standard footer');
@@ -89,3 +88,5 @@ test('curated catalog keeps provider statuses separate from community listings',
  assert.ok(script.includes("api('/api/templates')"));
  assert.ok(script.includes("encodeURIComponent(t.id)"));
 });
+
+test('public discovery reaches all four audiences and actual application routes',()=>{const explore=html('explore');for(const id of ['personal','business','teams','developers'])assert.ok(explore.includes('id="'+id+'"'));for(const p of ['/chat','/workflows','/marketplace','/workspace-assets#agents','/team'])assert.ok(explore.includes('href="'+p+'"'));for(const name of ['index','marketplace','team','solutions'])assert.ok(html(name).includes('href="/chat"'));for(const name of ['marketplace','team','chat','workflows','workspace-assets','workspace'])assert.ok(html(name).includes('/unified-workspace.js'));});
