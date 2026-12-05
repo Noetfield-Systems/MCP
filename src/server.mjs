@@ -1,6 +1,6 @@
 import express from 'express';
 import {organizationRouter,initOrganizations} from './organizations.mjs';
-import {workflowRouter,initWorkflows} from './native-workflows.mjs';
+import {workflowRouter,initWorkflows,startWorkflowRecovery} from './native-workflows.mjs';
 import Stripe from 'stripe';
 import {randomUUID,timingSafeEqual} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
@@ -577,6 +577,7 @@ await initNativeChat();
 await initManagedInference();
 await initWorkspaceAssets();
 await initWorkflows();
+startWorkflowRecovery();
 await initOrganizations();
 // Prospect research is a commercial convenience, never a blocker for existing
 // customer MCP endpoints, payments, or the public site. Retry seeding after the
