@@ -1,5 +1,5 @@
 {
-  "version": "7.1",
+  "version": "7.2",
   "themes": [
     {
       "id": "atelier",
@@ -120,24 +120,24 @@
       "id": "porcelain",
       "name": "Porcelain",
       "mode": "light",
-      "edition": "06 / COOL EDITORIAL",
-      "description": "Cool porcelain, soft slate and mineral mint. Reduced glare and clear contrast.",
-      "canvas": "#dfe5e8",
-      "surface": "#edf1f2",
-      "raised": "#d4dde2",
-      "rail": "#d0dbe0",
-      "border": "#b6c5cd",
-      "control": "#768e9b",
-      "text": "#20313d",
-      "muted": "#455d6b",
-      "accent": "#235e59",
-      "primary": "#254a50",
-      "onPrimary": "#f1f8f8",
-      "selection": "#c7dedc",
+      "edition": "06 / MINERAL PORCELAIN",
+      "description": "Luminous porcelain-white, layered mineral neutrals and restrained ink-blue accents.",
+      "canvas": "#e9edf0",
+      "surface": "#fafbfc",
+      "raised": "#e4e9ee",
+      "rail": "#e9edf2",
+      "border": "#c5cfd8",
+      "control": "#768695",
+      "text": "#202d3b",
+      "muted": "#526170",
+      "accent": "#355f88",
+      "primary": "#315e89",
+      "onPrimary": "#ffffff",
+      "selection": "#dce7f2",
       "success": "#17634a",
       "warning": "#86510a",
       "danger": "#9b3734",
-      "art": "#8c9bb9"
+      "art": "#a2b4cb"
     }
   ]
 }
