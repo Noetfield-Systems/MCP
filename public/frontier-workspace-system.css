@@ -114,3 +114,10 @@ html[data-foundry-theme] body.fr-app.foundry-chat #composer{max-width:980px}html
 @media(max-width:1150px){.fr-flow-grid{grid-template-columns:minmax(0,1fr) minmax(230px,270px)}}
 @media(max-width:950px){.fr-flow-grid{grid-template-columns:1fr}.fr-app .fr-flow-grid #inspector{border-left:0;border-top:1px solid var(--app-line);max-height:none}.fr-app .wf-main{padding:12px}}
 @media(max-width:780px){html[data-foundry-theme] body.fr-app{--app-sidebar:min(84vw,310px);--app-top:56px}.fr-app :is(.chat-top,.asset-top,.wf-top,.fw-top){min-height:56px!important;padding:9px 12px}.fr-app .wf-toolbar button{font-size:11px;padding:7px 8px}.fr-app .wf-canvas .wf-nodes{min-height:300px}.fr-app.foundry-chat .chat-welcome h2{font-size:clamp(29px,6.5vw,40px)}.fr-app.foundry-chat .chat-start-grid a{min-height:58px}.fr-app.foundry-chat .chat-start-grid strong{font-size:13px}.fr-app.foundry-chat .chat-start-grid small{font-size:11px}.fr-flow-toolbar span{font-size:9px}.fr-flow-toolbar button{font-size:11px}}
+
+/* Keep the optional library in the document layout, never over its own toggle. */
+.fr-app.fr-library-open .wf-shell{display:grid!important;grid-template-columns:minmax(200px,252px) minmax(0,1fr);align-items:start}
+.fr-app.fr-library-open .wf-sidebar{position:relative;inset:auto;top:auto;width:100%;max-width:none;margin:12px 0 12px 10px;max-height:calc(100dvh - 90px);box-shadow:none}
+.fr-app.fr-library-open .wf-main{padding-left:22px}
+@media(max-width:900px){.fr-app.fr-library-open .wf-shell{grid-template-columns:minmax(0,1fr)}.fr-app.fr-library-open .wf-sidebar{width:calc(100% - 24px);margin:12px;max-height:35vh}.fr-app.fr-library-open .wf-main{padding-left:12px}}
+.fr-app.fr-canvas-focus.fr-library-open .wf-shell{display:block!important}.fr-app.fr-canvas-focus .wf-sidebar{display:none!important}
