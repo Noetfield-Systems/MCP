@@ -45,7 +45,7 @@ test('approved graphite product preview is installed without replacing live Stud
  assert.ok(home.includes('Turn software into<br><em>AI capabilities.</em>'));
  assert.ok(home.includes('class="preview-shell"'));
  assert.ok(home.includes('id="wb-code-content"'));
- assert.ok(home.includes('src="/preview-workbench.js"'));
+ assert.match(home,/src="\/preview-workbench\.js(?:\?v=\d+)?"/);
  for(const id of ['id="auth-form"','id="studio-app"','id="catalog-search"','id="hero-gateway"'])
    assert.ok(home.includes(id), 'original functional hook '+id);
  const script=readFileSync(new URL('../public/preview-workbench.js',import.meta.url),'utf8');
