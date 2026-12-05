@@ -2,6 +2,7 @@ import express from 'express';
 import {randomUUID} from 'node:crypto';
 import {q,requireAuth} from './db.mjs';
 import {augmentChat,validSource} from './chat-tools.mjs';
+import {validId,workspaceContext} from './workspace-assets.mjs';
 import {upstreamEncryptionReady,encryptUpstreamKey,decryptUpstreamKey,allowedBearer} from './upstream.mjs';
 
 export const PROVIDERS=Object.freeze({
@@ -79,11 +80,15 @@ export function nativeChatRouter(){
  r.use(requireAuth,(req,res,next)=>{res.set('Cache-Control','no-store');next();});
  r.get('/',async(req,res)=>{
   const search=typeof req.query.q==='string'?req.query.q.slice(0,100):'';
-  const {rows}=await q("SELECT id,title,updated_at FROM chat_conversations WHERE owner_id=$1 AND ($2='' OR strpos(lower(title),lower($2))>0) ORDER BY updated_at DESC LIMIT 100",[req.user.id,search]);
+  const {rows}=await q("SELECT id,title,updated_at,project_id,agent_id FROM chat_conversations WHERE owner_id=$1 AND ($2='' OR strpos(lower(title),lower($2))>0) ORDER BY updated_at DESC LIMIT 100",[req.user.id,search]);
   res.json({conversations:rows});
  });
  r.post('/',async(req,res)=>{
-  const {rows}=await q("INSERT INTO chat_conversations(id,owner_id) VALUES($1,$2) RETURNING id,title,updated_at,messages",[randomUUID(),req.user.id]);
+  const project=req.body?.project_id??null,agent=req.body?.agent_id??null,owner=req.user.id;
+  if((project!==null&&!validId(project))||(agent!==null&&!validId(agent)))return fail(res,400,'INVALID_CONTEXT');
+  if(project&&!(await q('SELECT 1 FROM chat_projects WHERE id=$1 AND owner_id=$2',[project,owner])).rowCount)return fail(res,404,'PROJECT_NOT_FOUND');
+  if(agent){const a=(await q('SELECT project_id FROM chat_agents WHERE id=$1 AND owner_id=$2',[agent,owner])).rows[0];if(!a)return fail(res,404,'AGENT_NOT_FOUND');if(a.project_id&&a.project_id!==project)return fail(res,409,'AGENT_PROJECT_MISMATCH')}
+  const {rows}=await q("INSERT INTO chat_conversations(id,owner_id,project_id,agent_id) VALUES($1,$2,$3,$4) RETURNING id,title,updated_at,messages,project_id,agent_id",[randomUUID(),owner,project,agent]);
   res.status(201).json({conversation:rows[0]});
  });
  r.get('/providers',async(req,res)=>{
@@ -110,7 +115,7 @@ export function nativeChatRouter(){
  });
  r.use('/:id',(req,res,next)=>uuid.test(req.params.id)?next():fail(res,404,'CONVERSATION_NOT_FOUND'));
  r.get('/:id',async(req,res)=>{
-  const {rows}=await q('SELECT id,title,messages,updated_at FROM chat_conversations WHERE id=$1 AND owner_id=$2',[req.params.id,req.user.id]);
+  const {rows}=await q('SELECT id,title,messages,updated_at,project_id,agent_id FROM chat_conversations WHERE id=$1 AND owner_id=$2',[req.params.id,req.user.id]);
   return rows.length?res.json({conversation:rows[0]}):fail(res,404,'CONVERSATION_NOT_FOUND');
  });
  r.patch('/:id',async(req,res)=>{
@@ -127,7 +132,7 @@ export function nativeChatRouter(){
   let input;try{input=validateTurn(req.body)}catch{return fail(res,400,'INVALID_CHAT_INPUT')}
   const owner=req.user.id,id=req.params.id,run=randomUUID();
   if(input.key===undefined){try{input.key=await storedKey(owner,input.provider)}catch(e){return fail(res,409,/^PROVIDER_(CONNECTION_REQUIRED|ENCRYPTION_NOT_CONFIGURED)$/.test(e.message)?e.message:'PROVIDER_RECONNECT_REQUIRED')}}
-  const locked=await q("UPDATE chat_conversations SET run_id=$3,running_until=now()+interval '120 seconds' WHERE id=$1 AND owner_id=$2 AND (running_until IS NULL OR running_until<now()) RETURNING messages",[id,owner,run]);
+  const locked=await q("UPDATE chat_conversations SET run_id=$3,running_until=now()+interval '120 seconds' WHERE id=$1 AND owner_id=$2 AND (running_until IS NULL OR running_until<now()) RETURNING messages,project_id,agent_id",[id,owner,run]);
   if(!locked.rowCount)return fail(res,409,'CONVERSATION_UNAVAILABLE_OR_RUNNING');
   const abort=new AbortController(),signal=AbortSignal.any([abort.signal,AbortSignal.timeout(90000)]);
   const onClose=()=>abort.abort();res.on('close',onClose);
@@ -135,7 +140,8 @@ export function nativeChatRouter(){
   try{
    const history=locked.rows[0].messages;
    if(!Array.isArray(history)||history.length>=100)return fail(res,409,'CONVERSATION_LIMIT_START_NEW_CHAT');
-   const messages=[...history.slice(-24).map(({role,content})=>({role,content})),{role:'user',content:input.prompt}];
+   let context;try{context=await workspaceContext(owner,locked.rows[0].project_id,locked.rows[0].agent_id,input)}catch(e){return fail(res,409,/^(AGENT_NOT_FOUND|PROJECT_NOT_FOUND|AGENT_CONFIG_CHANGED|AGENT_PROJECT_MISMATCH|INVALID_CONTEXT)$/.test(e.message)?e.message:'CONTEXT_UNAVAILABLE')}
+   const messages=[...context.messages,...history.slice(-24).map(({role,content})=>({role,content})),{role:'user',content:input.prompt}];
    const augmented=await augmentChat({owner,source:input.source,messages,endpoint:PROVIDERS[input.provider],key:input.key,model:input.model,signal});
    const upstream=await fetch(PROVIDERS[input.provider],{method:'POST',redirect:'error',signal,headers:{'Authorization':'Bearer '+input.key,'Content-Type':'application/json'},body:JSON.stringify({model:input.model,messages:augmented.messages,stream:true,max_tokens:2048})});
    if(!upstream.ok){await upstream.body?.cancel();return fail(res,502,'PROVIDER_HTTP_'+upstream.status);}
@@ -153,7 +159,7 @@ export function nativeChatRouter(){
    }
    if(!answer.trim())throw Error('EMPTY_PROVIDER_RESPONSE');
    if(signal.aborted)throw Error('CANCELLED');
-   const next=[...history,{role:'user',content:input.prompt},{role:'assistant',content:answer,provider:input.provider,model:input.model,usage,tools:augmented.receipts}];
+   const next=[...history,{role:'user',content:input.prompt},{role:'assistant',content:answer,provider:input.provider,model:input.model,usage,tools:augmented.receipts,context:{agent:context.agent,project:context.project,documents:context.documents}}];
    const saved=await q("UPDATE chat_conversations SET messages=$4::jsonb,title=CASE WHEN title='New conversation' THEN $5 ELSE title END,updated_at=now(),run_id=NULL,running_until=NULL WHERE id=$1 AND owner_id=$2 AND run_id=$3 RETURNING id",[id,owner,run,JSON.stringify(next),input.prompt.slice(0,80)]);
    if(!saved.rowCount)throw Error('SAVE_FAILED');
    event('done',{usage});res.end();
