@@ -13,9 +13,11 @@
  const x=examples[source];if(title)title.textContent='API / '+x.title;if(open)open.href='/?starter='+encodeURIComponent(source)+'#studio';
  const view=tab==='definition'?{label:'TOOL / '+x.tool,kind:'HTTP GET',body:'GET  '+x.url+'\n\noutput  '+x.output+'\nschema  validate in Studio'}:tab==='result'?{label:'EXAMPLE / RESPONSE SHAPE',kind:'ILLUSTRATIVE JSON',body:JSON.stringify(x.result,null,2)+'\n\n// Example shape, not a live API response'}:{label:'REMOTE / MCP ENDPOINT',kind:'STREAMABLE HTTP',body:'POST /mcp/your-server\nAccept: application/json, text/event-stream\nMethod: tools/list\n\n// Publish from the real Studio'};
  label.textContent=view.label;kind.textContent=view.kind;code.textContent=view.body;
+ for(const b of document.querySelectorAll('[data-fr-preview-tab]'))b.setAttribute('aria-pressed',String(b.dataset.frPreviewTab===tab));
  for(const t of tabs){const active=t.dataset.wbTab===tab;t.classList.toggle('selected',active);t.setAttribute('aria-selected',String(active))}
  for(const b of sources)b.setAttribute('aria-pressed',String(b.dataset.wbSource===source));
  }
  for(const b of sources)b.addEventListener('click',()=>{if(!Object.hasOwn(examples,b.dataset.wbSource))return;source=b.dataset.wbSource;tab='definition';render()});
+ for(const b of document.querySelectorAll('[data-fr-preview-tab]'))b.addEventListener('click',()=>{tab=b.dataset.frPreviewTab;render()});
  for(const b of tabs)b.addEventListener('click',()=>{if(!['definition','result','endpoint'].includes(b.dataset.wbTab))return;tab=b.dataset.wbTab;render()});
 })();
