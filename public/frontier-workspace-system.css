@@ -121,3 +121,10 @@ html[data-foundry-theme] body.fr-app.foundry-chat #composer{max-width:980px}html
 .fr-app.fr-library-open .wf-main{padding-left:22px}
 @media(max-width:900px){.fr-app.fr-library-open .wf-shell{grid-template-columns:minmax(0,1fr)}.fr-app.fr-library-open .wf-sidebar{width:calc(100% - 24px);margin:12px;max-height:35vh}.fr-app.fr-library-open .wf-main{padding-left:12px}}
 .fr-app.fr-canvas-focus.fr-library-open .wf-shell{display:block!important}.fr-app.fr-canvas-focus .wf-sidebar{display:none!important}
+
+/* Carbon uses the engineering signal palette in application surfaces as well. */
+html[data-foundry-theme][data-foundry-style=carbon] :is(body.fr-app,body.fr-integration,body.fr-account,body.jm-page){--app-violet:#93b8d8;--app-purple-aura:#789bc80d;--app-aura:#83d9b90c}
+.fr-app :is(.wf-main,.asset-section,.fw-panel,.chat-main){min-width:0}
+.fr-app :is(.wf-toolbar,.fw-top-actions,.asset-top-actions,.chat-top-actions){min-width:0;flex-wrap:wrap}
+.fr-app :is(.wf-inspector,.fw-panel,.asset-section) :is(pre,code){max-width:100%;overflow-wrap:anywhere}
+@media(max-width:780px){.fr-app .wf-toolbar label{min-width:0;max-width:100%;flex:1 1 160px}.fr-app .wf-toolbar label input{width:100%;min-width:0}.fr-app .fr-flow-grid{min-width:0}}
