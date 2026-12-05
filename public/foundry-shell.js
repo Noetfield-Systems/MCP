@@ -53,7 +53,7 @@
   appearance.addEventListener('keydown',e=>{if(!['ArrowDown','ArrowUp'].includes(e.key))return;e.preventDefault();const buttons=[...appearance.querySelectorAll('button')],i=buttons.indexOf(document.activeElement);buttons[(i+(e.key==='ArrowDown'?1:buttons.length-1))%buttons.length].focus()});
   addEventListener('resize',()=>closeAppearance());addEventListener('scroll',()=>closeAppearance(),{passive:true});
   function controls(includeTheme){const wrap=document.createElement('div');wrap.className='fd-controls';const search=document.createElement('button');search.type='button';search.className='fd-icon-button';search.setAttribute('aria-label','Find pages and integrations');search.title='Search (Ctrl/⌘ K)';search.innerHTML=searchIcon;search.onclick=open;wrap.append(search);if(includeTheme){const theme=document.createElement('button');theme.type='button';theme.className='fd-icon-button';theme.dataset.fdTheme='';bindAppearance(theme);wrap.append(theme)}return wrap}
-  const target=workspace?document.querySelector('.gw-top-actions'):document.querySelector('.foundry-nav .nav-actions,.jm-header,.fw-top-actions,.ds-top-actions,.chat-top-actions');
+  const target=workspace?document.querySelector('.gw-top-actions'):document.querySelector('.foundry-nav .nav-actions,.jm-header,.fw-top-actions,.ds-top-actions,.chat-top-actions,.asset-top-actions');
   const bar=controls(!workspace);if(target)target.prepend(bar);else{bar.classList.add('fd-controls-floating');body.append(bar)}
   const nav=document.querySelector('.foundry-nav #primary-nav');if(nav){const mobile=controls(true);mobile.classList.add('fd-mobile-tools');mobile.style.display='none';nav.append(mobile)}
   if(workspace){const toggle=document.getElementById('theme-toggle');if(toggle)bindAppearance(toggle)}
