@@ -5,18 +5,19 @@ let listings=[],timer,requestVersion=0,detailVersion=0;
 const initial=new URLSearchParams(location.search);
 function syncFilters(){const u=new URL(location.href);for(const [k,v] of Object.entries({q:$('#market-query').value,category:$('#market-category').value,sort:$('#market-sort').value==='default'?'':$('#market-sort').value,review:$('#market-review').value,catalog:$('#curated-query').value,kind:curatedKind==='all'?'':curatedKind,topic:$('#curated-category').value})){if(v)u.searchParams.set(k,v);else u.searchParams.delete(k)}history.replaceState(null,'',u.pathname+u.search+u.hash)}
 function directoryError(e){$('#market-list').setAttribute('aria-busy','false');$('#market-count').textContent='Directory unavailable: '+e.message;}
-function card(x){return '<article class="market-card"><div class="market-card-top"><span>'+esc(x.category.replaceAll('-',' '))+'</span><span>'+(x.verified_at?'Independently reviewed':'Publisher submitted')+'</span></div><h3>'+esc(x.name)+'</h3><p>'+esc(x.tagline||x.description)+'</p><div class="market-card-footer"><small>'+esc(x.tools)+' source-backed GET tool(s)</small><button class="btn btn-outline btn-small" data-listing="'+esc(x.slug)+'">Inspect →</button></div></article>';}
+function card(x){return '<article class="market-card pq-directory-card"><div class="pq-directory-top"><span class="pq-server-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4" y="4" width="16" height="6" rx="2"/><rect x="4" y="14" width="16" height="6" rx="2"/><path d="M7 7h2m-2 10h2"/></svg></span><span class="plan-type">COMMUNITY MCP</span></div><div class="market-card-top"><span>'+esc(x.category.replaceAll('-',' '))+'</span><span>'+(x.verified_at?'Independently reviewed':'Publisher submitted')+'</span></div><h3>'+esc(x.name)+'</h3><p>'+esc(x.tagline||x.description)+'</p><div class="market-card-footer"><small>'+esc(x.tools)+' source-backed GET tool(s)</small><button class="btn btn-outline btn-small" data-listing="'+esc(x.slug)+'">Inspect →</button></div></article>';}
 async function refresh(){
  const version=++requestVersion;$('#market-list').setAttribute('aria-busy','true');
- const params=new URLSearchParams({q:$('#market-query').value,category:$('#market-category').value});
+ const params=new URLSearchParams({view:'discover',q:$('#market-query').value,category:$('#market-category').value});
  const x=await api('/api/marketplace?'+params);if(version!==requestVersion)return;
  listings=x.listings;$('#market-list').setAttribute('aria-busy','false');
  renderListings();
 }
 function renderListings(){
  const review=$('#market-review').value;const sorted=listings.filter(x=>!review||(review==='reviewed'?!!x.verified_at:!x.verified_at)),sort=$('#market-sort').value;if(sort==='reviewed')sorted.sort((a,b)=>Number(!!b.verified_at)-Number(!!a.verified_at));else if(sort==='name')sorted.sort((a,b)=>String(a.name).localeCompare(String(b.name)));else if(sort==='tools')sorted.sort((a,b)=>(Number(b.tools)||0)-(Number(a.tools)||0));
- $('#market-count').textContent=sorted.length+' matching public listing(s) · '+listings.length+' returned by directory';
- $('#market-list').innerHTML=sorted.length?sorted.map(card).join(''):'<div class="empty-state">No published integration matches yet. Builders can create and list the first working server.</div>';
+ const groups=new Map();for(const item of sorted){const key=JSON.stringify([item.name.toLowerCase().trim(),item.description||'',item.category,item.tagline||'',Number(item.tools),!!item.verified_at]);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(item)}
+ $('#market-count').textContent=groups.size+' matching listing groups · '+sorted.length+' individual listings';
+ $('#market-list').innerHTML=groups.size?[...groups.values()].map(group=>{const html=card(group[0]);return group.length===1?html:html.replace('</article>','<details class="pq-variants"><summary>Inspect '+group.length+' listing variants</summary>'+group.map(x=>'<button type="button" data-listing="'+esc(x.slug)+'">'+esc(x.slug)+' ↗</button>').join('')+'</details></article>')}).join(''):'<div class="empty-state">No published integration matches yet. Builders can create and list the first working server.</div>';
 }
 async function load(){
  try{const x=await api('/api/marketplace');$('#market-category').innerHTML='<option value="">All categories</option>'+x.categories.map(c=>'<option value="'+esc(c)+'">'+esc(c.replaceAll('-',' '))+'</option>').join('');
@@ -65,8 +66,8 @@ for(const [id,event] of [['curated-query','input'],['curated-category','change']
 document.querySelectorAll('[data-curated-filter]').forEach(button=>button.addEventListener('click',()=>{setKind(button.dataset.curatedFilter);filterCurated();syncFilters()}));
 async function loadCurated(){
  const target=$('#curated-starters');if(!target)return;
- const marks={hacker_news:'HN',github_repository:'GH',github_profile:'GH',dexscreener_market:'DEX',world_bank_countries:'WB',currency_reference:'FX',npm_package:'npm',pypi_package:'Py',book_catalog:'ISBN'};
- try{const data=await api('/api/templates');target.innerHTML=data.templates.map(t=>'<article class="integration-card" data-curated-kind="starter"><div class="integration-card-top"><span class="integration-mark mark-dev" aria-hidden="true">'+esc(marks[t.id]||'API')+'</span><span class="integration-state starter">API starter</span></div><span class="integration-type">'+esc(t.category)+'</span><h3>'+esc(t.name)+'</h3><p>'+esc(t.description)+'</p><a href="/?starter='+encodeURIComponent(t.id)+'#studio">Build from starter ↗</a></article>').join('');}
+ const marks={hacker_news:'ycombinator',github_repository:'github',github_profile:'github',npm_package:'npm',pypi_package:'pypi'};
+ try{const data=await api('/api/templates');target.innerHTML=data.templates.map(t=>'<article class="integration-card" data-curated-kind="starter"><div class="integration-card-top">'+(marks[t.id]?'<span class="pq-logo"><img src="/brand-icons/'+marks[t.id]+'.svg" width="30" height="30" alt="" loading="lazy"></span>':'<span class="pq-server-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m8 6-6 6 6 6m8-12 6 6-6 6M14 4l-4 16"/></svg></span>')+'<span class="integration-state starter">API starter</span></div><span class="integration-type">'+esc(t.category)+'</span><h3>'+esc(t.name)+'</h3><p>'+esc(t.description)+'</p><a href="/?starter='+encodeURIComponent(t.id)+'#studio">Build from starter ↗</a></article>').join('');}
  catch{target.innerHTML='<p role="status">Starter catalog is temporarily unavailable. <a href="/#studio">Open Studio</a> to try again.</p>';}
 }
 filterCurated();loadCurated().then(()=>{updateTopics(new URLSearchParams(location.search).get('topic'));filterCurated()});load();

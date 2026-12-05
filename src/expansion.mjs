@@ -145,14 +145,14 @@ export function expansionRouter({auth,operator,stripe}){
   res.json({invite_url:base+'/?ref='+encodeURIComponent(link.rows[0].code),referrals:referrals.rows[0].n,activated_referrals:activated.rows[0].n,kind:'observed_signups_not_payments',incentives:false});
  });
  router.get('/api/marketplace',async(req,res)=>{
-  const term=str(req.query.q,80),category=str(req.query.category,40);
+  const term=str(req.query.q,80),category=str(req.query.category,40),discover=req.query.view==='discover';
   const {rows}=await q(`SELECT s.slug,s.name,s.description,l.tagline,l.category,l.docs_url,l.verified_at,l.updated_at,
     jsonb_array_length(s.published_snapshot->'tools')::int AS tools
-    FROM marketplace_listings l JOIN servers s ON s.id=l.server_id
-    WHERE s.visibility='public' AND s.status='published' AND s.published_snapshot IS NOT NULL
+    FROM marketplace_listings l JOIN servers s ON s.id=l.server_id JOIN accounts a ON a.id=s.owner_id
+    WHERE (NOT $3::boolean OR lower(a.email) NOT LIKE 'conformance-%@foundry.invalid') AND s.visibility='public' AND s.status='published' AND s.published_snapshot IS NOT NULL
       AND ($1='' OR s.name ILIKE '%'||$1||'%' OR l.tagline ILIKE '%'||$1||'%')
       AND ($2='' OR l.category=$2)
-    ORDER BY l.verified_at DESC NULLS LAST,l.updated_at DESC LIMIT 60`,[term,category]);
+    ORDER BY l.verified_at DESC NULLS LAST,l.updated_at DESC LIMIT 60`,[term,category,discover]);
   res.json({listings:rows,categories,stats:{published:rows.length},note:'Real, owner-published integrations only; publisher verification is separate from tool execution'});
  });
  router.get('/api/marketplace/:slug',async(req,res)=>{
