@@ -38,6 +38,7 @@ import {safeRepairRouter} from './repair-draft.mjs';
 import {socialIdentityRouter,safeReturn} from './social-identity.mjs';
 import {passkeyRouter,passkeyOrigin} from './passkeys.mjs';
 import {emailIdentityRouter,emailConfig} from './email-identity.mjs';
+import {initManagedInference} from './managed-inference.mjs';
 import {nativeChatRouter,initNativeChat} from './native-chat.mjs';
 import {workspaceAssetsRouter,initWorkspaceAssets} from './workspace-assets.mjs';
 
@@ -538,6 +539,7 @@ app.use(express.static(ROOT,{extensions:['html'],maxAge:'5m'}));
 app.use((err,req,res,next)=>{console.error('request_error',err?.message);if(res.headersSent)return next(err);return j(res,500,'INTERNAL_ERROR');});
 await initDb();
 await initNativeChat();
+await initManagedInference();
 await initWorkspaceAssets();
 await initWorkflows();
 // Prospect research is a commercial convenience, never a blocker for existing
