@@ -1,0 +1,1 @@
+Geist and Geist Mono variable TTF files, vendored from google/fonts commit 4662aa00aa3cbe69de11428b65ead922c2ab9683. Original source: https://github.com/vercel/geist-font. SIL Open Font License 1.1, included. No external font requests required for these assets.

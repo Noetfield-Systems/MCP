@@ -56,7 +56,7 @@ if(['reviewed','name','tools'].includes(initial.get('sort')))$('#market-sort').v
 if(['reviewed','submitted'].includes(initial.get('review')))$('#market-review').value=initial.get('review');
 function topicOf(card){return (card.querySelector('.integration-type')?.textContent||'Other').trim().toLowerCase()}
 function updateTopics(preferred){const select=$('#curated-category'),old=preferred??select.value,topics=[...new Set([...document.querySelectorAll('[data-curated-kind].integration-card')].map(topicOf))].sort();select.replaceChildren(new Option('All topics',''),...topics.map(t=>new Option(t.charAt(0).toUpperCase()+t.slice(1),t)));select.value=topics.includes(old)?old:''}
-function setKind(kind){curatedKind=kind;document.querySelectorAll('[data-curated-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.curatedFilter===kind)))}
+function setKind(kind){curatedKind=kind;document.querySelectorAll('[data-fr-kind]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.frKind===kind)));document.querySelectorAll('[data-curated-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.curatedFilter===kind)))}
 setKind(curatedKind);updateTopics(initial.get('topic'));
 function filterCurated(){
  const query=$('#curated-query').value.trim().toLowerCase();let total=0;
@@ -76,3 +76,6 @@ filterCurated();loadCurated().then(()=>{updateTopics(new URLSearchParams(locatio
 // Directory layout and review controls operate on the existing real listing collection.
 for(const b of document.querySelectorAll('[data-fr-view]'))b.addEventListener('click',()=>{const mode=b.dataset.frView;$('#market-list').classList.toggle('fr-list-view',mode==='list');document.querySelectorAll('[data-fr-view]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)))});
 for(const b of document.querySelectorAll('[data-fr-review]'))b.addEventListener('click',()=>{$('#market-review').value=b.dataset.frReview;syncFilters();renderListings()});
+
+for(const b of document.querySelectorAll('[data-fr-kind]'))b.addEventListener('click',()=>{setKind(b.dataset.frKind);$('#curated-query').value='';$('#curated-category').value='';filterCurated();syncFilters()});
+for(const b of document.querySelectorAll('[data-fr-collection]'))b.addEventListener('click',()=>{setKind('all');$('#curated-query').value=b.dataset.frCollection;$('#curated-category').value='';filterCurated();syncFilters();$('#curated-title').scrollIntoView({block:'start'});$('#curated-query').focus({preventScroll:true})});
