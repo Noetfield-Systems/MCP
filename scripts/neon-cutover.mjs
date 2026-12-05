@@ -61,6 +61,9 @@ async function main(){
   await sourceTableNames(new URL('../src',import.meta.url).pathname);
   const tables=await rows(a,tableSQL);
   const extras=tables.filter(t=>t.s!=='public'||!allowed.has(t.n));
+  const safeName=x=>/^[a-z_][a-z0-9_]{0,62}$/.test(x)?x:'[nonstandard]';
+  if(extras.length)say('UNEXPECTED_TABLES '+extras.map(t=>safeName(t.s)+'.'+safeName(t.n)).join(','));
+  say('SOURCE_DATABASE '+safeName(info.db));
   say('SOURCE_CATALOG tables='+tables.length+' source_defined='+allowed.size+' unexpected='+extras.length+' required_present='+['accounts','servers','tools','native_workflows'].every(n=>tables.some(t=>t.n===n)));
   if(tables.length<40||tables.some(t=>t.s!=='public'||!allowed.has(t.n))||!['accounts','servers','tools','native_workflows'].every(n=>tables.some(t=>t.n===n)))throw Error('source table scope mismatch');
   phase='destination_empty';
