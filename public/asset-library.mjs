@@ -1,0 +1,1 @@
+export function filterAssets(items,query='',visibility='all'){const terms=String(query).trim().toLowerCase().split(/\s+/).filter(Boolean);return items.filter(x=>(visibility==='all'||(visibility==='archived'?!!x.archived_at:!x.archived_at))&&terms.every(t=>[x.name,x.provider,x.model,x.content].filter(v=>typeof v==='string').join(' ').toLowerCase().includes(t)))}
