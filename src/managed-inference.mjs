@@ -5,7 +5,21 @@ export const MANAGED_DAILY_TURNS=12;
 export const MANAGED_ACCOUNT_DAILY_TURNS=3;
 export function managedReady(env=process.env){return typeof env.FOUNDRY_MANAGED_OPENROUTER_KEY==='string'&&env.FOUNDRY_MANAGED_OPENROUTER_KEY.trim().length>=8}
 export function managedCredential(env=process.env){if(!managedReady(env))throw Error('MANAGED_INFERENCE_NOT_CONFIGURED');return env.FOUNDRY_MANAGED_OPENROUTER_KEY.trim()}
-export function managedStatus(env=process.env){return {configured:managedReady(env),model:MANAGED_MODEL,account_daily_turns:MANAGED_ACCOUNT_DAILY_TURNS,global_daily_turns:MANAGED_DAILY_TURNS,pricing:'free_model_router',provider_execution_verified:false}}
+// Process-local observation of the configured provider only. No keys, account
+// information or model output are exposed. Configuration is not execution proof.
+let observation=null;
+export function observeManagedProvider(state,now=Date.now()){
+ if(!['authorization_failed','rate_limited','provider_error','inference_succeeded'].includes(state))throw Error('INVALID_MANAGED_OBSERVATION');
+ observation={state,at:now};
+}
+export function managedStatus(env=process.env,now=Date.now()){
+ const configured=managedReady(env);
+ const recent=configured&&observation&&now-observation.at>=0&&now-observation.at<300000?observation:null;
+ return {configured,model:MANAGED_MODEL,account_daily_turns:MANAGED_ACCOUNT_DAILY_TURNS,global_daily_turns:MANAGED_DAILY_TURNS,pricing:'free_model_router',provider_execution_verified:recent?.state==='inference_succeeded',observed_state:recent?.state||(configured?'unverified':'not_configured'),observed_at:recent?new Date(recent.at).toISOString():null};
+}
+export function classifyManagedProviderStatus(status){
+ return status===401||status===403?'authorization_failed':status===429?'rate_limited':'provider_error';
+}
 export async function initManagedInference(){await q(`CREATE TABLE IF NOT EXISTS chat_managed_daily (
  day date PRIMARY KEY, turns integer NOT NULL DEFAULT 0, owners jsonb NOT NULL DEFAULT '{}'::jsonb
  );`)}
