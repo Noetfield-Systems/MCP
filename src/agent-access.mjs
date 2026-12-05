@@ -1,4 +1,4 @@
-export const AGENT_SCOPES=Object.freeze(['builder:read','builder:write','managed:invoke','judgeme:invoke','google-workspace:read']);
+export const AGENT_SCOPES=Object.freeze(['builder:read','builder:write','managed:invoke','judgeme:invoke','google-workspace:read','head-agent:rehearsal']);
 export const writeScope=(serverId,toolName)=>'managed:write:'+serverId+':'+toolName;
 export const explicitScope=(p,s)=>Array.isArray(p?.scopes)&&p.scopes.includes(s);
 export function operationGrant(s){return typeof s==='string'&&/^(?:managed:write:[0-9a-f-]{36}:[a-z][a-z0-9_]{1,59}|studio:server:(?:read|edit|publish):[0-9a-f-]{36})$/.test(s);}
