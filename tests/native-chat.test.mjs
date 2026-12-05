@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateTurn,providerEvents,PROVIDERS} from '../src/native-chat.mjs';
+import {validateTurn,providerEvents,PROVIDERS,sealProviderKey,openProviderKey,modelCatalog} from '../src/native-chat.mjs';
 test('fixed provider URLs and input validation',()=>{
  const valid={provider:'deepseek',model:'test-model',key:'example-key',prompt:' Hello '};
  assert.equal(validateTurn(valid).prompt,'Hello');
@@ -16,3 +16,5 @@ test('provider SSE rejects incomplete and error streams',async()=>{
  await assert.rejects(async()=>{for await(const _ of providerEvents(stream('data: {"choices":[]}\n\n'))){}},/INTERRUPTED/);
  await assert.rejects(async()=>{for await(const _ of providerEvents(stream('data: {"error":{"message":"provider failure"}}\n\n'))){}},/PROVIDER_STREAM_ERROR/);
 });
+test('persistent provider key is bound to account and provider using existing encryption',()=>{const old=process.env.FOUNDRY_UPSTREAM_ENCRYPTION_KEY;process.env.FOUNDRY_UPSTREAM_ENCRYPTION_KEY='a'.repeat(64);try{const key='sk-example-1234',cipher=sealProviderKey(key,'owner-a','openai');assert.ok(!cipher.includes(key));assert.equal(openProviderKey(cipher,'owner-a','openai'),key);assert.throws(()=>openProviderKey(cipher,'owner-b','openai'));assert.throws(()=>openProviderKey(cipher,'owner-a','deepseek'));assert.equal(validateTurn({provider:'openai',model:'test',prompt:'test'}).key,undefined)}finally{if(old===undefined)delete process.env.FOUNDRY_UPSTREAM_ENCRYPTION_KEY;else process.env.FOUNDRY_UPSTREAM_ENCRYPTION_KEY=old}});
+test('model catalog only exposes observed capability metadata',()=>{const rows=modelCatalog({data:[{id:'vendor/model',context_length:8000,supported_parameters:['tools'],architecture:{input_modalities:['text']},secret:'ignore'},{id:'bad model'}]});assert.equal(rows.length,1);assert.equal(rows[0].tool_calling,true);assert.equal(rows[0].context_length,8000);assert.equal(rows[0].secret,undefined);assert.equal(modelCatalog({data:[{id:'unknown'}]})[0].tool_calling,null)});

@@ -1,17 +1,41 @@
 import express from 'express';
 import {randomUUID} from 'node:crypto';
 import {q,requireAuth} from './db.mjs';
+import {upstreamEncryptionReady,encryptUpstreamKey,decryptUpstreamKey,allowedBearer} from './upstream.mjs';
 
 export const PROVIDERS=Object.freeze({
  openai:'https://api.openai.com/v1/chat/completions',
  deepseek:'https://api.deepseek.com/chat/completions',
  openrouter:'https://openrouter.ai/api/v1/chat/completions'
 });
+const MODEL_URLS=Object.freeze({openai:'https://api.openai.com/v1/models',deepseek:'https://api.deepseek.com/models',openrouter:'https://openrouter.ai/api/v1/models'});
+const validProvider=p=>typeof p==='string'&&Object.hasOwn(PROVIDERS,p);
+const keyContext=owner=>'chat:'+owner;
+export function sealProviderKey(key,owner,provider){if(!validProvider(provider)||!allowedBearer(key)||key.length>512)throw Error('INVALID_PROVIDER_KEY');return encryptUpstreamKey(key,keyContext(owner),provider)}
+export function openProviderKey(cipher,owner,provider){if(!validProvider(provider))throw Error('INVALID_PROVIDER');return decryptUpstreamKey(cipher,keyContext(owner),provider)}
+async function storedKey(owner,provider){
+ if(!upstreamEncryptionReady())throw Error('PROVIDER_ENCRYPTION_NOT_CONFIGURED');
+ const {rows}=await q('SELECT token_cipher FROM chat_provider_connections WHERE owner_id=$1 AND provider=$2',[owner,provider]);
+ if(!rows.length)throw Error('PROVIDER_CONNECTION_REQUIRED');
+ return openProviderKey(rows[0].token_cipher,owner,provider);
+}
+export function modelCatalog(payload){
+ if(!Array.isArray(payload?.data))throw Error('INVALID_MODEL_CATALOG');
+ return payload.data.filter(x=>typeof x?.id==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$/.test(x.id)).slice(0,3000).map(x=>({id:x.id,name:typeof x.name==='string'?x.name.slice(0,200):x.id,context_length:Number.isSafeInteger(x.context_length)?x.context_length:null,input_modalities:Array.isArray(x.architecture?.input_modalities)?x.architecture.input_modalities.filter(v=>typeof v==='string').slice(0,10):null,output_modalities:Array.isArray(x.architecture?.output_modalities)?x.architecture.output_modalities.filter(v=>typeof v==='string').slice(0,10):null,tool_calling:Array.isArray(x.supported_parameters)?x.supported_parameters.includes('tools'):null}));
+}
+async function fetchCatalog(provider,key){
+ const res=await fetch(MODEL_URLS[provider],{headers:{Authorization:'Bearer '+key},redirect:'error',signal:AbortSignal.timeout(12000)});
+ if(!res.ok){await res.body?.cancel();throw Error('PROVIDER_HTTP_'+res.status)}
+ if(!res.body)throw Error('EMPTY_MODEL_CATALOG');
+ const reader=res.body.getReader();let size=0,parts=[];
+ try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>8*1024*1024)throw Error('MODEL_CATALOG_TOO_LARGE');parts.push(Buffer.from(value));}}finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
+ return modelCatalog(JSON.parse(Buffer.concat(parts).toString('utf8')));
+}
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const fail=(res,status,error)=>res.status(status).json({error});
 export function validateTurn(body){
  const {provider,model,key,prompt}=body||{};
- if(!Object.hasOwn(PROVIDERS,provider)||typeof model!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$/.test(model)||typeof key!=='string'||key.length<8||key.length>512||!/^[!-~]+$/.test(key)||typeof prompt!=='string'||!prompt.trim()||prompt.length>12000)throw Error('INVALID_CHAT_INPUT');
+ if(!Object.hasOwn(PROVIDERS,provider)||typeof model!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$/.test(model)||(key!==undefined&&(typeof key!=='string'||key.length<8||key.length>512||!/^[!-~]+$/.test(key)))||typeof prompt!=='string'||!prompt.trim()||prompt.length>12000)throw Error('INVALID_CHAT_INPUT');
  return {provider,model,key,prompt:prompt.trim()};
 }
 export async function* providerEvents(stream){
@@ -43,6 +67,9 @@ export async function initNativeChat(){
  id uuid PRIMARY KEY, owner_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
  title text NOT NULL DEFAULT 'New conversation', messages jsonb NOT NULL DEFAULT '[]'::jsonb,
  updated_at timestamptz NOT NULL DEFAULT now(), run_id uuid, running_until timestamptz
+ ); CREATE TABLE IF NOT EXISTS chat_provider_connections (
+ owner_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,provider text NOT NULL CHECK(provider IN ('openai','deepseek','openrouter')),
+ token_cipher text NOT NULL,updated_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(owner_id,provider)
  ); CREATE INDEX IF NOT EXISTS chat_conversations_owner_idx ON chat_conversations(owner_id,updated_at DESC);`);
 }
 export function nativeChatRouter(){
@@ -56,6 +83,28 @@ export function nativeChatRouter(){
  r.post('/',async(req,res)=>{
   const {rows}=await q("INSERT INTO chat_conversations(id,owner_id) VALUES($1,$2) RETURNING id,title,updated_at,messages",[randomUUID(),req.user.id]);
   res.status(201).json({conversation:rows[0]});
+ });
+ r.get('/providers',async(req,res)=>{
+ const {rows}=await q('SELECT provider,updated_at FROM chat_provider_connections WHERE owner_id=$1',[req.user.id]);
+ res.json({encryption_ready:upstreamEncryptionReady(),providers:Object.keys(PROVIDERS).map(provider=>({provider,configured:rows.some(x=>x.provider===provider),updated_at:rows.find(x=>x.provider===provider)?.updated_at||null}))});
+ });
+ r.put('/providers/:provider',async(req,res)=>{
+ const provider=req.params.provider,key=req.body?.key;
+ if(!validProvider(provider)||!allowedBearer(key)||key.length>512)return fail(res,400,'INVALID_PROVIDER_KEY');
+ if(!upstreamEncryptionReady())return fail(res,503,'PROVIDER_ENCRYPTION_NOT_CONFIGURED');
+ let models;try{models=await fetchCatalog(provider,key)}catch(e){return fail(res,502,/^PROVIDER_HTTP_\d+$/.test(e.message)?e.message:'MODEL_DISCOVERY_FAILED')}
+ const cipher=sealProviderKey(key,req.user.id,provider);
+ await q('INSERT INTO chat_provider_connections(owner_id,provider,token_cipher) VALUES($1,$2,$3) ON CONFLICT(owner_id,provider) DO UPDATE SET token_cipher=excluded.token_cipher,updated_at=now()',[req.user.id,provider,cipher]);
+ res.json({provider,configured:true,models,discovery_verified:true});
+ });
+ r.delete('/providers/:provider',async(req,res)=>{
+ if(!validProvider(req.params.provider))return fail(res,400,'INVALID_PROVIDER');
+ await q('DELETE FROM chat_provider_connections WHERE owner_id=$1 AND provider=$2',[req.user.id,req.params.provider]);res.json({revoked:true});
+ });
+ r.get('/providers/:provider/models',async(req,res)=>{
+ if(!validProvider(req.params.provider))return fail(res,400,'INVALID_PROVIDER');
+ try{res.json({models:await fetchCatalog(req.params.provider,await storedKey(req.user.id,req.params.provider)),discovery_verified:true})}
+ catch(e){return fail(res,502,/^(PROVIDER_HTTP_\d+|PROVIDER_CONNECTION_REQUIRED|PROVIDER_ENCRYPTION_NOT_CONFIGURED)$/.test(e.message)?e.message:'MODEL_DISCOVERY_FAILED')}
  });
  r.use('/:id',(req,res,next)=>uuid.test(req.params.id)?next():fail(res,404,'CONVERSATION_NOT_FOUND'));
  r.get('/:id',async(req,res)=>{
@@ -75,6 +124,7 @@ export function nativeChatRouter(){
  r.post('/:id/turn',async(req,res)=>{
   let input;try{input=validateTurn(req.body)}catch{return fail(res,400,'INVALID_CHAT_INPUT')}
   const owner=req.user.id,id=req.params.id,run=randomUUID();
+  if(input.key===undefined){try{input.key=await storedKey(owner,input.provider)}catch(e){return fail(res,409,/^PROVIDER_(CONNECTION_REQUIRED|ENCRYPTION_NOT_CONFIGURED)$/.test(e.message)?e.message:'PROVIDER_RECONNECT_REQUIRED')}}
   const locked=await q("UPDATE chat_conversations SET run_id=$3,running_until=now()+interval '120 seconds' WHERE id=$1 AND owner_id=$2 AND (running_until IS NULL OR running_until<now()) RETURNING messages",[id,owner,run]);
   if(!locked.rowCount)return fail(res,409,'CONVERSATION_UNAVAILABLE_OR_RUNNING');
   const abort=new AbortController(),signal=AbortSignal.any([abort.signal,AbortSignal.timeout(90000)]);
