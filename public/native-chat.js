@@ -16,7 +16,7 @@ function setSidebar(open){document.querySelector('.chat-layout').classList.toggl
 setSidebar(!compactScreen.matches);
 compactScreen.addEventListener('change',e=>setSidebar(!e.matches));
 $('sidebar-toggle').onclick=()=>setSidebar($('sidebar-toggle').getAttribute('aria-expanded')!=='true');
-$('messages').addEventListener('click',e=>{const button=e.target.closest('[data-chat-prompt]');if(!button||controller||selectedAgent)return;$('prompt').value=button.dataset.chatPrompt;$('tool-source').value=button.dataset.source||'none';$('tool-source').dispatchEvent(new Event('change'));$('prompt').focus();});
+$('messages').addEventListener('click',e=>{const button=e.target.closest('[data-chat-prompt]');if(!button||controller)return;$('prompt').value=button.dataset.chatPrompt;if(!selectedAgent){$('tool-source').value=button.dataset.source||'none';$('tool-source').dispatchEvent(new Event('change'));}$('prompt').focus();});
 const selectedProvider=()=>$('provider').value;
 const providerStatus=msg=>$('provider-state').textContent=msg;
 $('tool-source').onchange=()=>$('tool-consent').hidden=$('tool-source').value==='none';
