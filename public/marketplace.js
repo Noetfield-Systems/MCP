@@ -14,6 +14,7 @@ async function refresh(){
  renderListings();
 }
 function renderListings(){
+ document.querySelectorAll('[data-fr-review]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.frReview===$('#market-review').value)));
  const review=$('#market-review').value;const sorted=listings.filter(x=>!review||(review==='reviewed'?!!x.verified_at:!x.verified_at)),sort=$('#market-sort').value;if(sort==='reviewed')sorted.sort((a,b)=>Number(!!b.verified_at)-Number(!!a.verified_at));else if(sort==='name')sorted.sort((a,b)=>String(a.name).localeCompare(String(b.name)));else if(sort==='tools')sorted.sort((a,b)=>(Number(b.tools)||0)-(Number(a.tools)||0));
  const groups=new Map();for(const item of sorted){const key=JSON.stringify([item.name.toLowerCase().trim(),item.description||'',item.category,item.tagline||'',Number(item.tools),!!item.verified_at]);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(item)}
  $('#market-count').textContent=groups.size+' matching listing groups · '+sorted.length+' individual listings';
@@ -71,3 +72,7 @@ async function loadCurated(){
  catch{target.innerHTML='<p role="status">Starter catalog is temporarily unavailable. <a href="/#studio">Open Studio</a> to try again.</p>';}
 }
 filterCurated();loadCurated().then(()=>{updateTopics(new URLSearchParams(location.search).get('topic'));filterCurated()});load();
+
+// Directory layout and review controls operate on the existing real listing collection.
+for(const b of document.querySelectorAll('[data-fr-view]'))b.addEventListener('click',()=>{const mode=b.dataset.frView;$('#market-list').classList.toggle('fr-list-view',mode==='list');document.querySelectorAll('[data-fr-view]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)))});
+for(const b of document.querySelectorAll('[data-fr-review]'))b.addEventListener('click',()=>{$('#market-review').value=b.dataset.frReview;syncFilters();renderListings()});

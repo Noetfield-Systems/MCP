@@ -17,7 +17,7 @@ test('canonical 12-page premium design shell is consistent and retains product r
    assert.equal((doc.match(/<header class="nav foundry-nav">/g)||[]).length,1,name+' one standard header');
    assert.equal((doc.match(/<footer class="foundry-footer">/g)||[]).length,1,name+' one standard footer');
    assert.ok(doc.includes('href="/ui-system.css?v=20261204-v4"'),name+' loads final shared theme');
-   assert.ok(doc.includes('href="/foundry-shell.css?v=4"')&&doc.includes('src="/foundry-shell.js?v=4"'),name+' loads the actual V4 common shell');
+   assert.ok(doc.includes('href="/foundry-shell.css?v=4"')&&/src="\/foundry-shell\.js\?v=(?:4|7)"/.test(doc),name+' loads the actual V4 common shell');
    assert.ok(doc.includes('<main id="main"'),name+' has skip-link landmark');
    assert.ok(doc.includes('aria-controls="primary-nav" aria-expanded="false"'),name+' accessible mobile nav');
    assert.ok(doc.includes('href="/privacy"'),name+' visible privacy destination');
@@ -42,7 +42,7 @@ test('canonical design system establishes responsive layout, keyboard and reduce
 
 test('approved graphite product preview is installed without replacing live Studio',()=>{
  const home=html('index');
- assert.ok(home.includes('Turn software into<br><em>AI capabilities.</em>'));
+ assert.ok(home.includes('Turn APIs into<br><em>AI capabilities.</em>'));
  assert.ok(home.includes('class="preview-shell"'));
  assert.ok(home.includes('id="wb-code-content"'));
  assert.match(home,/src="\/preview-workbench\.js(?:\?v=\d+)?"/);
@@ -91,8 +91,10 @@ test('curated catalog keeps provider statuses separate from community listings',
 
 test('public discovery reaches all four audiences and actual application routes',()=>{const explore=html('explore');for(const id of ['personal','business','teams','developers'])assert.ok(explore.includes('id="'+id+'"'));for(const p of ['/chat','/workflows','/marketplace','/workspace-assets#agents','/team'])assert.ok(explore.includes('href="'+p+'"'));for(const name of ['index','marketplace','team','solutions'])assert.ok(html(name).includes('href="/chat"'));for(const name of ['marketplace','team','chat','workflows','workspace-assets','workspace'])assert.ok(html(name).includes('/unified-workspace.js'));});
 
-test('flagship hero retains both product entry points and honest live probe',()=>{for(const name of ['index','explore']){const doc=html(name);assert.ok(doc.includes('Turn software into<br><em>AI capabilities.</em>'));assert.ok(doc.includes('data-frontier-probe'));assert.ok(doc.includes('Workbench example · Live health probe'));assert.ok(doc.includes('/frontier-hero.css'));assert.ok(doc.includes('href="/chat"'));assert.ok(doc.includes('href="/developers"'));}const script=readFileSync(new URL('../public/frontier-hero.js',import.meta.url),'utf8');assert.match(script,/fetch\('\/healthz'/);assert.match(script,/r\.ok&&data\.ok===true/)});
+test('flagship hero retains both product entry points and honest live probe',()=>{for(const name of ['index','explore']){const doc=html(name);assert.ok(doc.includes('Turn APIs into<br><em>AI capabilities.</em>'));assert.ok(doc.includes('data-frontier-probe'));assert.ok(doc.includes('Workbench example · Live health probe'));assert.ok(doc.includes('/frontier-hero.css'));assert.ok(doc.includes('href="/chat"'));assert.ok(doc.includes('href="/developers"'));}const script=readFileSync(new URL('../public/frontier-hero.js',import.meta.url),'utf8');assert.match(script,/fetch\('\/healthz'/);assert.match(script,/r\.ok&&data\.ok===true/)});
 
 test('frontier public design covers entire discovery journey and local brand marks',()=>{for(const name of ['index','explore']){const doc=html(name);assert.ok(doc.includes('class="pq-brand-grid"'));assert.ok(doc.includes('class="pq-bento"'));for(const id of ['google','github','shopify','gmail','googlecalendar','googledrive','npm','pypi']){assert.ok(doc.includes('/brand-icons/'+id+'.svg'));assert.match(readFileSync(new URL('../public/brand-icons/'+id+'.svg',import.meta.url),'utf8'),/<svg/);}}const home=html('index');assert.equal((home.match(/class="pq-evidence-visual /g)||[]).length,3);const server=readFileSync(new URL('../src/server.mjs',import.meta.url),'utf8');assert.match(server,/req\.query\.view==='discover'/);assert.match(server,/conformance-%@foundry\.invalid/);assert.match(server,/PARTITION BY lower\(trim\(name\)\)/);assert.match(server,/variant_count/);assert.ok(html('marketplace').includes('Custom implementation')||html('marketplace').includes('CUSTOM IMPLEMENTATION'));});
 
 test('flagship starter explorer opens real starter destinations',()=>{for(const n of ['index','explore']){const h=html(n);for(const id of ['world_bank_countries','github_repository','npm_package'])assert.ok(h.includes('data-wb-source="'+id+'"'));assert.ok(h.includes('id="wb-open-starter"'))}});
+
+test('reference design is implemented with real controls rather than screenshot backgrounds',()=>{for(const name of ['index','explore','marketplace','signin','workspace','chat','workflows','workspace-assets'])assert.ok(html(name).includes('/frontier-reference.css'));const home=html('index');assert.ok(home.includes('data-fr-preview-tab="result"'));assert.ok(home.includes('class="fr-cta-steps"'));assert.ok(home.includes('class="fr-directory-collection"'));const app=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');assert.ok(app.includes('fr-studio-grid'));assert.ok(app.includes('data-fr-tool'));assert.ok(html('marketplace').includes('data-fr-view="list"'));});
