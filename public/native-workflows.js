@@ -14,6 +14,8 @@ async function refresh(){list=(await api()).workflows;renderList()}
 function currentDefinition(){return {name:$('workflow-name').value,nodes}}
 function mark(){dirty=true;controls();status('Unsaved changes. Save before running.')}
 $('workflow-name').oninput=mark;
+function syncAIProvider(){const managed=$('ai-provider').value==='managed';if(managed)$('ai-model').value='openrouter/free';$('ai-model').readOnly=managed;}
+$('ai-provider').onchange=syncAIProvider;syncAIProvider();
 $('generate').onclick=()=>perform(async()=>{if(generating||running)return;if(dirty&&!confirm('Replace unsaved draft with generated workflow?'))return;generating=true;controls();status('Discovering tools and generating workflow with your model…');try{const r=await api('/generate','POST',{provider:$('ai-provider').value,model:$('ai-model').value.trim(),source:$('ai-source').value,prompt:$('ai-goal').value});setWorkflow(r.workflow);status('Generated and validated draft. Review, save, then run explicitly.')}finally{generating=false;controls()}});
 $('new-workflow').onclick=()=>{if(!dirty||confirm('Discard unsaved changes?'))setWorkflow(null)};
 function add(type){if(nodes.length>=8)throw Error('Maximum eight nodes');const id='n'+crypto.randomUUID().replaceAll('-','').slice(0,10);const n=type==='mcp_read'?{id,type,label:'MCP read',source:'public',tool:'search_servers',args:{query:{$ref:'input.query'}}}:{id,type,label:'Transform',value:{$ref:nodes.at(-2).id}};nodes.splice(nodes.length-1,0,n);selected=id;mark();renderGraph();renderInspector()}
