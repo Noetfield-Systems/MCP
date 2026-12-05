@@ -165,3 +165,37 @@ html[data-foundry-theme][data-foundry-style=carbon]{--fr-lilac:#93b8d8;--fr-viol
 html[data-foundry-theme][data-foundry-style=carbon] .pq-public .frontier-stage,html[data-foundry-theme][data-foundry-style=carbon] .pq-public .workspace-shell,html[data-foundry-theme][data-foundry-style=carbon] .fr-market-browser{background:linear-gradient(125deg,#121c29,#1d2838) padding-box,linear-gradient(120deg,#8ccbbf,#536d81,#93b8d8) border-box!important;box-shadow:0 16px 50px #0005,0 0 22px #7ca6c915!important}
 html[data-foundry-theme][data-foundry-style=carbon] body.pq-public .foundry-nav .foundry-launch,html[data-foundry-theme][data-foundry-style=carbon] .fr-test-cta{background:#dceaf5!important;color:#152133!important;border-color:#93b8d8!important}
 html[data-foundry-theme][data-foundry-style=carbon] body.pq-public .final-cta{background:linear-gradient(125deg,#13202d,#1d2838) padding-box,linear-gradient(120deg,#8ccbbf,#536d81,#93b8d8) border-box!important;box-shadow:0 16px 50px #0005!important}
+
+/* Platform completion: shared geometry and legacy tools; preserve Atelier's approved material values. */
+html[data-foundry-theme] body.pq-public #main.explore-main{width:100%!important;max-width:none!important;padding-inline:0!important;padding-top:0!important;box-sizing:border-box}
+html[data-foundry-theme] .explore-main>.frontier-hero.wrap{width:calc(100% - clamp(28px,5vw,128px))!important;margin-inline:auto!important}
+html[data-foundry-theme] .explore-main>:is(.pq-ecosystem,.pq-platform,.explore-section,.explore-end){width:min(1560px,calc(100% - clamp(28px,5vw,128px)))!important;max-width:none!important;margin-inline:auto!important;box-sizing:border-box}
+html[data-foundry-theme] body.fr-public-market .fd-v5-market{width:calc(100% - clamp(28px,5vw,128px))!important;max-width:none!important;box-sizing:border-box}
+html[data-foundry-theme] body.pq-public :is(.growth-width,.providers-main,.agency-wrap,.channel-main,.bp-wrap,.rdy,.launch-wrap,.doctor-wrap,.passport-wrap,.launch-main,.docs-page){width:min(1560px,calc(100% - clamp(28px,5vw,128px)))!important;max-width:none!important;box-sizing:border-box}
+html[data-foundry-theme] body.pq-public :is(.providers-main,.agency-wrap,.channel-main,.bp-wrap,.rdy,.launch-wrap,.doctor-wrap,.passport-wrap){color:var(--fd-text);padding-inline:0}
+html[data-foundry-theme] body.pq-public :is(.providers-main,.agency-wrap,.channel-main,.bp-wrap,.rdy,.launch-wrap,.doctor-wrap,.passport-wrap) :is(p,li,label,legend,small,.agency-copy,.agency-explain,.providers-muted,.passport-muted,.launch-disclaimer,.bp-proof,.rdy-sub,.launch-proof){color:var(--fd-muted)!important}
+html[data-foundry-theme] body.pq-public :is(.providers-panel,.providers-card,.agency-group,.channel-panel,.channel-card,.launch-panel,.doctor-panel,.passport-panel,.bp-card,.bp-cta,.rdy-panel,.bp-demos-list article){background:var(--fd-surface)!important;border:1px solid var(--fd-border)!important;border-radius:14px;box-shadow:0 3px 12px #00000008;min-width:0}
+html[data-foundry-theme] body.pq-public :is(.agency-status,.agency-metrics>span,.channel-url,.doctor-checks>div,.passport-stats>div,.passport-tool,.launch-message,.bp-card code){background:var(--fd-raised)!important;color:var(--fd-text)!important;border-color:var(--fd-border)!important;min-width:0}
+html[data-foundry-theme] body.pq-public :is(.providers-panel strong,.channel-card strong,.doctor-checks strong,.passport-stats strong,.providers-kicker,.agency-eyebrow,.channel-kicker,.launch-kicker,.doctor-kicker,.passport-top,.bp-overline,.bp-top,.rdy-mark){color:var(--fd-success)!important}
+html[data-foundry-theme] body.pq-public :is(.providers-card a,.agency-links a,.channel-link,.launch-output a,.launch-links a,.doctor-link,.bp-card a,.bp-link){color:var(--fd-accent)!important}
+html[data-foundry-theme] body.pq-public :is(.providers-cta,.agency-actions a:first-child,.channel-button,.launch-button:not(.secondary),.doctor-form button,.passport-form button,.passport-cta a:first-child,.bp-button,.rdy-button:not(.secondary)){background:var(--fd-primary)!important;color:var(--fd-on-primary)!important;border-color:var(--fd-primary)!important}
+html[data-foundry-theme] body.pq-public :is(.providers-cta.secondary,.agency-actions a:not(:first-child),.agency-actions button,.launch-button.secondary,.passport-cta a:not(:first-child),.rdy-button.secondary){background:var(--fd-surface)!important;color:var(--fd-text)!important;border:1px solid var(--fd-control)!important}
+html[data-foundry-theme] body.pq-public :is(.agency-server,.providers-proof,.bp-proof,.rdy-field,.launch-output){border-color:var(--fd-border)!important}
+html[data-foundry-theme] body.pq-public :is(.channel-card span,.agency-metrics>span,.rdy-consent,.rdy-field legend,.rdy-radio label){color:var(--fd-text)!important}
+html[data-foundry-theme] body.pq-public .doctor-warning{color:var(--fd-warning)!important}
+html[data-foundry-theme] body.pq-public :is(.launch-grid,.rdy-grid,.bp-grid,.providers-hero,.channel-grid,.passport-stats)>*{min-width:0}
+html[data-foundry-theme] body.pq-public :is(.doctor-checks,.passport-tools){grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}
+html[data-foundry-theme] body.pq-public :is(.agency-wrap,.channel-main,.providers-main,.launch-wrap,.doctor-wrap,.passport-wrap,.bp-wrap,.rdy) :is(code,pre){max-width:100%;overflow-wrap:anywhere}
+@media(min-width:1250px){
+ .pq-public .fr-unified-console{max-height:none;min-height:335px}
+ .pq-public .fr-unified-console>*{overflow:visible}
+ .pq-public .fr-unified-console .fr-numbered-code{max-height:150px!important;min-height:115px!important;overflow:auto!important}
+}
+@media(max-width:520px){html[data-foundry-theme] body.pq-public :is(.providers-main,.agency-wrap,.channel-main,.bp-wrap,.rdy,.launch-wrap,.doctor-wrap,.passport-wrap){width:calc(100% - 28px)!important}.pq-public .fr-unified-console .fr-numbered-code{overflow:auto!important}}
+/* Dark Carbon: no warm beige primary buttons or purple neon wash. */
+html[data-foundry-theme][data-foundry-style=carbon] body.pq-public{background-image:radial-gradient(ellipse at 8% 0%,#203b4438,transparent 38rem),radial-gradient(ellipse at 98% 13%,#273d5a28,transparent 48rem)!important}
+html[data-foundry-theme][data-foundry-style=carbon] .pq-public .frontier-hero:before{background:radial-gradient(ellipse 65% 95% at -17% 100%,transparent 69.5%,#60b6a926 70%,transparent 76%),radial-gradient(ellipse 64% 90% at 119% 100%,transparent 69.5%,#7399c426 70%,transparent 78%),linear-gradient(90deg,#b2c5ed09 1px,transparent 1px),linear-gradient(#b2c5ed09 1px,transparent 1px)!important;background-size:auto,auto,54px 54px,54px 54px!important}
+html[data-foundry-theme][data-foundry-style=carbon] .fr-celestial{opacity:.32}
+html[data-foundry-theme][data-foundry-style=carbon] .fr-celestial #fr-orbit-b stop{stop-color:#8ab1d8}
+html[data-foundry-theme][data-foundry-style=carbon] .pq-public .frontier-secondary{border-color:var(--fd-control)!important}
+html[data-foundry-theme][data-foundry-style=carbon] .fr-preview-root{border-color:#93b8d8}
