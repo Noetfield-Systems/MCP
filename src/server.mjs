@@ -4,7 +4,7 @@ import Stripe from 'stripe';
 import {randomUUID,timingSafeEqual} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
-import {readFileSync} from 'node:fs';
+import {readFileSync,readdirSync} from 'node:fs';
 import {q,initDb,requireAuth,ownedServer,pool} from './db.mjs';
 import {token,sha,passwordHash,passwordMatches,validatedTarget,specTools,toolUrl,safeGet,enforceOrigin,throttle} from './security.mjs';
 import {managedMcp,foundryMcp} from './mcp.mjs';
@@ -47,7 +47,23 @@ const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../public'
 const stripe=process.env.STRIPE_SECRET_KEY?new Stripe(process.env.STRIPE_SECRET_KEY,{apiVersion:'2026-10-28.endive'}):null;
 app.disable('x-powered-by');app.set('trust proxy',1);
 app.use((req,res,next)=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('X-Frame-Options','DENY');res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'");next();});
-app.use(throttle());
+// Match actual static files and Express HTML aliases, not arbitrary URL suffixes.
+const publicFiles=new Map();
+function indexPublicFiles(dir,prefix=''){
+ for(const entry of readdirSync(dir,{withFileTypes:true})){
+  const file=prefix+'/'+entry.name;
+  if(entry.isDirectory()){if(!entry.name.startsWith('.'))indexPublicFiles(path.join(dir,entry.name),file);continue;}
+  if(!entry.isFile()||entry.name.startsWith('.'))continue;
+  // Never classify a dynamic endpoint as public, even if a file shares its name.
+  if(/^\/(?:api|mcp|oauth|agent-kit|\.well-known)(?:\/|$)/i.test(file))continue;
+  if(/\.html$/i.test(file)){
+   publicFiles.set(file,'page');publicFiles.set(file.slice(0,-5),'page');
+   if(file==='/index.html')publicFiles.set('/','page');
+  }else if(/\.(?:css|js|mjs|ico|png|svg|webp|woff2?|jpg|jpeg|gif|avif|wasm)$/i.test(file))publicFiles.set(file,'asset');
+ }
+}
+indexPublicFiles(ROOT);
+app.use(throttle({publicFiles}));
 const j=(res,code,error)=>res.status(code).json({error});
 const string=(v,max=240)=>typeof v==='string'?v.trim().slice(0,max):'';
 const validSlug=s=>/^[a-z][a-z0-9-]{2,48}$/.test(s)&&!['foundry','authorized','judgeme','google-workspace'].includes(s);
