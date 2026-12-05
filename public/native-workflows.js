@@ -1,3 +1,4 @@
+import {layoutWorkflow} from './workflow-graph.mjs';
 const $=id=>document.getElementById(id),base='/api/workflows';
 let list=[],active=null,nodes=[],selected=null,runId=null,running=false,authorized=false,dirty=false,steps={},catalog=[],discoverSerial=0,generating=false;
 const status=m=>$('status').textContent=m;
@@ -6,7 +7,22 @@ function make(tag,t,cls){const n=document.createElement(tag);if(t!==undefined)n.
 function button(t,fn){const b=make('button',t);b.type='button';b.onclick=()=>perform(fn);return b}
 async function perform(fn){try{await fn()}catch(e){status(e.message)}}
 function controls(){for(const id of ['new-workflow','import','export','save','add-mcp','add-transform','add-condition','generate'])$(id).disabled=!authorized||running||generating;$('run').disabled=!authorized||running||generating||!active||dirty;$('cancel').disabled=!running||!runId;for(const id of ['apply','discover','up','down','remove'])$(id).disabled=!authorized||running||!selected;for(const b of $('workflows').querySelectorAll('button'))b.disabled=running;$('workflow-name').disabled=running;}
-function renderGraph(){const box=$('nodes');box.replaceChildren();nodes.forEach((n,i)=>{if(i)box.append(make('span',n.dependsOn?'·':'→','wf-edge'));const b=button('',()=>{selected=n.id;renderGraph();renderInspector()});b.className='wf-node';b.setAttribute('aria-pressed',String(selected===n.id));b.disabled=running;b.append(make('small',n.type.replace('_',' ').toUpperCase()),make('strong',n.label),make('small',n.id+(steps[n.id]?' · '+steps[n.id]:'')),...(n.dependsOn?[make('small','Depends: '+(n.dependsOn.join(', ')||'input / data refs'))]:[]),...(n.when?[make('small','If '+n.when.$ref)]:[]));box.append(b)});controls()}
+let zoom=1;
+function resizeGraph(){const board=$('wf-board');if(!board)return;const wrap=$('wf-board-wrap');wrap.style.width=board.dataset.width*zoom+'px';wrap.style.height=board.dataset.height*zoom+'px';board.style.transform='scale('+zoom+')';$('wf-zoom-label').textContent=Math.round(zoom*100)+'%'}
+function graphZoom(value){zoom=Math.min(1.5,Math.max(.5,value));resizeGraph()}
+function renderGraph(){
+ const box=$('nodes'),g=layoutWorkflow(nodes);box.replaceChildren();
+ const wrap=make('div',undefined,'wf-board-wrap');wrap.id='wf-board-wrap';const board=make('div',undefined,'wf-board');board.id='wf-board';board.dataset.width=g.width;board.dataset.height=g.height;board.style.width=g.width+'px';board.style.height=g.height+'px';
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('width',g.width);svg.setAttribute('height',g.height);svg.setAttribute('aria-hidden','true');svg.classList.add('wf-graph-wires');
+ const lookup=new Map(g.points.map(p=>[p.id,p]));
+ for(const edge of g.edges){const a=lookup.get(edge.from),b=lookup.get(edge.to),path=document.createElementNS(ns,'path');const x=a.x+174,y=a.y+39,tx=b.x,ty=b.y+39,m=x+(tx-x)/2;path.setAttribute('d','M'+x+' '+y+' C'+m+' '+y+' '+m+' '+ty+' '+tx+' '+ty);path.setAttribute('class',edge.guard?'wf-wire guarded':'wf-wire');svg.append(path)}
+ board.append(svg);
+ const labels={input:'Input',mcp_read:'MCP tool',transform:'Transform',condition:'Condition',output:'Output'};
+ for(const n of nodes){const p=lookup.get(n.id),b=button('',()=>{selected=n.id;renderGraph();renderInspector()});b.className='wf-node wf-graph-node';b.dataset.nodeType=n.type;b.dataset.nodeId=n.id;b.style.left=p.x+'px';b.style.top=p.y+'px';b.setAttribute('aria-pressed',String(selected===n.id));b.disabled=running;
+ const top=make('span',undefined,'wf-node-top');top.append(make('span',labels[n.type]||n.type,'wf-node-kind'),make('span',steps[n.id]||'','wf-node-state'));b.append(top,make('strong',n.label),make('small',n.id));if(n.when)b.append(make('small','If '+n.when.$ref));board.append(b)}
+ wrap.append(board);box.append(wrap);$('wf-graph-summary').textContent=nodes.length+' nodes · '+g.edges.length+' dependencies'+(g.problems.length?' · '+g.problems.length+' invalid references — review before saving':'');resizeGraph();controls()
+}
+$('wf-zoom-in').onclick=()=>graphZoom(zoom+.1);$('wf-zoom-out').onclick=()=>graphZoom(zoom-.1);$('wf-fit').onclick=()=>{const board=$('wf-board');if(board)graphZoom(Math.min(1,Math.max(.5,($('nodes').clientWidth-16)/Number(board.dataset.width))))};
 function renderInspector(){const n=nodes.find(x=>x.id===selected);$('inspector').hidden=!n;if(!n)return;$('node-type').textContent=n.type+' / '+n.id;$('node-label').value=n.label;$('node-parallel').checked=Array.isArray(n.dependsOn);$('node-dependencies').value=n.dependsOn?.join(', ')||'';$('node-guard').value=n.when?.$ref||'';$('node-guard').disabled=n.type==='input'||n.type==='output';$('mcp-settings').hidden=n.type!=='mcp_read';$('node-source').value=n.source||'public';$('node-tool').value=n.tool||'';$('node-json').value=JSON.stringify(n.type==='mcp_read'?n.args:n.value,null,2);$('tool-list').replaceChildren();$('tool-schema').textContent='';catalog=[];controls()}
 function setWorkflow(w){active=w?.id?w:null;nodes=structuredClone(w?.nodes||[{id:'input',type:'input',label:'Manual input',value:{query:'weather'}},{id:'output',type:'output',label:'Output',value:{$ref:'input'}}]);$('workflow-name').value=w?.name||'New workflow';selected=nodes[0].id;dirty=!w?.id;steps={};renderGraph();renderInspector();renderList();$('receipt').textContent='Select a previous run or execute this saved workflow.';$('runs').replaceChildren();controls()}
 function renderList(){$('workflows').replaceChildren(...list.map(w=>{const b=button(w.name+' · v'+w.version,async()=>{if(dirty&&!confirm('Discard unsaved changes?'))return;setWorkflow(w);await loadRuns()});b.setAttribute('aria-current',String(w.id===active?.id));return b}));controls()}
