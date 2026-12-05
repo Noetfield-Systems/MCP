@@ -570,7 +570,7 @@ app.get('/agent-kit/:file',(req,res)=>{
 });
 app.use('/api/workflows',workflowRouter());
 app.use('/api/organizations',organizationRouter());
-app.use(express.static(ROOT,{extensions:['html'],maxAge:'5m'}));
+app.use(express.static(ROOT,{extensions:['html'],maxAge:'5m',setHeaders(res,file){if(file.endsWith('.html'))res.setHeader('Cache-Control','no-cache');}}));
 app.use((err,req,res,next)=>{console.error('request_error',err?.message);if(res.headersSent)return next(err);return j(res,500,'INTERNAL_ERROR');});
 await initDb();
 await initNativeChat();

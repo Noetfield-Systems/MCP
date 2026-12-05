@@ -145,3 +145,19 @@ html[data-foundry-theme] body.pq-public #studio-auth #auth-form .fr-input-wrap>i
 @container(max-width:1040px){.pq-public #server-detail .fr-studio-grid{grid-template-columns:minmax(0,135px) minmax(0,1fr) minmax(0,185px)!important}.pq-public #server-detail .fr-studio-runner{grid-column:2/-1}.pq-public #server-detail .fr-studio-inspector{grid-column:auto}}
 @container(max-width:750px){.pq-public #server-detail .fr-studio-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}.pq-public #server-detail .fr-studio-tools{grid-column:1/-1;flex-direction:row;flex-wrap:wrap}.pq-public #server-detail .fr-studio-body{grid-column:1/-1;grid-row:auto}.pq-public #server-detail .fr-studio-inspector,.pq-public #server-detail .fr-studio-runner{grid-column:auto}.pq-public #server-detail .fr-studio-runner{margin:0}}
 @container(max-width:420px){.pq-public #server-detail .fr-studio-grid{grid-template-columns:minmax(0,1fr)!important}.pq-public #server-detail .fr-studio-body,.pq-public #server-detail .fr-studio-inspector,.pq-public #server-detail .fr-studio-runner{grid-column:1}}
+
+/* Independent materials: canonical Atelier branch above is unchanged. */
+html[data-foundry-theme][data-foundry-style]:not([data-foundry-style=atelier]){--fr-panel:var(--fd-surface);--fr-deep:var(--fd-raised);--fr-line:var(--fd-border);--fr-mint:var(--fd-success);--fr-focus:var(--fd-accent)}
+html[data-foundry-theme][data-foundry-style=porcelain]{--fr-lilac:#536f97;--fr-mint:#17634a;--fr-glow:#54769b0a;--fr-violet-glow:#57749d12}
+html[data-foundry-theme][data-foundry-style=porcelain] body.pq-public{background-image:radial-gradient(ellipse at 8% 0%,#dce7eea0,transparent 38rem),radial-gradient(ellipse at 98% 13%,#dce1f044,transparent 48rem)!important}
+html[data-foundry-theme][data-foundry-style=porcelain] .pq-public .frontier-mast h1 em{background-image:linear-gradient(110deg,#315e89,#355f88)!important}
+html[data-foundry-theme][data-foundry-style=porcelain] body.pq-public .foundry-nav .foundry-launch,html[data-foundry-theme][data-foundry-style=porcelain] .pq-public .frontier-primary{background:linear-gradient(135deg,#315e89,#274d75)!important;color:#fff!important;border-color:#315e89!important;box-shadow:0 5px 18px #315e8920!important}
+html[data-foundry-theme][data-foundry-style=porcelain] .pq-public .frontier-stage,html[data-foundry-theme][data-foundry-style=porcelain] .pq-public .workspace-shell,html[data-foundry-theme][data-foundry-style=porcelain] .fr-market-browser{background:linear-gradient(var(--fr-deep),var(--fr-deep)) padding-box,linear-gradient(135deg,#aabfce,#d1dae2 50%,#b0bdd1) border-box!important;box-shadow:0 18px 44px #253e5914,0 2px 8px #253e590b!important}
+html[data-foundry-theme][data-foundry-style=porcelain] .fr-console-active{background:var(--fd-selection);color:var(--fd-text)!important}
+html[data-foundry-theme][data-foundry-style=porcelain] .fr-preview-root{box-shadow:0 5px 18px #315e8910}
+html[data-foundry-theme][data-foundry-style=verdigris]{--fr-lilac:#527563;--fr-glow:#25644710;--fr-violet-glow:#52756314}
+html[data-foundry-theme][data-foundry-style=nocturne]{--fr-lilac:#cfbaff;--fr-glow:#a993df16;--fr-violet-glow:#c69ccf1a}
+html[data-foundry-theme][data-foundry-style=mist]{--fr-lilac:#51467d;--fr-glow:#255e6010;--fr-violet-glow:#6d7eae16}
+html[data-foundry-theme][data-foundry-style=nocturne] .pq-public .frontier-stage,html[data-foundry-theme][data-foundry-style=nocturne] .pq-public .workspace-shell,html[data-foundry-theme][data-foundry-style=nocturne] .fr-market-browser{background:linear-gradient(125deg,#292536,#39334b) padding-box,linear-gradient(135deg,#807494,#c69ccf) border-box!important;box-shadow:0 18px 52px #0005,0 0 24px #c69ccf16!important}
+.pq-public .frontier-stage-grid.fr-unified-console>*{min-width:0}
+.pq-public .frontier-hero.wrap{box-sizing:border-box}
