@@ -282,7 +282,24 @@ app.use(channelRouter(auth));
 app.use(safeRepairRouter(auth));
 app.use(upstreamKeyRouter({auth}));
 app.get('/api/catalog',async(req,res)=>{
- const term=string(req.query.q,100);const {rows}=await q("SELECT s.slug,s.name,s.description,s.updated_at,jsonb_array_length(s.published_snapshot->'tools')::int AS tool_count FROM servers s WHERE s.status='published' AND s.visibility='public' AND s.published_snapshot IS NOT NULL AND (s.name ILIKE $1 OR s.description ILIKE $1) ORDER BY s.updated_at DESC LIMIT 50",['%'+term+'%']);
+ const term=string(req.query.q,100);
+ if(req.query.view==='discover'){
+  const {rows}=await q(`WITH visible AS (
+   SELECT s.slug,s.name,s.description,s.updated_at,jsonb_array_length(s.published_snapshot->'tools')::int AS tool_count
+   FROM servers s JOIN accounts a ON a.id=s.owner_id
+   WHERE s.status='published' AND s.visibility='public' AND s.published_snapshot IS NOT NULL
+   AND lower(a.email) NOT LIKE 'conformance-%@foundry.invalid'
+   AND (s.name ILIKE $1 OR s.description ILIKE $1 OR s.slug ILIKE $1)
+  ), ranked AS (SELECT *,row_number() OVER (PARTITION BY lower(trim(name)),coalesce(description,''),tool_count ORDER BY updated_at DESC,slug) AS rn,
+   count(*) OVER (PARTITION BY lower(trim(name)),coalesce(description,''),tool_count)::int AS variant_count FROM visible),
+   groups AS (SELECT lower(trim(name)) AS group_name,coalesce(description,'') AS group_description,tool_count,
+   max(updated_at) AS updated_at,max(variant_count) AS variant_count,
+   jsonb_agg(jsonb_build_object('slug',slug,'name',name,'description',description,'tool_count',tool_count,'updated_at',updated_at) ORDER BY rn) FILTER(WHERE rn<=12) AS variants
+   FROM ranked GROUP BY lower(trim(name)),coalesce(description,''),tool_count)
+   SELECT * FROM groups ORDER BY updated_at DESC,group_name LIMIT 24`,['%'+term+'%']);
+  return res.json({servers:rows.map(g=>({...g.variants[0],variant_count:g.variant_count,variants:g.variants})),view:'discover',grouping:'name_description_tool_count',fixture_filter:'conformance_reserved_domain'});
+ }
+ const {rows}=await q("SELECT s.slug,s.name,s.description,s.updated_at,jsonb_array_length(s.published_snapshot->'tools')::int AS tool_count FROM servers s WHERE s.status='published' AND s.visibility='public' AND s.published_snapshot IS NOT NULL AND (s.name ILIKE $1 OR s.description ILIKE $1) ORDER BY s.updated_at DESC LIMIT 50",['%'+term+'%']);
  res.json({servers:rows});
 });
 // Public evidence endpoints deliberately exclude private servers and upstream credentials.
