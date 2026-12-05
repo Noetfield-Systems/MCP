@@ -1,10 +1,11 @@
 import express from 'express';
+import {organizationRouter,initOrganizations} from './organizations.mjs';
 import {workflowRouter,initWorkflows} from './native-workflows.mjs';
 import Stripe from 'stripe';
 import {randomUUID,timingSafeEqual} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
-import {readFileSync} from 'node:fs';
+import {readFileSync,readdirSync} from 'node:fs';
 import {q,initDb,requireAuth,ownedServer,pool} from './db.mjs';
 import {token,sha,passwordHash,passwordMatches,validatedTarget,specTools,toolUrl,safeGet,enforceOrigin,throttle} from './security.mjs';
 import {managedMcp,foundryMcp} from './mcp.mjs';
@@ -47,7 +48,23 @@ const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../public'
 const stripe=process.env.STRIPE_SECRET_KEY?new Stripe(process.env.STRIPE_SECRET_KEY,{apiVersion:'2026-10-28.endive'}):null;
 app.disable('x-powered-by');app.set('trust proxy',1);
 app.use((req,res,next)=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('X-Frame-Options','DENY');res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'");next();});
-app.use(throttle());
+// Match actual static files and Express HTML aliases, not arbitrary URL suffixes.
+const publicFiles=new Map();
+function indexPublicFiles(dir,prefix=''){
+ for(const entry of readdirSync(dir,{withFileTypes:true})){
+  const file=prefix+'/'+entry.name;
+  if(entry.isDirectory()){if(!entry.name.startsWith('.'))indexPublicFiles(path.join(dir,entry.name),file);continue;}
+  if(!entry.isFile()||entry.name.startsWith('.'))continue;
+  // Never classify a dynamic endpoint as public, even if a file shares its name.
+  if(/^\/(?:api|mcp|oauth|agent-kit|\.well-known)(?:\/|$)/i.test(file))continue;
+  if(/\.html$/i.test(file)){
+   publicFiles.set(file,'page');publicFiles.set(file.slice(0,-5),'page');
+   if(file==='/index.html')publicFiles.set('/','page');
+  }else if(/\.(?:css|js|mjs|ico|png|svg|webp|woff2?|jpg|jpeg|gif|avif|wasm)$/i.test(file))publicFiles.set(file,'asset');
+ }
+}
+indexPublicFiles(ROOT);
+app.use(throttle({publicFiles}));
 const j=(res,code,error)=>res.status(code).json({error});
 const string=(v,max=240)=>typeof v==='string'?v.trim().slice(0,max):'';
 const validSlug=s=>/^[a-z][a-z0-9-]{2,48}$/.test(s)&&!['foundry','authorized','judgeme','google-workspace'].includes(s);
@@ -282,7 +299,24 @@ app.use(channelRouter(auth));
 app.use(safeRepairRouter(auth));
 app.use(upstreamKeyRouter({auth}));
 app.get('/api/catalog',async(req,res)=>{
- const term=string(req.query.q,100);const {rows}=await q("SELECT s.slug,s.name,s.description,s.updated_at,jsonb_array_length(s.published_snapshot->'tools')::int AS tool_count FROM servers s WHERE s.status='published' AND s.visibility='public' AND s.published_snapshot IS NOT NULL AND (s.name ILIKE $1 OR s.description ILIKE $1) ORDER BY s.updated_at DESC LIMIT 50",['%'+term+'%']);
+ const term=string(req.query.q,100);
+ if(req.query.view==='discover'){
+  const {rows}=await q(`WITH visible AS (
+   SELECT s.slug,s.name,s.description,s.updated_at,jsonb_array_length(s.published_snapshot->'tools')::int AS tool_count
+   FROM servers s JOIN accounts a ON a.id=s.owner_id
+   WHERE s.status='published' AND s.visibility='public' AND s.published_snapshot IS NOT NULL
+   AND lower(a.email) NOT LIKE 'conformance-%@foundry.invalid'
+   AND (s.name ILIKE $1 OR s.description ILIKE $1 OR s.slug ILIKE $1)
+  ), ranked AS (SELECT *,row_number() OVER (PARTITION BY lower(trim(name)),coalesce(description,''),tool_count ORDER BY updated_at DESC,slug) AS rn,
+   count(*) OVER (PARTITION BY lower(trim(name)),coalesce(description,''),tool_count)::int AS variant_count FROM visible),
+   groups AS (SELECT lower(trim(name)) AS group_name,coalesce(description,'') AS group_description,tool_count,
+   max(updated_at) AS updated_at,max(variant_count) AS variant_count,
+   jsonb_agg(jsonb_build_object('slug',slug,'name',name,'description',description,'tool_count',tool_count,'updated_at',updated_at) ORDER BY rn) FILTER(WHERE rn<=12) AS variants
+   FROM ranked GROUP BY lower(trim(name)),coalesce(description,''),tool_count)
+   SELECT * FROM groups ORDER BY updated_at DESC,group_name LIMIT 24`,['%'+term+'%']);
+  return res.json({servers:rows.map(g=>({...g.variants[0],variant_count:g.variant_count,variants:g.variants})),view:'discover',grouping:'name_description_tool_count',fixture_filter:'conformance_reserved_domain'});
+ }
+ const {rows}=await q("SELECT s.slug,s.name,s.description,s.updated_at,jsonb_array_length(s.published_snapshot->'tools')::int AS tool_count FROM servers s WHERE s.status='published' AND s.visibility='public' AND s.published_snapshot IS NOT NULL AND (s.name ILIKE $1 OR s.description ILIKE $1) ORDER BY s.updated_at DESC LIMIT 50",['%'+term+'%']);
  res.json({servers:rows});
 });
 // Public evidence endpoints deliberately exclude private servers and upstream credentials.
@@ -535,6 +569,7 @@ app.get('/agent-kit/:file',(req,res)=>{
  res.set('Cache-Control','no-cache');res.type(file.endsWith('.md')?'text/plain':file.split('.').at(-1));res.send(pluginKit[file]);
 });
 app.use('/api/workflows',workflowRouter());
+app.use('/api/organizations',organizationRouter());
 app.use(express.static(ROOT,{extensions:['html'],maxAge:'5m'}));
 app.use((err,req,res,next)=>{console.error('request_error',err?.message);if(res.headersSent)return next(err);return j(res,500,'INTERNAL_ERROR');});
 await initDb();
@@ -542,6 +577,7 @@ await initNativeChat();
 await initManagedInference();
 await initWorkspaceAssets();
 await initWorkflows();
+await initOrganizations();
 // Prospect research is a commercial convenience, never a blocker for existing
 // customer MCP endpoints, payments, or the public site. Retry seeding after the
 // database/CRM issue is diagnosed; do not pretend the CRM was populated.

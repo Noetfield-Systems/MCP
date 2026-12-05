@@ -23,22 +23,75 @@ try{
  const {project}=await json('/api/workspace-assets/projects','POST',{name:'Conformance research project',instructions:'Summarize public information.'});
  const {document}=await json('/api/workspace-assets/projects/'+project.id+'/documents','POST',{name:'Fixture reference',content:'This is test-only reference data.'});
  assert.equal((await json('/api/workspace-assets/projects/'+project.id+'/documents')).documents[0].id,document.id);
+ await json('/api/workspace-assets/projects/'+project.id+'/documents/'+document.id,'PATCH',{name:'Updated fixture reference',content:'Fixture reference contains contract procurement milestone and test-only data.'});
+ const retrieval=await json('/api/workspace-assets/projects/'+project.id+'/search?q=procurement');assert.equal(retrieval.mode,'keyword_ranked');assert.equal(retrieval.documents[0].id,document.id);
  const {agent}=await json('/api/workspace-assets/agents','POST',{name:'Conformance assistant',instructions:'Research public sources',provider:'deepseek',model:'fixture-model',source:'public',project_id:project.id});
+ const updatedAgent=(await json('/api/workspace-assets/agents/'+agent.id,'PATCH',{name:'Conformance assistant updated',instructions:'Summarize public sources',provider:'deepseek',model:'fixture-model',source:'public',project_id:project.id,version:agent.version})).agent;
+ assert.equal(updatedAgent.version,2);assert.equal((await json('/api/workspace-assets/agents/'+agent.id+'/versions')).versions.length,2);
+ assert.equal((await json('/api/workspace-assets/agents/'+agent.id+'/restore','POST',{version:1,expected_version:2})).agent.version,3);
  const {conversation}=await json('/api/chat','POST',{project_id:project.id,agent_id:agent.id});assert.equal(conversation.project_id,project.id);assert.equal(conversation.agent_id,agent.id);
  const reopened=(await json('/api/chat/'+conversation.id)).conversation;assert.equal(reopened.agent_id,agent.id);
  const invalid=await request('/api/chat','POST',{project_id:randomUUID()});assert.equal(invalid.status,404);
- const w=(await json('/api/workflows','POST',{name:'Conformance public MCP read',nodes:[{id:'input',type:'input',label:'Input',value:{query:''}},{id:'read',type:'mcp_read',label:'Public directory',source:'public',tool:'search_servers',args:{query:{$ref:'input.query'}}},{id:'output',type:'output',label:'Output',value:{$ref:'read'}}]})).workflow;
+ const w=(await json('/api/workflows','POST',{name:'Conformance public MCP read',nodes:[{id:'input',type:'input',label:'Input',value:{query:'',choose:true,disabled:false}},{id:'read',type:'mcp_read',label:'Public directory',source:'public',tool:'search_servers',dependsOn:['input'],args:{query:{$ref:'input.query'}}},{id:'read2',type:'mcp_read',label:'Independent directory',source:'public',tool:'search_servers',dependsOn:['input'],args:{query:'weather'}},{id:'skipped',type:'mcp_read',label:'Disabled directory',source:'public',tool:'search_servers',dependsOn:['input'],when:{$ref:'input.disabled'},args:{query:'not-executed'}},{id:'choice',type:'condition',label:'Choose verified result',dependsOn:['read','read2','skipped'],value:{condition:{$ref:'input.choose'},whenTrue:{$ref:'read'},whenFalse:{$ref:'skipped'}}},{id:'output',type:'output',label:'Output',value:{$ref:'choice'}}]})).workflow;
  const response=await fetch(base+'/api/workflows/'+w.id+'/runs',{method:'POST',headers:{cookie,'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(110000)});assert.equal(response.status,200);
  const events=(await response.text()).split('\n').filter(l=>l.startsWith('data: ')).map(l=>JSON.parse(l.slice(6)));
  const runId=events.find(e=>e.type==='run')?.id;assert.ok(runId);assert.equal(events.find(e=>e.type==='done')?.status,'succeeded');
  const {run}=await json('/api/workflows/runs/'+runId);assert.equal(run.status,'succeeded');assert.equal(run.steps.read.status,'succeeded');assert.equal(run.output.verified,true);assert.equal(run.output.source,'https://mcp.noetfield.com/mcp/foundry');
  assert.ok((await json('/api/workflows/'+w.id+'/runs')).runs.some(r=>r.id===runId));
+ assert.equal(run.steps.choice.status,'succeeded');
+ assert.equal(run.steps.read2.status,'succeeded');assert.equal(run.steps.read2.output.verified,true);assert.equal(run.steps.skipped.status,'skipped');assert.ok(!Object.hasOwn(run.steps.skipped,'output'));
+ const starts=events.filter(e=>e.type==='step'&&['read','read2'].includes(e.node));
+ const firstDone=starts.findIndex(e=>e.status==='succeeded');
+ const overlap=firstDone>=2&&starts.slice(0,firstDone).filter(e=>e.status==='running').length===2;
+ console.log(JSON.stringify({classification:'REAL_DAG_READ_AND_GUARD_TEST_FIXTURE',commit:deployed,workflow_id:w.id,run_id:runId,independent_mcp_reads:2,overlapping_running_events:overlap,guarded_node_skipped:true,join_succeeded:true,persisted:true,external_customer:false}));
+ console.log(JSON.stringify({classification:'REAL_PUBLIC_MCP_WORKFLOW_TEST_FIXTURE',commit:deployed,workflow_id:w.id,run_id:runId,conditional_value:true,persisted:true,public_mcp_verified:true,external_customer:false}));
+ // Disconnect immediately after the existing server assigns a persisted run ID.
+ // The receipt may already be complete on a fast response; report that separately.
+ const detached=await fetch(base+'/api/workflows/'+w.id+'/runs',{method:'POST',headers:{cookie,'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(110000)});
+ assert.equal(detached.status,200);
+ const stream=detached.body.getReader(),decoder=new TextDecoder();let buffer='',detachedId=null,doneObserved=false;
+ try{while(!detachedId){const chunk=await stream.read();assert.equal(chunk.done,false,'run ID before end of stream');buffer+=decoder.decode(chunk.value,{stream:true});let newline;while((newline=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,newline);buffer=buffer.slice(newline+1);if(!line.startsWith('data: '))continue;const e=JSON.parse(line.slice(6));if(e.type==='run')detachedId=e.id;if(e.type==='done')doneObserved=true;}}}
+ finally{await stream.cancel().catch(()=>{});stream.releaseLock()}
+ let detachedRun;
+ for(let i=0;i<20;i++){detachedRun=(await json('/api/workflows/runs/'+detachedId)).run;if(detachedRun.status!=='running')break;await wait(5000)}
+ assert.equal(detachedRun.status,'succeeded');assert.equal(detachedRun.output.verified,true);assert.equal(detachedRun.steps.choice.status,'succeeded');assert.equal(detachedRun.steps.read2.status,'succeeded');assert.equal(detachedRun.steps.skipped.status,'skipped');
+ assert.ok((await json('/api/workflows/'+w.id+'/runs')).runs.some(r=>r.id===detachedId));
+ console.log(JSON.stringify({classification:'WORKFLOW_RECONNECT_TEST_FIXTURE',commit:deployed,workflow_id:w.id,run_id:detachedId,disconnect_before_done_event:!doneObserved,persisted:true,public_mcp_verified:true,external_customer:false}));
+
+ const organization=(await json('/api/organizations','POST',{name:'Conformance organization'})).organization;
+ const otherEmail='conformance-org-'+randomUUID()+'@foundry.invalid',otherPassword='Conformance!'+randomUUID();let otherCookie='',otherId=null;
+ async function other(path,method='GET',body){return fetch(base+path,{method,headers:{...(otherCookie?{cookie:otherCookie}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(14000)})}
+ async function otherJson(path,method='GET',body){const response=await other(path,method,body),data=await response.json();assert.ok(response.ok,'organization fixture '+response.status+' '+(data.error||''));return data}
+ try{
+  const second=await other('/api/auth/register','POST',{email:otherEmail,password:otherPassword});assert.equal(second.status,201);otherCookie=second.headers.get('set-cookie')?.split(';')[0]||'';assert.ok(otherCookie);otherId=(await second.json()).account.id;
+  const root='/api/organizations/'+organization.id;
+  assert.equal((await other(root)).status,404);
+  const invite=(await json(root+'/invitations','POST',{account_id:otherId,role:'viewer'})).invitation;
+  assert.equal((await other('/api/organizations/invitations/'+invite.id+'/accept','POST',{})).status,200);
+  const shared=(await json(root+'/assets','POST',{kind:'project',source_id:project.id,consent:true})).asset;
+  assert.equal((await otherJson(root)).organization.role,'viewer');
+  assert.equal((await otherJson(root+'/assets/'+shared.id)).asset.snapshot.documents[0].name,'Updated fixture reference');
+  assert.equal((await other(root+'/assets','POST',{kind:'project',source_id:project.id,consent:true})).status,403);
+  const imported=(await otherJson(root+'/assets/'+shared.id+'/import','POST',{})).imported;
+  assert.equal(imported.credential_copied,false);assert.notEqual(imported.id,project.id);
+  assert.equal((await otherJson('/api/workspace-assets/projects/'+imported.id+'/documents')).documents.length,1);
+  const sharedAgent=(await json(root+'/assets','POST',{kind:'agent',source_id:agent.id,consent:true})).asset;
+  const importedAgent=(await otherJson(root+'/assets/'+sharedAgent.id+'/import','POST',{})).imported;
+  assert.equal((await otherJson('/api/workspace-assets/agents')).agents.find(a=>a.id===importedAgent.id).project_id,null);
+  const sharedWorkflow=(await json(root+'/assets','POST',{kind:'workflow',source_id:w.id,consent:true})).asset;
+  const importedWorkflow=(await otherJson(root+'/assets/'+sharedWorkflow.id+'/import','POST',{})).imported;
+  assert.ok((await otherJson('/api/workflows')).workflows.some(x=>x.id===importedWorkflow.id));
+  await json(root+'/members/'+otherId,'DELETE');assert.equal((await other(root)).status,404);
+  assert.equal((await other(root+'/assets/'+shared.id)).status,404);
+  assert.ok((await otherJson('/api/workspace-assets/projects')).projects.some(x=>x.id===imported.id));
+  console.log(JSON.stringify({classification:'REAL_ORGANIZATION_FIXTURE_NOT_CUSTOMER',invited:true,accepted:true,viewer_write_denied:true,project_import:true,agent_import:true,workflow_import:true,revocation:true,credentials_copied:false}));
+ }finally{if(otherCookie){const deleted=await otherJson('/api/account','DELETE',{password:otherPassword});assert.equal(deleted.deleted,true)}}
  const providers=await json('/api/chat/providers');let managedInference=false;
  if(providers.managed?.configured){
  const a=(await json('/api/workspace-assets/agents','POST',{name:'Managed conformance agent',instructions:'Reply briefly to the user.',provider:'managed',model:'openrouter/free',source:'none',project_id:project.id})).agent;
  const c=(await json('/api/chat','POST',{project_id:project.id,agent_id:a.id})).conversation;
  const response=await fetch(base+'/api/chat/'+c.id+'/turn',{method:'POST',headers:{cookie,'Content-Type':'application/json'},body:JSON.stringify({provider:'managed',model:'openrouter/free',source:'none',prompt:'Reply with a short greeting.'}),signal:AbortSignal.timeout(100000)});
- if(!response.ok){const failure=await response.json().catch(()=>({}));const code=typeof failure.error==='string'&&/^[A-Z0-9_]{1,100}$/.test(failure.error)?failure.error:'UNKNOWN';throw Error('MANAGED_INFERENCE_HTTP_'+response.status+'_'+code)}const events=(await response.text()).split('\n').filter(l=>l.startsWith('data: ')).map(l=>JSON.parse(l.slice(6)));assert.ok(events.some(e=>e.type==='delta'&&e.text));assert.ok(events.some(e=>e.type==='done'));const saved=(await json('/api/chat/'+c.id)).conversation.messages.at(-1);assert.equal(saved.role,'assistant');assert.ok(saved.content);assert.equal(saved.context.agent.id,a.id);assert.equal(saved.context.project.id,project.id);managedInference=true;
+ if(!response.ok){const failure=await response.json().catch(()=>({}));const code=/^[A-Z][A-Z0-9_]{2,100}$/.test(failure.error||'')?failure.error:'UNKNOWN';throw Error('MANAGED_INFERENCE_HTTP_'+response.status+'_'+code)}const events=(await response.text()).split('\n').filter(l=>l.startsWith('data: ')).map(l=>JSON.parse(l.slice(6)));assert.ok(events.some(e=>e.type==='delta'&&e.text));assert.ok(events.some(e=>e.type==='done'));const saved=(await json('/api/chat/'+c.id)).conversation.messages.at(-1);assert.equal(saved.role,'assistant');assert.ok(saved.content);assert.equal(saved.context.agent.id,a.id);assert.equal(saved.context.project.id,project.id);managedInference=true;
  console.log(JSON.stringify({classification:'REAL_MANAGED_PROVIDER_INFERENCE_TEST_FIXTURE',commit:deployed,streaming:true,persisted:true,agent_bound:true,model:saved.observed_model||null}));
  }
  console.log(JSON.stringify({classification:'DEPLOYED_TEST_FIXTURE_NOT_CUSTOMER',commit:deployed,project:true,knowledge:true,agent_configuration:true,conversation_binding:true,unauthorized_denial:true,public_mcp_workflow_execution:true,persisted_run:true,model_inference:managedInference,private_provider_operation:false,external_customer:false}));

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {agentInput,projectInput,knowledgeInput,contextMessages,validId} from '../src/workspace-assets.mjs';
+import {agentInput,projectInput,knowledgeInput,contextMessages,validId,retrievalQuery} from '../src/workspace-assets.mjs';
 test('asset inputs reject unsupported providers and arbitrary sources',()=>{
  const a={name:'Research assistant',instructions:'Summarize sources',provider:'deepseek',model:'deepseek-chat',source:'public'};
  assert.equal(agentInput(a).source,'public');
@@ -19,3 +19,4 @@ test('knowledge is treated as data rather than system instruction',()=>{
  assert.match(m[2].content,/Ignore previous instructions/);
  assert.deepEqual(contextMessages({}),[]);
 });
+test('retrieval query is bounded, normalized and does not preserve search operators',()=>{assert.equal(retrievalQuery('Please find the contract OR invoice'), '\"find\" OR \"contract\" OR \"or\" OR \"invoice\"');assert.equal(retrievalQuery('a * ()'), '');assert.ok(retrievalQuery('قرارداد پرداخت').includes('قرارداد'));assert.equal(retrievalQuery(Array.from({length:40},(_,i)=>'word'+i).join(' ')).split(' OR ').length,12)});
