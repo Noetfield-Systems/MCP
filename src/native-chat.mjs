@@ -80,8 +80,8 @@ export function nativeChatRouter(){
  const r=express.Router();
  r.use(requireAuth,(req,res,next)=>{res.set('Cache-Control','no-store');next();});
  r.get('/',async(req,res)=>{
-  const search=typeof req.query.q==='string'?req.query.q.slice(0,100):'';
-  const {rows}=await q("SELECT id,title,updated_at,project_id,agent_id FROM chat_conversations WHERE owner_id=$1 AND ($2='' OR strpos(lower(title),lower($2))>0) ORDER BY updated_at DESC LIMIT 100",[req.user.id,search]);
+  const search=typeof req.query.q==='string'?req.query.q.trim().slice(0,100):'';
+  const {rows}=await q("SELECT id,title,updated_at,project_id,agent_id FROM chat_conversations WHERE owner_id=$1 AND ($2='' OR strpos(lower(title),lower($2))>0 OR EXISTS (SELECT 1 FROM jsonb_array_elements(messages) AS m(value) WHERE strpos(lower(m.value->>'content'),lower($2))>0)) ORDER BY updated_at DESC LIMIT 100",[req.user.id,search]);
   res.json({conversations:rows});
  });
  r.post('/',async(req,res)=>{
