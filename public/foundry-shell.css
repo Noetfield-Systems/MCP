@@ -119,7 +119,7 @@ html[data-foundry-theme] body.pq-public .frontier-hero.wrap{width:calc(100% - cl
 
 html[data-foundry-theme] body.pq-public .frontier-hero>.fr-celestial{inset:0 0 auto}
 html[data-foundry-theme] body.pq-public .final-cta.wrap{width:min(1580px,calc(100% - clamp(28px,7vw,110px)))!important;max-width:none!important}
-html[data-foundry-style=mist]{--fr-mint:#185b53;--fr-lilac:#716552;--fr-panel:#d6e0e5;--fr-deep:#bdcbd4;--fr-line:#869ba9;--fr-focus:#175b50}
+html[data-foundry-style=mist]{--fr-mint:#185b53;--fr-lilac:#51467d;--fr-panel:#d6e0e5;--fr-deep:#bdcbd4;--fr-line:#869ba9;--fr-focus:#175b50}
 html[data-foundry-style=mist] body.pq-public .foundry-nav{background:#aabac5!important}
 html[data-foundry-style=mist] body.pq-public .frontier-mast h1 em{background-image:linear-gradient(110deg,#155b52,#3a6a75)!important}
 html[data-foundry-style=mist] body.pq-public .fr-celestial{opacity:.5}
