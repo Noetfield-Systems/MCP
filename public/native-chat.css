@@ -40,3 +40,27 @@ body.foundry-chat{margin:0;background:var(--surface);color:var(--ink);font-famil
 .chat-note a{text-decoration:underline}.chat-footnote{font-size:11px}
 @media(max-width:780px){.chat-top{padding:0 12px;font-size:12px;gap:8px}.chat-brand small{display:none}.chat-layout{grid-template-columns:1fr;height:auto;min-height:calc(100dvh - 62px)}.chat-side{border-right:0;border-bottom:1px solid var(--edge2);padding:12px;gap:8px}.chat-side nav{max-height:100px;min-height:0}.chat-side-bottom{display:flex;flex-wrap:wrap;padding-top:4px;gap:2px}.chat-side-bottom a{padding:5px}.chat-main{padding:12px;min-height:65dvh}.chat-main #messages{min-height:220px;max-height:55dvh}.chat-compose-bar{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.chat-head{align-items:flex-start;flex-wrap:wrap}.chat-message.user{margin-left:5%}.chat-message.assistant{margin-right:0}.chat-actions{flex-wrap:wrap}}
 @media(max-width:400px){.chat-top>a:not(.chat-brand){display:none}.chat-head>div button{padding:6px 8px}.chat-compose-bar{grid-template-columns:1fr 1fr}.chat-provider-fields .chat-actions button{padding:6px 8px}}
+
+/* F21 workspace refinement: native navigation, stable composer, responsive rail. */
+.chat-icon{width:17px;height:17px;flex:none;vertical-align:middle}
+.chat-top{height:57px;gap:12px;padding:0 16px}.chat-top-actions{display:flex;align-items:center;margin-left:auto}
+.chat-top #sidebar-toggle{display:grid;place-items:center;border-color:transparent;background:transparent}
+.chat-brand-mark,.chat-welcome-mark{display:grid;grid-template-columns:repeat(2,1fr);gap:3px;transform:rotate(-10deg);background:transparent;border-radius:0}
+.chat-brand-mark{width:23px;height:23px}.chat-brand-mark i,.chat-welcome-mark i{display:block;background:var(--ink);border-radius:2px}.chat-brand-mark i:nth-child(2),.chat-brand-mark i:nth-child(3),.chat-welcome-mark i:nth-child(2),.chat-welcome-mark i:nth-child(3){background:var(--blue)}
+.chat-layout{height:calc(100dvh - 57px);grid-template-columns:278px minmax(0,1fr)}
+.chat-layout.sidebar-collapsed{grid-template-columns:minmax(0,1fr)}.sidebar-collapsed .chat-side{display:none}
+.chat-side{padding:17px 12px;gap:9px;overflow:auto}.chat-side h1{font-size:15px;letter-spacing:-.02em;margin:0 8px 5px}
+.chat-side #new{display:flex;align-items:center;justify-content:center;gap:8px;min-height:40px}
+.chat-search-label{display:flex;align-items:center;gap:8px;margin:7px 8px 0}.chat-side-label{margin:8px 8px 0;font-weight:600}
+.chat-side nav.chat-destinations{flex:none;overflow:visible;gap:2px;max-height:none}.chat-destinations a,.chat-side-bottom a{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:7px;color:var(--muted);font-size:13px}
+.chat-side #history{flex:1;min-height:50px}.chat-side-bottom{margin-top:auto}
+.chat-main{width:min(100%,1160px);padding:18px clamp(18px,4vw,58px) 14px;gap:10px}
+.chat-head{padding-bottom:12px;border-bottom:1px solid var(--edge)}.chat-head h2{font-size:17px;font-weight:650}
+.chat-head>div button{background:transparent;border-color:transparent;font-size:12px;padding:7px 9px}
+.chat-welcome{max-width:630px;width:100%;padding:18px 0 25px}.chat-welcome-mark{width:36px;height:36px;gap:4px;margin:0 auto 24px}.chat-welcome h2{font-size:clamp(27px,3vw,39px);letter-spacing:-.045em}.chat-welcome .chat-eyebrow{font-size:10px;letter-spacing:.14em}.chat-welcome>p{font-size:14px}
+.chat-start-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:27px 0 0;text-align:left}
+.chat-start-grid :is(button,a){display:flex;align-items:flex-start;gap:10px;padding:14px;border:1px solid var(--edge2);border-radius:10px;background:var(--surface);text-align:left;color:var(--ink);min-width:0}
+.chat-start-grid :is(button,a):hover{background:var(--hover);border-color:var(--fd-control)}.chat-start-grid .chat-icon{margin-top:3px;color:var(--blue)}.chat-start-grid span{display:grid;gap:3px;min-width:0}.chat-start-grid strong{font-size:13px;font-weight:600}.chat-start-grid small{font-size:11px;line-height:1.45;color:var(--muted)}
+.chat-main form{border-radius:16px;padding:11px 13px;box-shadow:0 8px 24px light-dark(#302c280a,#0002)}.chat-main #send{display:flex;align-items:center;gap:6px;min-height:39px}.chat-compose-top textarea{font-size:15px;min-height:80px}
+@media(max-width:780px){.chat-layout{grid-template-columns:1fr;height:auto;min-height:calc(100dvh - 57px)}.chat-side{max-height:48dvh;overflow:auto;border-bottom:1px solid var(--edge2)}.chat-side #history{min-height:60px;max-height:100px}.chat-side nav.chat-destinations{display:grid;grid-template-columns:1fr 1fr}.chat-side-bottom{display:flex;flex-wrap:wrap}.chat-main{padding:12px;min-height:calc(100dvh - 57px)}.chat-main #messages{max-height:none}.chat-welcome{padding:20px 2px}.chat-top .chat-brand{gap:8px}.chat-top-actions .fd-controls{display:flex}}
+@media(max-width:420px){.chat-start-grid{grid-template-columns:1fr;gap:6px;margin-top:15px}.chat-start-grid :is(button,a){padding:10px}.chat-welcome-mark{margin-bottom:12px}.chat-head>div{gap:2px}.chat-top{gap:7px;padding:0 10px}}

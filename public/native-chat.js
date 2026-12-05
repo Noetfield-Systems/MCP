@@ -1,5 +1,11 @@
 const $=id=>document.getElementById(id),base='/api/chat';
 let account=false,current=null,controller=null,loadSerial=0,providerBusy=false,providerSerial=0,conversationSnapshot=null;
+const compactScreen=matchMedia('(max-width:780px)');
+function setSidebar(open){document.querySelector('.chat-layout').classList.toggle('sidebar-collapsed',!open);$('sidebar-toggle').setAttribute('aria-expanded',String(open));}
+setSidebar(!compactScreen.matches);
+compactScreen.addEventListener('change',e=>setSidebar(!e.matches));
+$('sidebar-toggle').onclick=()=>setSidebar($('sidebar-toggle').getAttribute('aria-expanded')!=='true');
+$('messages').addEventListener('click',e=>{const button=e.target.closest('[data-chat-prompt]');if(!button||controller)return;$('prompt').value=button.dataset.chatPrompt;$('tool-source').value=button.dataset.source||'none';$('tool-source').dispatchEvent(new Event('change'));$('prompt').focus();});
 const selectedProvider=()=>$('provider').value;
 const providerStatus=msg=>$('provider-state').textContent=msg;
 $('tool-source').onchange=()=>$('tool-consent').hidden=$('tool-source').value==='none';
@@ -45,11 +51,11 @@ function append(role,content,meta=''){
  article.className='chat-message '+role;label.textContent=role==='user'?'You':'Assistant'+(meta?' · '+meta:'');p.className='chat-message-body';p.textContent=content;article.append(label,p);$('messages').append(article);return p;
 }
 function renderTool(r){const node=document.createElement('small');node.textContent=(r.verified?'Source read succeeded: ':'Source operation failed: ')+r.source+' · '+r.tool;node.style.display='block';$('messages').append(node)}
-function render(c){conversationSnapshot=c||null;current=c?.id||null;$('title').textContent=c?.title||'New conversation';$('messages').replaceChildren();for(const m of c?.messages||[]){for(const r of m.tools||[])renderTool(r);const node=append(m.role,m.content,m.model||'');if(m.role==='assistant')renderMessageText(node,m.content);}controls();$('messages').scrollTop=$('messages').scrollHeight}
+function render(c){conversationSnapshot=c||null;current=c?.id||null;$('title').textContent=c?.title||'New conversation';$('messages').replaceChildren();if(!c?.messages?.length)$('messages').append($('chat-welcome-template').content.cloneNode(true));for(const m of c?.messages||[]){for(const r of m.tools||[])renderTool(r);const node=append(m.role,m.content,m.model||'');if(m.role==='assistant')renderMessageText(node,m.content);}controls();$('messages').scrollTop=$('messages').scrollHeight}
 async function list(){const serial=++loadSerial;const r=await api('?'+new URLSearchParams({q:$('search').value}));if(serial!==loadSerial)return;$('history').replaceChildren();for(const c of r.conversations){const b=document.createElement('button');b.type='button';b.textContent=c.title;b.setAttribute('aria-current',String(c.id===current));b.onclick=()=>open(c.id).catch(e=>status(e.message));$('history').append(b)}controls()}
-async function open(id){if(controller)return;const {conversation}=await api('/'+id);render(conversation);await list();status('Conversation loaded.')}
+async function open(id){if(controller)return;const {conversation}=await api('/'+id);render(conversation);await list();if(compactScreen.matches)setSidebar(false);status('Conversation loaded.')}
 async function create(){const {conversation}=await api('','POST',{});render(conversation);await list();return conversation.id}
-$('new').onclick=()=>create().then(()=>status('New conversation.')).catch(e=>status(e.message));
+$('new').onclick=()=>create().then(()=>{if(compactScreen.matches)setSidebar(false);$('prompt').focus();status('New conversation.');}).catch(e=>status(e.message));
 $('search').oninput=()=>list().catch(e=>status(e.message));
 $('rename').onclick=async()=>{const title=window.prompt('Rename conversation',$('title').textContent);if(!title)return;try{await api('/'+current,'PATCH',{title});await open(current)}catch(e){status(e.message)}};
 $('delete').onclick=async()=>{if(!window.confirm('Delete this conversation permanently?'))return;try{await api('/'+current,'DELETE');render(null);await list();status('Conversation deleted.')}catch(e){status(e.message)}};
@@ -65,7 +71,7 @@ $('composer').onsubmit=async e=>{
  const prompt=$('prompt').value.trim(),provider=$('provider').value,model=$('model').value.trim(),key=$('key').value;if(!prompt)return;
  controller=new AbortController();controls();let saved=false,answer=null;
  try{
-  if(!current)await create();controls();append('user',prompt);answer=append('assistant','',model);status('Connecting to provider…');
+  if(!current)await create();$('messages').querySelector('.chat-welcome')?.remove();controls();append('user',prompt);answer=append('assistant','',model);status('Connecting to provider…');
   const response=await fetch(base+'/'+current+'/turn',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({provider,model,...(key?{key}:{}),prompt,source:$('tool-source').value})});
   if(!response.ok){const j=await response.json().catch(()=>({}));throw Error(j.error||'REQUEST_FAILED')}
   const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
