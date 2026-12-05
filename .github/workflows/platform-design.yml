@@ -26,10 +26,14 @@ jobs:
         env:
           FOUNDRY_BASE_URL: https://mcp.noetfield.com
         run: |
-          for attempt in 1 2 3 4 5 6; do
-            if curl -fsS "$FOUNDRY_BASE_URL/foundry-shell.js?v=4" | grep -q 'foundry-theme-v4'; then break; fi
+          ready=false
+          for attempt in $(seq 1 18); do
+            deployed=$(curl -fsS --max-time 10 -H 'Cache-Control: no-cache' "$FOUNDRY_BASE_URL/api/status" | node -e 'let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{try{process.stdout.write(JSON.parse(s).deployment.git_sha||"")}catch{}})' || true)
+            if [ "$deployed" = "$GITHUB_SHA" ]; then ready=true; break; fi
+            echo "Awaiting exact deployment: expected $GITHUB_SHA, observed ${deployed:-unavailable}"
             sleep 10
           done
+          if [ "$ready" != true ]; then echo "::error::Exact production deployment not observed; browser acceptance not established"; exit 1; fi
           node scripts/platform-design-qa.mjs
       - name: Capture actual browser evidence
         if: always()
