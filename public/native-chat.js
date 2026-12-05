@@ -19,7 +19,8 @@ function append(role,content,meta=''){
  const article=document.createElement('article'),label=document.createElement('small'),p=document.createElement('p');
  article.className='chat-message '+role;label.textContent=role==='user'?'You':'Assistant'+(meta?' · '+meta:'');p.textContent=content;article.append(label,p);$('messages').append(article);return p;
 }
-function render(c){current=c?.id||null;$('title').textContent=c?.title||'New conversation';$('messages').replaceChildren();for(const m of c?.messages||[])append(m.role,m.content,m.model||'');controls()}
+function renderTool(r){const node=document.createElement('small');node.textContent=(r.verified?'Source read succeeded: ':'Source operation failed: ')+r.source+' · '+r.tool;node.style.display='block';$('messages').append(node)}
+function render(c){current=c?.id||null;$('title').textContent=c?.title||'New conversation';$('messages').replaceChildren();for(const m of c?.messages||[]){for(const r of m.tools||[])renderTool(r);append(m.role,m.content,m.model||'');}controls()}
 async function list(){const serial=++loadSerial;const r=await api('?'+new URLSearchParams({q:$('search').value}));if(serial!==loadSerial)return;$('history').replaceChildren();for(const c of r.conversations){const b=document.createElement('button');b.type='button';b.textContent=c.title;b.setAttribute('aria-current',String(c.id===current));b.onclick=()=>open(c.id).catch(e=>status(e.message));$('history').append(b)}controls()}
 async function open(id){if(controller)return;const {conversation}=await api('/'+id);render(conversation);await list();status('Conversation loaded.')}
 async function create(){const {conversation}=await api('','POST',{});render(conversation);await list();return conversation.id}
@@ -34,11 +35,11 @@ $('composer').onsubmit=async e=>{
  controller=new AbortController();controls();let saved=false,answer=null;
  try{
   if(!current)await create();controls();append('user',prompt);answer=append('assistant','',model);status('Connecting to provider…');
-  const response=await fetch(base+'/'+current+'/turn',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({provider,model,...(key?{key}:{}),prompt})});
+  const response=await fetch(base+'/'+current+'/turn',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({provider,model,...(key?{key}:{}),prompt,source:$('tool-source').value})});
   if(!response.ok){const j=await response.json().catch(()=>({}));throw Error(j.error||'REQUEST_FAILED')}
   const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
   try{
-   while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});let n;while((n=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,n);buffer=buffer.slice(n+1);if(!line.startsWith('data: '))continue;const event=JSON.parse(line.slice(6));if(event.type==='delta'){answer.textContent+=event.text;status('Generating…')}else if(event.type==='done'){saved=true;status(event.usage?'Saved · '+event.usage.total_tokens+' provider-reported tokens':'Saved to your conversation.')}else if(event.type==='error')throw Error(event.error);}}
+   while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});let n;while((n=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,n);buffer=buffer.slice(n+1);if(!line.startsWith('data: '))continue;const event=JSON.parse(line.slice(6));if(event.type==='tool'){renderTool(event)}else if(event.type==='delta'){answer.textContent+=event.text;status('Generating…')}else if(event.type==='done'){saved=true;status(event.usage?'Saved · '+event.usage.total_tokens+' provider-reported tokens':'Saved to your conversation.')}else if(event.type==='error')throw Error(event.error);}}
   }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
   if(!saved)throw Error('STREAM_INTERRUPTED');
   $('prompt').value='';
