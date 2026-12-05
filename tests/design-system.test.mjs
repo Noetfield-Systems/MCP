@@ -3,9 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 const routeNames=['index','solutions','web3','collaborate','marketplace','connect','developers','team','oauth','operator','order','privacy'];
 const html=name=>readFileSync(new URL('../public/'+name+'.html',import.meta.url),'utf8');
-const linkLabels=['Platform','For APIs','Web3','Marketplace','Developers','Work with us'];
+const linkLabels=['Product','Marketplace','Solutions','Business','Developers','Partners'];
 test('canonical 12-page premium design shell is consistent and retains product routes',()=>{
- let originalNavigation;
+ const originalNavigation=['/explore','/marketplace','/solutions','/commerce','/developers','/collaborate'];
  for(const name of routeNames){
    const doc=html(name);
    const nav=doc.match(/<nav aria-label="Primary navigation" id="primary-nav">([\s\S]*?)<\/nav>/);
@@ -13,7 +13,6 @@ test('canonical 12-page premium design shell is consistent and retains product r
    const links=[...nav[1].matchAll(/<a href="([^"]+)"(?: aria-current="page")?>([^<]+)<\/a>/g)];
    assert.deepEqual(links.map(x=>x[2]),linkLabels,name+' same ordered information architecture');
    const hrefs=links.map(x=>x[1]);
-   if(!originalNavigation)originalNavigation=hrefs;
    assert.deepEqual(hrefs,originalNavigation,name+' same canonical destinations');
    assert.equal((doc.match(/<header class="nav foundry-nav">/g)||[]).length,1,name+' one standard header');
    assert.equal((doc.match(/<footer class="foundry-footer">/g)||[]).length,1,name+' one standard footer');
@@ -43,7 +42,7 @@ test('canonical design system establishes responsive layout, keyboard and reduce
 
 test('approved graphite product preview is installed without replacing live Studio',()=>{
  const home=html('index');
- assert.ok(home.includes('Make your software<br><em>work with AI.</em>'));
+ assert.ok(home.includes('The infrastructure for<br><em>connected AI.</em>'));
  assert.ok(home.includes('class="preview-shell"'));
  assert.ok(home.includes('id="wb-code-content"'));
  assert.ok(home.includes('src="/preview-workbench.js"'));
@@ -89,3 +88,9 @@ test('curated catalog keeps provider statuses separate from community listings',
  assert.ok(script.includes("api('/api/templates')"));
  assert.ok(script.includes("encodeURIComponent(t.id)"));
 });
+
+test('public discovery reaches all four audiences and actual application routes',()=>{const explore=html('explore');for(const id of ['personal','business','teams','developers'])assert.ok(explore.includes('id="'+id+'"'));for(const p of ['/chat','/workflows','/marketplace','/workspace-assets#agents','/team'])assert.ok(explore.includes('href="'+p+'"'));for(const name of ['index','marketplace','team','solutions'])assert.ok(html(name).includes('href="/chat"'));for(const name of ['marketplace','team','chat','workflows','workspace-assets','workspace'])assert.ok(html(name).includes('/unified-workspace.js'));});
+
+test('flagship hero retains both product entry points and honest live probe',()=>{for(const name of ['index','explore']){const doc=html(name);assert.ok(doc.includes('The infrastructure for<br><em>connected AI.</em>'));assert.ok(doc.includes('data-frontier-probe'));assert.ok(doc.includes('Workbench example · Live health probe'));assert.ok(doc.includes('/frontier-hero.css'));assert.ok(doc.includes('href="/chat"'));assert.ok(doc.includes('href="/developers"'));}const script=readFileSync(new URL('../public/frontier-hero.js',import.meta.url),'utf8');assert.match(script,/fetch\('\/healthz'/);assert.match(script,/r\.ok&&data\.ok===true/)});
+
+test('frontier public design covers entire discovery journey and local brand marks',()=>{for(const name of ['index','explore']){const doc=html(name);assert.ok(doc.includes('class="pq-brand-grid"'));assert.ok(doc.includes('class="pq-bento"'));for(const id of ['google','github','shopify','gmail','googlecalendar','googledrive','npm','pypi']){assert.ok(doc.includes('/brand-icons/'+id+'.svg'));assert.match(readFileSync(new URL('../public/brand-icons/'+id+'.svg',import.meta.url),'utf8'),/<svg/);}}const home=html('index');assert.equal((home.match(/class="pq-evidence-visual /g)||[]).length,3);const server=readFileSync(new URL('../src/server.mjs',import.meta.url),'utf8');assert.match(server,/req\.query\.view==='discover'/);assert.match(server,/conformance-%@foundry\.invalid/);assert.match(server,/PARTITION BY lower\(trim\(name\)\)/);assert.match(server,/variant_count/);assert.ok(html('marketplace').includes('Custom implementation')||html('marketplace').includes('CUSTOM IMPLEMENTATION'));});

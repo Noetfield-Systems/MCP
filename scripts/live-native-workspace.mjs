@@ -32,13 +32,18 @@ try{
  const {conversation}=await json('/api/chat','POST',{project_id:project.id,agent_id:agent.id});assert.equal(conversation.project_id,project.id);assert.equal(conversation.agent_id,agent.id);
  const reopened=(await json('/api/chat/'+conversation.id)).conversation;assert.equal(reopened.agent_id,agent.id);
  const invalid=await request('/api/chat','POST',{project_id:randomUUID()});assert.equal(invalid.status,404);
- const w=(await json('/api/workflows','POST',{name:'Conformance public MCP read',nodes:[{id:'input',type:'input',label:'Input',value:{query:'',choose:true}},{id:'read',type:'mcp_read',label:'Public directory',source:'public',tool:'search_servers',args:{query:{$ref:'input.query'}}},{id:'choice',type:'condition',label:'Choose verified result',value:{condition:{$ref:'input.choose'},whenTrue:{$ref:'read'},whenFalse:{$ref:'input.absent'}}},{id:'output',type:'output',label:'Output',value:{$ref:'choice'}}]})).workflow;
+ const w=(await json('/api/workflows','POST',{name:'Conformance public MCP read',nodes:[{id:'input',type:'input',label:'Input',value:{query:'',choose:true,disabled:false}},{id:'read',type:'mcp_read',label:'Public directory',source:'public',tool:'search_servers',dependsOn:['input'],args:{query:{$ref:'input.query'}}},{id:'read2',type:'mcp_read',label:'Independent directory',source:'public',tool:'search_servers',dependsOn:['input'],args:{query:'weather'}},{id:'skipped',type:'mcp_read',label:'Disabled directory',source:'public',tool:'search_servers',dependsOn:['input'],when:{$ref:'input.disabled'},args:{query:'not-executed'}},{id:'choice',type:'condition',label:'Choose verified result',dependsOn:['read','read2','skipped'],value:{condition:{$ref:'input.choose'},whenTrue:{$ref:'read'},whenFalse:{$ref:'skipped'}}},{id:'output',type:'output',label:'Output',value:{$ref:'choice'}}]})).workflow;
  const response=await fetch(base+'/api/workflows/'+w.id+'/runs',{method:'POST',headers:{cookie,'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(110000)});assert.equal(response.status,200);
  const events=(await response.text()).split('\n').filter(l=>l.startsWith('data: ')).map(l=>JSON.parse(l.slice(6)));
  const runId=events.find(e=>e.type==='run')?.id;assert.ok(runId);assert.equal(events.find(e=>e.type==='done')?.status,'succeeded');
  const {run}=await json('/api/workflows/runs/'+runId);assert.equal(run.status,'succeeded');assert.equal(run.steps.read.status,'succeeded');assert.equal(run.output.verified,true);assert.equal(run.output.source,'https://mcp.noetfield.com/mcp/foundry');
  assert.ok((await json('/api/workflows/'+w.id+'/runs')).runs.some(r=>r.id===runId));
  assert.equal(run.steps.choice.status,'succeeded');
+ assert.equal(run.steps.read2.status,'succeeded');assert.equal(run.steps.read2.output.verified,true);assert.equal(run.steps.skipped.status,'skipped');assert.ok(!Object.hasOwn(run.steps.skipped,'output'));
+ const starts=events.filter(e=>e.type==='step'&&['read','read2'].includes(e.node));
+ const firstDone=starts.findIndex(e=>e.status==='succeeded');
+ const overlap=firstDone>=2&&starts.slice(0,firstDone).filter(e=>e.status==='running').length===2;
+ console.log(JSON.stringify({classification:'REAL_DAG_READ_AND_GUARD_TEST_FIXTURE',commit:deployed,workflow_id:w.id,run_id:runId,independent_mcp_reads:2,overlapping_running_events:overlap,guarded_node_skipped:true,join_succeeded:true,persisted:true,external_customer:false}));
  console.log(JSON.stringify({classification:'REAL_PUBLIC_MCP_WORKFLOW_TEST_FIXTURE',commit:deployed,workflow_id:w.id,run_id:runId,conditional_value:true,persisted:true,public_mcp_verified:true,external_customer:false}));
  // Disconnect immediately after the existing server assigns a persisted run ID.
  // The receipt may already be complete on a fast response; report that separately.
@@ -49,7 +54,7 @@ try{
  finally{await stream.cancel().catch(()=>{});stream.releaseLock()}
  let detachedRun;
  for(let i=0;i<20;i++){detachedRun=(await json('/api/workflows/runs/'+detachedId)).run;if(detachedRun.status!=='running')break;await wait(5000)}
- assert.equal(detachedRun.status,'succeeded');assert.equal(detachedRun.output.verified,true);assert.equal(detachedRun.steps.choice.status,'succeeded');
+ assert.equal(detachedRun.status,'succeeded');assert.equal(detachedRun.output.verified,true);assert.equal(detachedRun.steps.choice.status,'succeeded');assert.equal(detachedRun.steps.read2.status,'succeeded');assert.equal(detachedRun.steps.skipped.status,'skipped');
  assert.ok((await json('/api/workflows/'+w.id+'/runs')).runs.some(r=>r.id===detachedId));
  console.log(JSON.stringify({classification:'WORKFLOW_RECONNECT_TEST_FIXTURE',commit:deployed,workflow_id:w.id,run_id:detachedId,disconnect_before_done_event:!doneObserved,persisted:true,public_mcp_verified:true,external_customer:false}));
 
