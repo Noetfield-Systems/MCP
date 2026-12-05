@@ -35,3 +35,17 @@ test('conditional value resolves only selected branch and requires a boolean',as
  graph.nodes[1].value.whenTrue={$ref:'output'};assert.throws(()=>workflowInput(graph),/INVALID_FORWARD_REFERENCE/);
  delete graph.nodes[1].value.whenFalse;assert.throws(()=>workflowInput(graph),/INVALID_CONDITION_NODE/);
 });
+
+
+test('explicit dependencies permit actual concurrent MCP reads and join',async()=>{
+ const graph={name:'Parallel reads',nodes:[{id:'input',type:'input',label:'Input',value:{query:'x'}},...['left','right'].map(id=>({id,type:'mcp_read',label:id,source:'public',tool:'search_servers',dependsOn:['input'],args:{query:id}})),{id:'output',type:'output',label:'Join',value:{left:{$ref:'left.data'},right:{$ref:'right.data'}}}]};
+ let active=0,peak=0,release;const both=new Promise(r=>{release=r});
+ const result=await executeWorkflow({owner:'a',workflow:graph,signal:AbortSignal.timeout(2000),open:async()=>({tools:[{name:'search_servers'}],run:async(_,args)=>{peak=Math.max(peak,++active);if(active===2)release();await Promise.race([both,new Promise((_,reject)=>setTimeout(()=>reject(Error('NOT_PARALLEL')),300))]);active--;return {verified:true,source:'fixture',result:args.query}},close:async()=>{}})});
+ assert.equal(peak,2);assert.deepEqual(result,{left:'left',right:'right'});
+});
+test('false guard skips external adapter entirely; lazy conditional selects successful branch',async()=>{
+ const graph={name:'Guarded branch',nodes:[{id:'input',type:'input',label:'Input',value:{yes:true,no:false}},{id:'left',type:'mcp_read',label:'Left',source:'public',tool:'search_servers',args:{query:'yes'},when:{$ref:'input.yes'},dependsOn:[]},{id:'right',type:'mcp_read',label:'Right',source:'public',tool:'search_servers',args:{query:'no'},when:{$ref:'input.no'},dependsOn:[]},{id:'choice',type:'condition',label:'Select',value:{condition:{$ref:'input.yes'},whenTrue:{$ref:'left.data'},whenFalse:{$ref:'right.data'}}},{id:'output',type:'output',label:'Output',value:{$ref:'choice'}}]};
+ const calls=[],states=[];const result=await executeWorkflow({owner:'a',workflow:graph,signal:new AbortController().signal,open:async()=>({tools:[{name:'search_servers'}],run:async(_,args)=>{calls.push(args.query);return {verified:true,source:'fixture',result:args.query}},close:async()=>{}}),onStep:async(n,s)=>states.push([n.id,s.status])});
+ assert.equal(result,'yes');assert.deepEqual(calls,['yes']);assert.ok(states.some(([id,status])=>id==='right'&&status==='skipped'));
+ graph.nodes[1].dependsOn=['right'];assert.throws(()=>workflowInput(graph),/INVALID_DEPENDENCY/);graph.nodes[1].dependsOn=[];graph.nodes[0].when={$ref:'input.yes'};assert.throws(()=>workflowInput(graph),/INVALID_GUARD/);
+});
