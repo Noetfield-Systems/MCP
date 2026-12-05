@@ -1,5 +1,5 @@
 {
-  "version": "7.2",
+  "version": "7.3",
   "themes": [
     {
       "id": "atelier",
@@ -29,7 +29,7 @@
       "name": "Carbon",
       "mode": "dark",
       "edition": "02 / ENGINEERING",
-      "description": "Layered graphite, electric blue and a controlled metallic glow. The technical default.",
+      "description": "Layered graphite, electric blue and a controlled metallic glow. Optional engineering dark.",
       "canvas": "#151c29",
       "surface": "#1d2838",
       "raised": "#28364a",
@@ -69,29 +69,6 @@
       "warning": "#845315",
       "danger": "#943e3a",
       "art": "#79a78b"
-    },
-    {
-      "id": "nocturne",
-      "name": "Nocturne",
-      "mode": "dark",
-      "edition": "04 / NIGHT SIGNAL",
-      "description": "Aubergine graphite, lavender signal and warm rose-metal accents. Made for deep work.",
-      "canvas": "#24212e",
-      "surface": "#2e293b",
-      "raised": "#39334b",
-      "rail": "#292536",
-      "border": "#4a425e",
-      "control": "#807494",
-      "text": "#f2edf8",
-      "muted": "#c0b7cf",
-      "accent": "#cfbaff",
-      "primary": "#e5d9ff",
-      "onPrimary": "#302044",
-      "selection": "#433652",
-      "success": "#8bdfbd",
-      "warning": "#f3c481",
-      "danger": "#ffaab8",
-      "art": "#c69ccf"
     },
     {
       "id": "mist",
