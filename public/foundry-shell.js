@@ -5,7 +5,7 @@
  const media=matchMedia('(prefers-color-scheme: light)');
  const get=()=>{try{const t=localStorage.getItem(KEY)||localStorage.getItem(legacy);return ['light','dark','system'].includes(t)?t:'system'}catch{return 'system'}};
  const system=()=>media.matches?'light':'dark';
- const STYLE='foundry-design-profile-v1',profiles={atelier:{mode:'light',canvas:'#eae6de'},carbon:{mode:'dark',canvas:'#1b2027'},verdigris:{mode:'light',canvas:'#e1e8e1'},nocturne:{mode:'dark',canvas:'#24212e'}};
+ const STYLE='foundry-design-profile-v1',profiles={atelier:{mode:'light',canvas:'#eae6de'},carbon:{mode:'dark',canvas:'#111824'},verdigris:{mode:'light',canvas:'#e1e8e1'},nocturne:{mode:'dark',canvas:'#24212e'}};
  const standard=mode=>mode==='light'?'atelier':'carbon';
  const preferred=mode=>{try{const id=localStorage.getItem(STYLE);if(Object.hasOwn(profiles,id)&&profiles[id].mode===mode)return id}catch{}return standard(mode)};
  let preference=get();
