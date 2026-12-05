@@ -1,4 +1,5 @@
 import {layoutWorkflow} from './workflow-graph.mjs';
+import {workflowTemplates,workflowTemplate} from './workflow-templates.mjs';
 const $=id=>document.getElementById(id),base='/api/workflows';
 let list=[],active=null,nodes=[],selected=null,runId=null,running=false,authorized=false,dirty=false,steps={},catalog=[],writeCatalog=[],discoverSerial=0,generating=false;
 const status=m=>$('status').textContent=m;
@@ -6,7 +7,7 @@ async function api(path='',method='GET',body){const r=await fetch(base+path,{met
 function make(tag,t,cls){const n=document.createElement(tag);if(t!==undefined)n.textContent=t;if(cls)n.className=cls;return n}
 function button(t,fn){const b=make('button',t);b.type='button';b.onclick=()=>perform(fn);return b}
 async function perform(fn){try{await fn()}catch(e){status(e.message)}}
-function controls(){$('trigger-add').disabled=!authorized||!active||dirty||running;for(const id of ['new-workflow','import','export','save','add-mcp','add-write','add-transform','add-condition','generate'])$(id).disabled=!authorized||running||generating;$('run').disabled=!authorized||running||generating||!active||dirty;$('cancel').disabled=!running||!runId;for(const id of ['apply','discover','discover-writes','up','down','remove'])$(id).disabled=!authorized||running||!selected;for(const b of $('workflows').querySelectorAll('button'))b.disabled=running;$('workflow-name').disabled=!authorized||running;}
+function controls(){$('trigger-add').disabled=!authorized||!active||dirty||running;for(const id of ['new-workflow','import','export','save','add-mcp','add-write','add-transform','add-condition','generate','template-select','template-open'])$(id).disabled=!authorized||running||generating;$('run').disabled=!authorized||running||generating||!active||dirty;$('cancel').disabled=!running||!runId;for(const id of ['apply','discover','discover-writes','up','down','remove'])$(id).disabled=!authorized||running||!selected;for(const b of $('workflows').querySelectorAll('button'))b.disabled=running;$('workflow-name').disabled=!authorized||running;}
 let zoom=1;
 function resizeGraph(){const board=$('wf-board');if(!board)return;const wrap=$('wf-board-wrap');wrap.style.width=board.dataset.width*zoom+'px';wrap.style.height=board.dataset.height*zoom+'px';board.style.transform='scale('+zoom+')';$('wf-zoom-label').textContent=Math.round(zoom*100)+'%'}
 function graphZoom(value){zoom=Math.min(1.5,Math.max(.5,value));resizeGraph()}
@@ -34,6 +35,11 @@ function syncAIProvider(){const managed=$('ai-provider').value==='managed';if(ma
 $('ai-provider').onchange=syncAIProvider;syncAIProvider();
 $('generate').onclick=()=>perform(async()=>{if(generating||running)return;if(dirty&&!confirm('Replace unsaved draft with generated workflow?'))return;generating=true;controls();status('Discovering tools and generating workflow with your model…');try{const r=await api('/generate','POST',{provider:$('ai-provider').value,model:$('ai-model').value.trim(),source:$('ai-source').value,prompt:$('ai-goal').value});setWorkflow(r.workflow);status('Generated and validated draft. Review, save, then run explicitly.')}finally{generating=false;controls()}});
 $('new-workflow').onclick=()=>{if(!dirty||confirm('Discard unsaved changes?'))setWorkflow(null)};
+const starters=workflowTemplates();
+$('template-select').replaceChildren(...starters.map(t=>new Option(t.name,t.id)));
+function templateDescription(){$('template-description').textContent=starters.find(t=>t.id===$('template-select').value)?.description||'';}
+$('template-select').onchange=templateDescription;templateDescription();
+$('template-open').onclick=()=>{if(!authorized||running||generating)return;if(dirty&&!confirm('Discard unsaved changes?'))return;const draft=workflowTemplate($('template-select').value);if(!draft)return;setWorkflow(draft);status('Starter opened as an editable draft. Review input, save, then run. No operation has been executed.')};
 function add(type){if(nodes.length>=8)throw Error('Maximum eight nodes');const id='n'+crypto.randomUUID().replaceAll('-','').slice(0,10);const n=type==='mcp_read'?{id,type,label:'MCP read',source:'public',tool:'search_servers',args:{query:{$ref:'input.query'}}}:type==='mcp_write'?{id,type,label:'Authorized write',args:{}}:type==='condition'?{id,type,label:'Conditional value',value:{condition:true,whenTrue:{$ref:nodes.at(-2).id},whenFalse:null}}:{id,type,label:'Transform',value:{$ref:nodes.at(-2).id}};nodes.splice(nodes.length-1,0,n);selected=id;mark();renderGraph();renderInspector()}
 $('add-mcp').onclick=()=>perform(()=>add('mcp_read'));$('add-write').onclick=()=>perform(()=>add('mcp_write'));$('add-transform').onclick=()=>perform(()=>add('transform'));$('add-condition').onclick=()=>perform(()=>add('condition'));
 $('node-source').onchange=()=>{discoverSerial++;catalog=[];$('tool-list').replaceChildren();$('tool-schema').textContent='';$('node-tool').value=''};
