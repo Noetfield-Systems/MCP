@@ -1,0 +1,6 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {organizationName,canPublish,validateSharedSnapshot} from '../src/organizations.mjs';
+test('organization role boundary',()=>{assert.equal(organizationName(' Team '),'Team');assert.throws(()=>organizationName(''));assert.equal(canPublish('viewer'),false);assert.equal(canPublish('editor'),true);assert.equal(canPublish('owner'),true);assert.equal(canPublish(undefined),false)});
+test('shared agent snapshot strips project and credential fields',()=>{const a=validateSharedSnapshot('agent',{name:'Helper',instructions:'Assist',provider:'managed',model:'openrouter/free',source:'none',project_id:'private',key:'secret'});assert.equal(a.project_id,null);assert.equal(a.key,undefined)});
+test('shared project and workflow reuse existing validated boundaries',()=>{const p=validateSharedSnapshot('project',{name:'P',instructions:'I',documents:[{name:'N',content:'C'}]});assert.equal(p.documents[0].content,'C');assert.throws(()=>validateSharedSnapshot('project',{name:'P',documents:Array.from({length:9},()=>({name:'N',content:'C'}))}));assert.throws(()=>validateSharedSnapshot('workflow',{name:'Bad',nodes:[]}));});
