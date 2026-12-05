@@ -1,4 +1,5 @@
 const $=id=>document.getElementById(id),base='/api/chat';
+let managedAvailable=false;
 let assetProjects=[],assetAgents=[],selectedProject=null,selectedAgent=null;
 const query=new URLSearchParams(location.search);
 async function assets(){const get=async p=>{const r=await fetch('/api/workspace-assets/'+p,{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error('WORKSPACE_ASSETS_UNAVAILABLE');return r.json()};const [p,a]=await Promise.all([get('projects'),get('agents')]);assetProjects=p.projects;assetAgents=a.agents;}
@@ -16,9 +17,9 @@ const providerStatus=msg=>$('provider-state').textContent=msg;
 $('tool-source').onchange=()=>$('tool-consent').hidden=$('tool-source').value==='none';
 $('prompt').addEventListener('keydown',event=>{if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();if(!$('send').disabled)$('composer').requestSubmit();}});
 function renderModels(models){$('model-list').replaceChildren();for(const m of models||[]){const o=document.createElement('option');o.value=m.id;o.label=m.name+(m.context_length?' · '+m.context_length+' context':'');$('model-list').append(o)}}
-async function providerState(discover=false){const serial=++providerSerial,p=selectedProvider();renderModels([]);const data=await api('/providers');if(serial!==providerSerial||p!==selectedProvider())return;const c=data.providers.find(x=>x.provider===p);$('provider-settings').open=!c?.configured;providerStatus(c?.configured?(data.encryption_ready?'Saved connection available.':'Saved connection encryption unavailable.'):(data.encryption_ready?'Connect once or enter a temporary key.':'Persistent encryption unavailable; temporary keys remain supported.'));if(discover&&c?.configured&&data.encryption_ready){const r=await api('/providers/'+p+'/models');if(serial===providerSerial&&p===selectedProvider()){renderModels(r.models);providerStatus(r.models.length+' models discovered; inference not yet verified.')}}}
+async function providerState(discover=false){const serial=++providerSerial,p=selectedProvider();renderModels([]);const data=await api('/providers');if(serial!==providerSerial||p!==selectedProvider())return;managedAvailable=!!data.managed?.configured;const managedOption=$('provider').querySelector('option[value=managed]');managedOption.disabled=!managedAvailable;if(p==='managed'&&!managedAvailable&&!selectedAgent){$('provider').value='openai';$('model').value='';return providerState(discover)}if(p==='managed'){$('model').value='openrouter/free';$('key').value='';providerStatus(managedAvailable?'Foundry AI · free-model routing · '+data.managed.account_daily_turns+' turns/day':'Managed inference not configured');$('provider-settings').open=false;controls();return}const c=data.providers.find(x=>x.provider===p);$('provider-settings').open=!c?.configured;providerStatus(c?.configured?(data.encryption_ready?'Saved connection available.':'Saved connection encryption unavailable.'):(data.encryption_ready?'Connect once or enter a temporary key.':'Persistent encryption unavailable; temporary keys remain supported.'));if(discover&&c?.configured&&data.encryption_ready){const r=await api('/providers/'+p+'/models');if(serial===providerSerial&&p===selectedProvider()){renderModels(r.models);providerStatus(r.models.length+' models discovered; inference not yet verified.')}}controls()}
 async function providerAction(action){if(!account||controller||providerBusy)return;providerBusy=true;controls();const p=selectedProvider();try{if(action==='connect'){const key=$('key').value;if(!key)throw Error('Enter your provider key first.');const r=await api('/providers/'+p,'PUT',{key});$('key').value='';renderModels(r.models);providerStatus('Connected · '+r.models.length+' models discovered.');$('provider-settings').open=false}else if(action==='revoke'){await api('/providers/'+p,'DELETE');$('key').value='';renderModels([]);providerStatus('Connection revoked.')}else await providerState(true)}catch(e){providerStatus(e.message)}finally{providerBusy=false;controls()}}
-$('provider').onchange=()=>{ $('model').value='';$('key').value='';providerState(true).catch(e=>providerStatus(e.message))};
+$('provider').onchange=()=>{ $('model').value='';$('key').value='';controls();providerState(true).catch(e=>providerStatus(e.message))};
 $('connect-provider').onclick=()=>providerAction('connect');$('discover-models').onclick=()=>providerAction('discover');$('revoke-provider').onclick=()=>providerAction('revoke');
 const status=message=>$('status').textContent=message;
 async function api(path='',method='GET',body){
@@ -27,7 +28,7 @@ async function api(path='',method='GET',body){
  if(!res.ok)throw Error(json.error||'REQUEST_FAILED');
  return json;
 }
-function controls(){const busy=!!controller||providerBusy;$('new').disabled=!account||busy;$('rename').disabled=!current||busy;$('delete').disabled=!current||busy;$('export').disabled=!current||busy;$('send').disabled=!account||busy;$('stop').disabled=!controller;for(const id of ['connect-provider','discover-models','revoke-provider','provider'])$(id).disabled=!account||busy;for(const b of $('history').querySelectorAll('button'))b.disabled=busy;for(const id of ['provider','model','tool-source'])$(id).disabled=!account||busy||!!selectedAgent;}
+function controls(){const busy=!!controller||providerBusy,managed=$('provider').value==='managed';$('provider-settings').hidden=managed;$('managed-notice').hidden=!managed;$('new').disabled=!account||busy;$('rename').disabled=!current||busy;$('delete').disabled=!current||busy;$('export').disabled=!current||busy;$('send').disabled=!account||busy||(managed&&!managedAvailable);$('stop').disabled=!controller;for(const id of ['connect-provider','discover-models','revoke-provider','provider'])$(id).disabled=!account||busy;for(const b of $('history').querySelectorAll('button'))b.disabled=busy;for(const id of ['provider','model','tool-source'])$(id).disabled=!account||busy||!!selectedAgent||(id==='model'&&managed);}
 function renderMessageText(container,text){
  container.replaceChildren();
  const lines=String(text||'').split('\n');let code=null,block=null;
@@ -73,7 +74,7 @@ $('export').onclick=()=>{
 $('stop').onclick=()=>controller?.abort();
 $('composer').onsubmit=async e=>{
  e.preventDefault();if(!account||controller||providerBusy)return;
- const prompt=$('prompt').value.trim(),provider=$('provider').value,model=$('model').value.trim(),key=$('key').value;if(!prompt)return;
+ const prompt=$('prompt').value.trim(),provider=$('provider').value,model=provider==='managed'?'openrouter/free':$('model').value.trim(),key=provider==='managed'?'':$('key').value;if(!prompt)return;
  controller=new AbortController();controls();let saved=false,answer=null;
  try{
   if(!current)await create();$('messages').querySelector('.chat-welcome')?.remove();controls();append('user',prompt);answer=append('assistant','',model);status('Connecting to provider…');
