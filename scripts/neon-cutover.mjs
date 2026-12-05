@@ -19,6 +19,8 @@ async function sourceTableNames(dir){
   }
  }
 }
+// These three tables are created by the dynamic quota loop in src/managed-inference.mjs.
+for(const name of ['chat_managed_daily','chat_managed_fabric_daily','chat_managed_acceptance_daily'])allowed.add(name);
 const qi=s=>'"'+s.replaceAll('"','""')+'"';
 const say=m=>console.log('FOUNDRY_CUTOVER '+m);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
