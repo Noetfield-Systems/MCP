@@ -79,3 +79,5 @@ for(const b of document.querySelectorAll('[data-fr-review]'))b.addEventListener(
 
 for(const b of document.querySelectorAll('[data-fr-kind]'))b.addEventListener('click',()=>{setKind(b.dataset.frKind);$('#curated-query').value='';$('#curated-category').value='';filterCurated();syncFilters()});
 for(const b of document.querySelectorAll('[data-fr-collection]'))b.addEventListener('click',()=>{setKind('all');$('#curated-query').value=b.dataset.frCollection;$('#curated-category').value='';filterCurated();syncFilters();$('#curated-title').scrollIntoView({block:'start'});$('#curated-query').focus({preventScroll:true})});
+
+for(const b of document.querySelectorAll('[data-fr-catalog-view]'))b.addEventListener('click',()=>{const grid=document.querySelector('.fd-curated-grid');grid.classList.toggle('fr-catalog-list',b.dataset.frCatalogView==='list');document.querySelectorAll('[data-fr-catalog-view]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)))});
