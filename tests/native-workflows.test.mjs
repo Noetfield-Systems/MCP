@@ -58,3 +58,14 @@ test('automation triggers validate intervals and authenticate only exact webhook
 test('event payload is immutable input data, cannot smuggle graph references',()=>{const definition=eventDefinition(example,{event:'catalog.changed',id:'demo'});assert.equal(definition.nodes[0].value.trigger.event,'catalog.changed');assert.equal(example.nodes[0].value.trigger,undefined);assert.throws(()=>eventDefinition(example,{x:{$ref:'input.query'}}),/TRIGGER_REFERENCES_NOT_ALLOWED/);assert.throws(()=>eventDefinition(example,[]));});
 
 test('generated JSON contract accepts a single complete fence and rejects malformed or ambiguous output',()=>{const tools=[{name:'search_servers'}],raw=JSON.stringify(example),fence='\x60\x60\x60json\n'+raw+'\n\x60\x60\x60';assert.equal(parseGeneratedWorkflow('Here is the workflow:\n'+fence,'public',tools).nodes.length,3);assert.throws(()=>parseGeneratedWorkflow(fence+'\n'+fence,'public',tools),/GENERATED_JSON_INVALID/);assert.throws(()=>parseGeneratedWorkflow('{"nodes":','public',tools),/GENERATED_JSON_INVALID/);assert.throws(()=>parseGeneratedWorkflow('{"error":"UNSUPPORTED_GOAL"}','public',tools),/UNSUPPORTED_GOAL/);assert.throws(()=>parseGeneratedWorkflow(fence,'judgeme',tools),/GENERATED_TOOL_NOT_AUTHORIZED/)});
+
+test('authorized workflow write has stable run identity and resumes verified checkpoint without replay',async()=>{
+ const run='a1234567-1234-1234-1234-123456789abc';
+ const graph={name:'Write test',nodes:[{id:'input',type:'input',label:'Input',value:{name:'Updated'}},{id:'write',type:'mcp_write',label:'Write',server_id:run,grant_id:'b1234567-1234-1234-1234-123456789abc',tool:'rename_record',tool_fingerprint:'a'.repeat(64),args:{name:{$ref:'input.name'}}},{id:'output',type:'output',label:'Output',value:{$ref:'write.receipt'}}]};
+ let calls=0;const checkpoints={};
+ const options={owner:'owner',run,workflow:graph,signal:AbortSignal.timeout(2000),write:async x=>{calls++;assert.equal(x.run,run);assert.deepEqual(x.args,{name:'Updated'});return {verified:true,receipt:{verified:true,receipt_id:'receipt'}}},onStep:async(n,s)=>{checkpoints[n.id]=s}};
+ assert.equal((await executeWorkflow(options)).receipt_id,'receipt');assert.equal(calls,1);
+ assert.equal((await executeWorkflow({...options,checkpoints})).receipt_id,'receipt');assert.equal(calls,1);
+ assert.throws(()=>parseGeneratedWorkflow(graph,'public',[]),/GENERATED_TOOL_NOT_AUTHORIZED/);
+ const bad=structuredClone(graph);bad.nodes[1].args.request_id='override';assert.throws(()=>workflowInput(bad),/INVALID_WORKFLOW_WRITE_NODE/);
+});
