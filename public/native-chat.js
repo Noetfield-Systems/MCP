@@ -22,7 +22,19 @@ const selectedProvider=()=>$('provider').value;
 const providerStatus=msg=>{$('provider-state').textContent=msg;if(selectedProvider()==='managed')$('managed-capacity').textContent=msg;};
 function managedLimitMessage(quota){const reset=quota?.resets_at?new Date(quota.resets_at).toLocaleString(): 'the next UTC day';return (quota?.reason==='account_limit'?'Your included Foundry AI turns are used.':'Foundry AI daily capacity is currently used.')+' Resets '+reset+'. '+(selectedAgent?'Choose another agent or use a general chat with your own provider.':'Use a connected provider to continue now.');}
 
-$('tool-source').onchange=()=>$('tool-consent').hidden=$('tool-source').value==='none';
+const sourceOptions=[...$('tool-source').options].filter(o=>!['none','multi'].includes(o.value));
+for(const o of sourceOptions){const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.value=o.value;input.addEventListener('change',controls);label.append(input,document.createTextNode(' '+o.textContent));$('multi-source-options').append(label);}
+const selectedSources=()=>[...$('multi-source-options').querySelectorAll('input:checked')].map(i=>i.value);
+function sourceControls(){
+ const managed=$('provider').value==='managed',busy=!!controller||providerBusy,option=$('tool-source').querySelector('option[value=multi]');
+ option.disabled=managed||!!selectedAgent;
+ if(option.disabled&&$('tool-source').value==='multi')$('tool-source').value='none';
+ const multi=$('tool-source').value==='multi';
+ $('multi-source-panel').hidden=!multi;$('tool-consent').hidden=$('tool-source').value==='none';
+ const selected=selectedSources();for(const i of $('multi-source-options').querySelectorAll('input'))i.disabled=busy||!account||(!i.checked&&selected.length>=4);
+ if(multi&&!selected.length)$('send').disabled=true;
+}
+$('tool-source').onchange=controls;
 $('prompt').addEventListener('keydown',event=>{if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();if(!$('send').disabled)$('composer').requestSubmit();}});
 let fileSerial=0;
 $('attach-file').onclick=()=>$('chat-file').click();
@@ -39,7 +51,7 @@ async function api(path='',method='GET',body){
  if(!res.ok)throw Error(json.error||'REQUEST_FAILED');
  return json;
 }
-function controls(){const busy=!!controller||providerBusy,managed=$('provider').value==='managed';$('attach-file').disabled=busy;$('provider-settings').hidden=managed;$('managed-notice').hidden=!managed;$('managed-capacity').hidden=!managed;$('new').disabled=!account||busy;$('chat-project').disabled=!account||busy;$('chat-agent').disabled=!account||busy;$('rename').disabled=!current||busy;$('delete').disabled=!current||busy;$('export').disabled=!current||busy;$('send').disabled=!account||busy||(managed&&!managedAvailable);$('stop').disabled=!controller;for(const id of ['connect-provider','discover-models','revoke-provider','provider'])$(id).disabled=!account||busy;for(const b of $('history').querySelectorAll('button'))b.disabled=busy;for(const b of $('messages').querySelectorAll('[data-message-action]'))b.disabled=busy;for(const id of ['provider','model','tool-source'])$(id).disabled=!account||busy||!!selectedAgent||(id==='model'&&managed);}
+function controls(){const busy=!!controller||providerBusy,managed=$('provider').value==='managed';$('attach-file').disabled=busy;$('provider-settings').hidden=managed;$('managed-notice').hidden=!managed;$('managed-capacity').hidden=!managed;$('new').disabled=!account||busy;$('chat-project').disabled=!account||busy;$('chat-agent').disabled=!account||busy;$('rename').disabled=!current||busy;$('delete').disabled=!current||busy;$('export').disabled=!current||busy;$('send').disabled=!account||busy||(managed&&!managedAvailable);$('stop').disabled=!controller;for(const id of ['connect-provider','discover-models','revoke-provider','provider'])$(id).disabled=!account||busy;for(const b of $('history').querySelectorAll('button'))b.disabled=busy;for(const b of $('messages').querySelectorAll('[data-message-action]'))b.disabled=busy;for(const id of ['provider','model','tool-source'])$(id).disabled=!account||busy||!!selectedAgent||(id==='model'&&managed);sourceControls();}
 function renderMessageText(container,text){
  container.replaceChildren();
  const lines=String(text||'').split('\n');let code=null,block=null;
@@ -93,10 +105,12 @@ $('stop').onclick=()=>controller?.abort();
 $('composer').onsubmit=async e=>{
  e.preventDefault();if(!account||controller||providerBusy)return;
  const prompt=$('prompt').value.trim(),provider=$('provider').value,model=provider==='managed'?'openrouter/free':$('model').value.trim(),key=provider==='managed'?'':$('key').value;if(!prompt)return;
+ const source=$('tool-source').value==='multi'?selectedSources():$('tool-source').value;
+ if(Array.isArray(source)&&(!source.length||source.length>4||provider==='managed')){status('Select one to four sources with a connected model provider.');return;}
  controller=new AbortController();controls();let saved=false,answer=null;
  try{
   if(!current)await create();$('messages').querySelector('.chat-welcome')?.remove();controls();append('user',prompt);answer=append('assistant','',model);status('Connecting to provider…');
-  const response=await fetch(base+'/'+current+'/turn',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({provider,model,...(key?{key}:{}),prompt,source:$('tool-source').value})});
+  const response=await fetch(base+'/'+current+'/turn',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({provider,model,...(key?{key}:{}),prompt,source})});
   if(!response.ok){const j=await response.json().catch(()=>({}));if(provider==='managed'&&j.error==='MANAGED_DAILY_LIMIT'){const message=managedLimitMessage(j.quota);providerStatus(message);throw Error(message)}throw Error(provider==='managed'&&['PROVIDER_HTTP_401','PROVIDER_HTTP_403','TOOL_MODEL_HTTP_401','TOOL_MODEL_HTTP_403'].includes(j.error)?'Foundry AI authorization rejected by provider. Choose a connected provider or retry after operator recovery.':j.error||'REQUEST_FAILED')}
   const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
   try{
