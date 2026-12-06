@@ -12,3 +12,18 @@ test('model-driven read passes real adapter result to subsequent model context a
  assert.equal(runs,1);assert.equal(requests,2);assert.equal(closed,true);assert.deepEqual(out.receipts,[{tool:'search_servers',source:'fixture-source',verified:true}]);assert.equal(out.messages.at(-1).role,'tool');
 });
 test('no source means no tool requests',async()=>{const messages=[{role:'user',content:'Hello'}];assert.deepEqual(await augmentChat({source:'none',messages}),{messages,receipts:[]})});
+
+test('lazy schema discovery loads an omitted native tool on the next round and reuses exact reads',async()=>{
+ const catalog=Array.from({length:9},(_,i)=>({name:'tool_'+i,description:'Generic '+i,inputSchema:{type:'object',properties:{secretSchemaMarker:{type:'string',description:'schema_'+i}}}}));
+ let requests=0,reads=0;
+ const tc=(id,name,args)=>({id,type:'function',function:{name,arguments:JSON.stringify(args)}});
+ const result=await augmentChat({owner:'a',source:'public',messages:[{role:'user',content:'Investigate missing dependency'}],endpoint:'https://fixture.test',model:'fixture',key:'fixture',signal:new AbortController().signal,maxRounds:4,
+ open:async()=>({tools:catalog,run:async(name,args)=>{reads++;assert.equal(name,'tool_8');assert.deepEqual(args,{q:'dependency'});return {verified:true,source:'fixture',result:{dependency:'found'}}},close:async()=>{}}),
+ request:async(_,options)=>{const b=JSON.parse(options.body);requests++;const names=b.tools.map(t=>t.function.name);let calls;
+ if(requests===1){assert.ok(!names.includes('tool_8'));assert.ok(!JSON.stringify(b.tools).includes('schema_8'));calls=[tc('a','select_planning_tools',{names:['tool_8']})]}
+ else if(requests===2){assert.ok(names.includes('tool_8'));calls=[tc('b','tool_8',{q:'dependency'})]}
+ else if(requests===3){assert.match(b.messages.at(-1).content,/found/);calls=[tc('c','tool_8',{q:'dependency'})]}
+ return new Response(JSON.stringify({choices:[{message:calls?{tool_calls:calls}:{content:'done'}}]}));}
+ });
+ assert.equal(reads,1);assert.equal(requests,4);assert.equal(result.receipts.length,3);
+});
