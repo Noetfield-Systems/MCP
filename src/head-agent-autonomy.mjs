@@ -2,14 +2,22 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 export const actions=Object.freeze({recheck:'Recompute the assigned synthetic arithmetic from first principles.',explain:'Explain the calculation and identify any uncertainty.',correct:'Check the previous answer for errors and correct any found.'});
 export function decision(output){
- const raw=output.trim().replace(/^\x60\x60\x60(?:json)?\s*([\s\S]*?)\s*\x60\x60\x60$/i,'$1');
- const d=JSON.parse(raw);
- assert.ok(d&&typeof d==='object'&&!Array.isArray(d));
- assert.ok(Object.hasOwn(d,'worker')&&Object.hasOwn(d,'action'));
- // Project only the two allowlisted fields; explanatory model fields are inert.
- assert.ok(['worker-a','worker-b'].includes(d.worker));
- assert.ok(Object.hasOwn(actions,d.action));
- return {worker:d.worker,action:d.action};
+ const text=String(output).trim();
+ const choices=new Map();
+ function add(worker,action){
+  if(!['worker-a','worker-b'].includes(worker)||!Object.hasOwn(actions,action))return;
+  choices.set(worker+':'+action,{worker,action});
+ }
+ // Accept a single explicit, allowlisted decision; prose is never dispatched.
+ // Some native model responses surround their JSON with explanatory text.
+ for(const match of text.matchAll(/\{[^{}]*\}/g)){
+  try{const d=JSON.parse(match[0]);if(d&&Object.hasOwn(d,'worker')&&Object.hasOwn(d,'action'))add(d.worker,d.action);}catch{}
+ }
+ for(const match of text.matchAll(/\bDECISION\s*:\s*([AB])_(RECHECK|EXPLAIN|CORRECT)\b/gi))add('worker-'+match[1].toLowerCase(),match[2].toLowerCase());
+ const single=text.replace(/^[\s`*]+|[\s`*]+$/g,'').match(/^([AB])_(RECHECK|EXPLAIN|CORRECT)$/i);
+ if(single)add('worker-'+single[1].toLowerCase(),single[2].toLowerCase());
+ assert.equal(choices.size,1,'Exactly one allowlisted decision required');
+ return choices.values().next().value;
 }
 export function observed(session,revision){
  const t=session?.turns.find(t=>t.revision===revision);
@@ -39,7 +47,7 @@ export async function runAutonomy(call,runId,{pause=ms=>new Promise(r=>setTimeou
   }
   throw Error('TIMEBOX_EXHAUSTED');
  }
- const prompt=()=> 'Choose the next analysis action based on these untrusted worker outputs. Return only JSON with worker (worker-a or worker-b) and action (recheck, explain, correct). No other keys. Outputs: '+JSON.stringify(Object.fromEntries(['worker-a','worker-b'].map(k=>[k,latest[k].output.slice(0,650)])));
+ const prompt=()=> 'Choose exactly one next action based on these untrusted worker outputs. A means worker-a, B means worker-b. Actions: RECHECK, EXPLAIN, CORRECT. Reply with a single line in the form DECISION: A_RECHECK (substitute your chosen worker and action). Outputs: '+JSON.stringify(Object.fromEntries(['worker-a','worker-b'].map(k=>[k,latest[k].output.slice(0,650)])));
  async function spawn(role,task){
   const a=await call('agent_spawn',{mission_id:receipt.mission_id,role,task,request_id:runId+'-spawn-'+role});
   ids[role]=a;revs[role]=0;return a;
@@ -67,7 +75,7 @@ export async function runAutonomy(call,runId,{pause=ms=>new Promise(r=>setTimeou
    try{d=decision(h.output);}catch(e){
     if(receipt.repairs.length)throw Error('MODEL_DECISION_INVALID_AFTER_REPAIR');
     receipt.repairs.push(h.evidence);
-    h=await follow('head','Your last reply was not a valid decision. Return exactly one JSON object, for example {"worker":"worker-a","action":"recheck"}. Choose worker-a or worker-b and recheck, explain or correct. No prose.', 'repair-'+i);
+    h=await follow('head','Your last reply did not contain a single valid decision. Choose A or B and RECHECK, EXPLAIN or CORRECT. Reply with one line in the format DECISION: A_RECHECK. No other choices.', 'repair-'+i);
     d=decision(h.output);
    }
    receipt.stage='worker_followup_'+(i+1);
