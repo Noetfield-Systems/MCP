@@ -1,0 +1,10 @@
+/* Dedicated builder pages; keep existing design tokens and controller. */
+.studio-route-header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px clamp(12px,3vw,32px);border-bottom:1px solid var(--fd-border);background:var(--fd-surface);color:var(--fd-text)}
+.studio-route-header nav{display:flex;gap:8px 16px;flex-wrap:wrap;align-items:center}
+.studio-route-header a,.studio-route-header button{color:inherit;font:inherit;text-decoration:none}
+.studio-route-header button{border:1px solid var(--fd-border);background:var(--fd-canvas);border-radius:6px;padding:6px 10px;cursor:pointer}
+.studio-route #server-detail,.studio-route .workspace-content,.studio-route .workspace-shell,.studio-route .app-panel{min-width:0}
+.studio-route #new-server-form{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;max-width:640px}
+.studio-route #new-server-form input{width:100%;min-width:0;box-sizing:border-box}
+.studio-route #new-server-form label{min-width:0}
+@media(max-width:650px){.studio-route-header nav{width:100%;gap:8px 12px}.studio-route-header a,.studio-route-header button{min-height:40px;display:inline-flex;align-items:center}.studio-route #studio .workspace-shell{grid-template-columns:minmax(0,1fr)!important}.studio-route #studio .workspace-content{padding:8px!important}.studio-route #studio .workspace-sidebar{width:auto;min-width:0}}

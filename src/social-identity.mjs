@@ -1,3 +1,4 @@
+import {productReturn} from '../public/return-target.mjs';
 import {Router} from 'express';
 import {randomBytes,randomUUID,createHash} from 'node:crypto';
 import {pool,q,sessionAccount,requireAuth} from './db.mjs';
@@ -8,17 +9,7 @@ const providers={
  github:{authorize:'https://github.com/login/oauth/authorize',exchange:'https://github.com/login/oauth/access_token',scope:'read:user user:email'}
 };
 const random=()=>randomBytes(32).toString('base64url');
-export function safeReturn(value){
- if(typeof value!=='string'||value.length>4096||!value.startsWith('/')||value.startsWith('//')||value.includes('\\'))return '/#studio';
- try{const u=new URL(value,'https://foundry.invalid');if(u.origin!=='https://foundry.invalid')return '/#studio';
- if(u.pathname==='/judgeme.html')return '/judgeme.html';
- if(u.pathname==='/google-workspace')return '/google-workspace';
- if(['/oauth/authorize','/oauth/google-workspace/authorize'].includes(u.pathname))return u.pathname+u.search;
- if(u.pathname==='/account.html')return '/account.html';
- if(u.pathname==='/chat'){const p=new URLSearchParams();for(const k of ['project','agent']){const v=u.searchParams.get(k);if(v&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v))p.set(k,v)}return '/chat'+(p.size?'?'+p:'')}
- if(['/workspace-assets','/workflows','/workspace'].includes(u.pathname))return u.pathname;
- return '/#studio';}catch{return '/#studio'}
-}
+export const safeReturn=value=>productReturn(value);
 function root(name){const value=((name==='google'&&process.env.FOUNDRY_GOOGLE_AUTH_ORIGIN)||process.env.PUBLIC_URL||'').replace(/\/$/,'');try{const u=new URL(value);return u.protocol==='https:'&&u.origin===value?value:null}catch{return null}}
 export function providerConfig(name){if(!Object.hasOwn(providers,name))return null;const p=providers[name],prefix='FOUNDRY_'+name.toUpperCase();const id=process.env[prefix+'_CLIENT_ID'],secret=process.env[prefix+'_CLIENT_SECRET'],origin=root(name);return id&&secret&&origin?{...p,id,secret,origin,callback:origin+'/api/auth/social/'+name+'/callback'}:null}
 export const pkceChallenge=verifier=>createHash('sha256').update(verifier).digest('base64url');

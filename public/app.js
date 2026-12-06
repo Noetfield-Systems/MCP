@@ -1,5 +1,6 @@
 const $=(q,root=document)=>root.querySelector(q);
 const $$=(q,root=document)=>[...root.querySelectorAll(q)];
+const studioRoute=/^\/studio(?:\/(?:new|keys|billing))?$/.test(location.pathname);
 const state={user:null,servers:[],selected:null,detail:null,tab:'overview',login:false,templates:[],editToolId:null,growth:null};
 let requestedServer=new URLSearchParams(location.search).get('server');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -13,8 +14,8 @@ document.addEventListener('click',event=>{if(document.querySelector('.nav')?.cla
 const msg=(text)=>{const box=$('#toast');box.textContent=text;box.classList.remove('hidden');clearTimeout(window._toast);window._toast=setTimeout(()=>box.classList.add('hidden'),4000);};
 const feedback=(text)=>{$('#workspace-feedback').textContent=text;msg(text);};
 async function request(method,path,data){let r;try{r=await fetch(path,{method,credentials:'same-origin',headers:{...(data!==undefined?{'Content-Type':'application/json'}:{})},body:data===undefined?undefined:JSON.stringify(data)});}catch{throw Error('Network unavailable');}
- let value;try{value=await r.json();}catch{throw Error('Invalid server response');}if(!r.ok)throw Error((value.error||'REQUEST_FAILED').replaceAll('_',' '));return value;}
-async function loadCatalog(){const current=++catalogRequestId;try{const data=await request('GET','/api/catalog?view=discover&q='+encodeURIComponent($('#catalog-search').value));if(current!==catalogRequestId)return;const rows=data.servers||[];
+ let value;try{value=await r.json();}catch{throw Error('Invalid server response');}if(!r.ok){const e=Error((value.error||'REQUEST_FAILED').replaceAll('_',' '));e.status=r.status;throw e;}return value;}
+async function loadCatalog(){if(!$('#catalog-search'))return;const current=++catalogRequestId;try{const data=await request('GET','/api/catalog?view=discover&q='+encodeURIComponent($('#catalog-search').value));if(current!==catalogRequestId)return;const rows=data.servers||[];
 $('#catalog-count').textContent=rows.length+' server group'+(rows.length===1?'':'s')+' · '+rows.reduce((n,s)=>n+Number(s.variant_count||1),0)+' matching endpoints';
 $('#catalog-list').innerHTML=rows.length?rows.map(s=>{const variants=Array.isArray(s.variants)&&s.variants.length?s.variants:[s];const count=Number(s.variant_count||variants.length);return '<article class="catalog-card pq-directory-card"><div class="pq-directory-top"><span class="pq-server-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4" y="4" width="16" height="6" rx="2"/><rect x="4" y="14" width="16" height="6" rx="2"/><path d="M7 7h2m-2 10h2"/></svg></span><span class="plan-type">PUBLIC MCP</span></div><h4>'+esc(s.name)+'</h4><p>'+esc(s.description||'Public MCP tool endpoint')+'</p><div class="catalog-meta"><span>'+esc(s.tool_count)+' tools</span><span>'+count+' endpoint'+(count===1?'':'s')+'</span></div><div class="catalog-actions"><button type="button" class="btn btn-outline btn-small" data-catalog-slug="'+esc(s.slug)+'">Copy URL</button><a class="catalog-guide" href="/connect?server='+encodeURIComponent(s.slug)+'">Connect ↗</a></div>'+(count>1?'<details class="pq-variants"><summary>Inspect endpoint variants ('+count+')</summary>'+variants.map(v=>'<a href="/connect?server='+encodeURIComponent(v.slug)+'">'+esc(v.slug)+' ↗</a>').join('')+(count>variants.length?'<small>Showing '+variants.length+' of '+count+'. Search by endpoint slug for another variant.</small>':'')+'</details>':'')+'</article>'}).join(''):'<div class="empty-state fr-directory-empty"><strong>No matching community endpoints.</strong><p>Try another search, or start from the Foundry catalog above.</p><a href="/marketplace">Browse available integrations ↗</a></div>';
 }catch(e){if(current!==catalogRequestId)return;$('#catalog-list').innerHTML='<div class="empty-state">Directory is not available: '+esc(e.message)+'</div>';$('#catalog-count').textContent='Directory unavailable';}}
@@ -69,7 +70,7 @@ async function loadActivation(){
  const target=$('#activation-steps');if(!target)return;
  target.innerHTML='<div class="activation-score">'+completed+' / '+stages.length+' completed</div>'+stages.map((x,i)=>'<div class="activation-step '+(x.completed?'complete':'pending')+'"><span class="activation-icon">'+(x.completed?'✓':(i+1))+'</span><div><b>'+esc(x.label)+'</b><small>'+esc(x.completed?'Verified':'Next: '+x.hint)+'</small></div></div>').join('');
 }
-async function loadMe(){try{state.user=(await request('GET','/api/me')).account;}catch{state.user=null;}updateWorkspace();}
+async function loadMe(){try{state.user=(await request('GET','/api/me')).account;}catch(e){state.user=null;if(studioRoute&&e.status===401&&!new URLSearchParams(location.search).has('auth_error')){location.replace('/signin?next='+encodeURIComponent(location.pathname+location.search));return;}}updateWorkspace();if(studioRoute&&state.user){const section=location.pathname.split('/')[2];if(section==='keys'||section==='billing')showPanel(section);else if(section==='new'){showPanel('servers');renderNewServer();}}}
 async function loadServers(){const data=await request('GET','/api/servers');state.servers=data.servers;renderServers();if(requestedServer){const id=requestedServer;requestedServer=null;if(state.servers.some(s=>s.id===id))state.selected=id;else feedback('Requested server is unavailable in this account.')}if(state.selected)await selectServer(state.selected);await loadActivation();}
 function renderServers(){
  $('#server-list').innerHTML=state.servers.length?state.servers.map(s=>`<button class="server-row" data-server="${esc(s.id)}"><span class="server-avatar">⌘</span><span><b>${esc(s.name)}</b><small>/mcp/${esc(s.slug)} · ${s.tool_count} tool(s)</small></span><span class="status ${s.status==='published'?'published':''}">${esc(s.status)}</span></button>`).join(''):'<div class="empty-state">No servers yet. Use “New server” to start with your existing API.</div>';
@@ -192,11 +193,11 @@ document.addEventListener('click',async e=>{
    return;
  }
  if(b.id==='copy-growth-invite'){if(!state.growth)await loadGrowth();await navigator.clipboard.writeText(state.growth.invite_url);msg('Invite URL copied. Referrals count only real new accounts.');return;}
- if(b.id==='new-server'){showPanel('servers');renderNewServer();return;}
- if(b.id==='close-detail'){state.selected=null;$('#server-detail').classList.add('hidden');return;}
+ if(b.id==='new-server'){if(studioRoute&&location.pathname!=='/studio/new'){location.assign('/studio/new');return;}showPanel('servers');renderNewServer();return;}
+ if(b.id==='close-detail'){if(studioRoute&&location.pathname==='/studio/new'){location.assign('/studio');return;}state.selected=null;$('#server-detail').classList.add('hidden');return;}
  if(b.dataset.server){state.tab='overview';await selectServer(b.dataset.server);return;}
  if(b.dataset.tab||b.dataset.frTab){state.tab=b.dataset.tab||b.dataset.frTab;renderDetail();if(b.dataset.frTool){const field=$('#test-form select[name=tool]');if(field){field.value=b.dataset.frTool;field.dispatchEvent(new Event('change'));}}return;}
- if(b.dataset.panel){showPanel(b.dataset.panel);return;}
+ if(b.dataset.panel){if(studioRoute){const target=b.dataset.panel==='servers'?'/studio':'/studio/'+b.dataset.panel;if(location.pathname!==target){location.assign(target);return;}}showPanel(b.dataset.panel);return;}
  if(b.dataset.editTool||b.dataset.frEditTool){
     const tool=state.detail?.tools.find(x=>x.id===(b.dataset.editTool||b.dataset.frEditTool));
     if(!tool)return;
@@ -279,7 +280,7 @@ document.addEventListener('submit',async e=>{
    f.reset();
  }
  if(f.id==='auth-form'){const endpoint=state.login?'/api/auth/login':'/api/auth/register';const ref=new URLSearchParams(location.search).get('ref')||'';const x=await request('POST',endpoint,{email:value('auth-email')||$('#auth-email').value,password:$('#auth-password').value,...(!state.login&&/^fdy-[a-zA-Z0-9_-]{8,28}$/.test(ref)?{referral_code:ref}:{})});state.user=x.account;history.replaceState(null,'',location.pathname+location.search+'#studio');updateWorkspace();$('#auth-password').value='';msg('Workspace ready');}
- if(f.id==='new-server-form'){const x=await request('POST','/api/servers',{name:value('name'),slug:value('slug'),description:value('description')});state.tab='overview';await loadServers();await selectServer(x.server.id);feedback('Server created. Add a tool to publish.');}
+ if(f.id==='new-server-form'){const x=await request('POST','/api/servers',{name:value('name'),slug:value('slug'),description:value('description')});state.tab='overview';if(studioRoute)history.replaceState(null,'','/studio?server='+encodeURIComponent(x.server.id));await loadServers();await selectServer(x.server.id);feedback('Server created. Add a tool to publish.');}
  if(f.id==='tool-form'||f.id==='edit-tool-form'){
     const params=JSON.parse(value('params')||'[]');
     const edit=f.id==='edit-tool-form';
@@ -296,7 +297,7 @@ document.addEventListener('submit',async e=>{
  if(f.id==='test-form'){const args=JSON.parse(value('args')||'{}');const tool=value('tool');const result=$('#test-result');result.classList.remove('hidden');result.textContent='Executing against source…';try{const x=await request('POST','/api/tools/'+tool+'/test',{args});result.textContent=JSON.stringify(x,null,2);await loadActivation();}catch(err){result.textContent='Test failed: '+err.message;}}
  }catch(err){if(f.id==='auth-form')$('#auth-feedback').textContent=err.message;else if(f.id==='pilot-form'){const result=$('#pilot-result');result.classList.remove('success');result.classList.add('error');result.textContent='Request not saved: '+err.message;}else feedback(err.message);}finally{if(button)button.disabled=false;}
 });
-let searchTimer;$('#catalog-search').addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(loadCatalog,250);});
+let searchTimer;$('#catalog-search')?.addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(loadCatalog,250);});
 document.addEventListener('input',event=>{
  const target=event.target;
  if(target.matches('#new-server-form [name="name"]')){
@@ -317,7 +318,7 @@ const commerceBriefs={
  'white-label-sprint':'White-label Engineering Sprint (US$4,900). Client workstream, desired start date and acceptance: '
 };
 if(Object.hasOwn(commerceBriefs,commerceOffer)){const field=document.querySelector('#pilot-form [name="project_brief"]');if(field&&!field.value)field.value=commerceBriefs[commerceOffer];}
-$('#public-mcp-url').textContent=url();
+if($('#public-mcp-url'))$('#public-mcp-url').textContent=url();
 const gateway=$('#hero-gateway');
 request('GET','/healthz').then(s=>{
  if(gateway){gateway.textContent=s.ok?'Gateway operational':'Service unavailable';gateway.dataset.health=s.ok?'online':'offline'}
@@ -326,4 +327,4 @@ request('GET','/healthz').then(s=>{
 loadCatalog();loadMe();request('GET','/api/status').then(s=>{if(s.protocol)document.documentElement.dataset.protocol=s.protocol;}).catch(()=>{});
 
 // Focused Studio reuses the original authenticated controller and account data.
-if(new URLSearchParams(location.search).get('studio')==='1'){document.body.classList.add('fr-focused-studio');const launch=document.querySelector('.fr-studio-launch');if(launch){launch.innerHTML='<a class="btn btn-outline btn-small" href="/#studio">Exit full-screen Studio ↗</a>';}document.title='MCP Studio | MCP Foundry';}
+if(!studioRoute&&new URLSearchParams(location.search).get('studio')==='1'){document.body.classList.add('fr-focused-studio');const launch=document.querySelector('.fr-studio-launch');if(launch){launch.innerHTML='<a class="btn btn-outline btn-small" href="/#studio">Exit full-screen Studio ↗</a>';}document.title='MCP Studio | MCP Foundry';}
