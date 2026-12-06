@@ -588,6 +588,7 @@ await initOrganizations();
 app.listen(port,'0.0.0.0',()=>{
   console.log(JSON.stringify({event:'listening',product:'mcp-foundry',port,protocol:'2026-07-28'}));
   if(process.env.FOUNDRY_COMMISSION_F_BOOTSTRAP==='once')void commissionFounderOperator().catch(e=>console.error(JSON.stringify({event:'founder_operator_commission_failed',error:String(e?.message||'UNKNOWN').slice(0,180)})));
+  if(process.env.HEAD_AGENT_COMMISSION_RUN_ID)void import('./head-agent-commission.mjs').then(m=>m.commission()).catch(()=>console.log(JSON.stringify({event:'HEAD_AGENT_COMMISSION_FAILED',reason:'COMMISSION_EXCEPTION'})));
   // CRM research is optional. Do not delay startup on seed locks or errors.
   void seedProspectAccounts().catch(error=>{
     console.error('prospect_seed_failed',String(error?.code||error?.message||'UNKNOWN'));
