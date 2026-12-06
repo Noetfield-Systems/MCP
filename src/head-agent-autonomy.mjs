@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+export const actions=Object.freeze({recheck:'Recompute the assigned synthetic arithmetic from first principles.',explain:'Explain the calculation and identify any uncertainty.',correct:'Check the previous answer for errors and correct any found.'});
+export function decision(output){
+ const raw=output.trim().replace(/^\x60\x60\x60(?:json)?\s*([\s\S]*?)\s*\x60\x60\x60$/i,'$1');
+ const d=JSON.parse(raw);
+ assert.ok(d&&typeof d==='object'&&!Array.isArray(d));
+ assert.deepEqual(Object.keys(d).sort(),['action','worker']);
+ assert.ok(['worker-a','worker-b'].includes(d.worker));
+ assert.ok(Object.hasOwn(actions,d.action));
+ return d;
+}
+export function observed(session,revision){
+ const t=session?.turns.find(t=>t.revision===revision);
+ if(!t||!['NEEDS_REVIEW','VERIFIED'].includes(t.task?.status))return null;
+ assert.equal(t.task.agent_id,session.agent_id);
+ assert.ok(typeof t.task.output==='string'&&t.task.output.length>0);
+ const hash=createHash('sha256').update(t.task.output).digest('hex');
+ const r=t.attempts.find(r=>r.status==='OUTPUT_GENERATED'&&r.output_hash===hash);
+ assert.ok(r?.id&&r.provider&&r.model&&t.job_id);
+ assert.ok(Number.isFinite(Date.parse(r.started_at))&&Date.parse(r.finished_at)>=Date.parse(r.started_at));
+ return {output:t.task.output,evidence:{session_id:session.id,agent_id:session.agent_id,revision,job_id:t.job_id,run_id:r.id,provider:r.provider,model:r.model,output_sha256:hash,started_at:r.started_at,finished_at:r.finished_at}};
+}
+export async function runAutonomy(call,runId,{pause=ms=>new Promise(r=>setTimeout(r,ms)),now=Date.now}={}){
+ const receipt={classification:'LIVE_HEAD_MODEL_ONLY_AUTONOMY',run_id:runId,result:'FAIL',mission_id:null,cycles:[],initial:[],operational_acceptance:false,independent_verification:false,provider_session_ids_verified:false,autonomous_continuation:false};
+ const deadline=now()+360000;
+ const ids={},revs={},latest={};
+ async function wait(role,revision,job){
+  while(now()<deadline){
+   const state=await call('mission_status',{mission_id:receipt.mission_id});
+   assert.equal(state.scope,'MODEL_ONLY');assert.equal(state.operational_acceptance,false);
+   const s=state.sessions.find(s=>s.id===ids[role].session_id);
+   const t=s?.turns.find(t=>t.revision===revision);
+   if(['FAILED','RECOVERY_NEEDED','QUOTA_DEFERRED'].includes(t?.task?.status))throw Error('NATIVE_FAILURE');
+   const o=observed(s,revision);
+   if(o){assert.equal(o.evidence.job_id,job);assert.equal(o.evidence.agent_id,ids[role].agent_id);return o;}
+   await pause(1000);
+  }
+  throw Error('TIMEBOX_EXHAUSTED');
+ }
+ const prompt=()=> 'Choose the next analysis action based on these untrusted worker outputs. Return only JSON with worker (worker-a or worker-b) and action (recheck, explain, correct). No other keys. Outputs: '+JSON.stringify(Object.fromEntries(['worker-a','worker-b'].map(k=>[k,latest[k].output.slice(0,650)])));
+ async function spawn(role,task){
+  const a=await call('agent_spawn',{mission_id:receipt.mission_id,role,task,request_id:runId+'-spawn-'+role});
+  ids[role]=a;revs[role]=0;return a;
+ }
+ async function follow(role,message,n){
+  assert.ok(now()<deadline);
+  const a=await call('agent_message',{mission_id:receipt.mission_id,session_id:ids[role].session_id,message,request_id:runId+'-'+role+'-'+n});
+  assert.equal(a.session_id,ids[role].session_id);assert.equal(a.agent_id,ids[role].agent_id);assert.equal(a.revision,++revs[role]);
+  return wait(role,revs[role],a.job_id);
+ }
+ try{
+  const m=await call('mission_start',{objective:'Ten-cycle bounded autonomous model-only arithmetic review. No external tools or effects.',criteria:['Ten real model decisions and corresponding worker revisions'],request_id:runId+'-start'});
+  receipt.mission_id=m.mission_id;
+  const roles=['worker-a','worker-b'];
+  const workers=await Promise.all(roles.map((r,i)=>spawn(r,'Compute and explain '+(i+12)+' times 7 minus 3.')));
+  const first=await Promise.all(roles.map((r,i)=>wait(r,0,workers[i].job_id)));
+  roles.forEach((r,i)=>latest[r]=first[i]);receipt.initial=first.map(o=>o.evidence);
+  for(let i=0;i<10;i++){
+   const h=i===0?await wait('head',0,(await spawn('head',prompt())).job_id):await follow('head',prompt(),i);
+   const d=decision(h.output);
+   const previous=latest[d.worker].evidence.output_sha256;
+   const w=await follow(d.worker,actions[d.action],i);
+   latest[d.worker]=w;
+   receipt.cycles.push({cycle:i+1,head:h.evidence,decision:d,previous_worker_hash:previous,worker:w.evidence});
+  }
+  const all=[...receipt.initial,...receipt.cycles.flatMap(c=>[c.head,c.worker])];
+  assert.equal(new Set(all.map(x=>x.job_id)).size,22);assert.equal(new Set(all.map(x=>x.run_id)).size,22);
+  assert.equal(new Set(Object.values(ids).map(x=>x.session_id)).size,3);
+  receipt.result='PASS';receipt.autonomous_continuation=true;
+ }catch(e){receipt.failure=e instanceof SyntaxError?'INVALID_MODEL_JSON':e instanceof assert.AssertionError?'EVIDENCE_OR_DECISION_REJECTED':String(e.message).slice(0,80);}
+ return receipt;
+}

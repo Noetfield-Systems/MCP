@@ -32,13 +32,17 @@ export async function commission(){
  let dir;
  try{
    dir=await mkdtemp(join(tmpdir(),'head-agent-'));
-   const args=[fileURLToPath(new URL('../scripts/live-head-agent.mjs',import.meta.url))];
+   const args=[fileURLToPath(new URL(run.startsWith('autonomy-')?'./head-agent-autonomy-entry.mjs':'../scripts/live-head-agent.mjs',import.meta.url))];
    const options={cwd:dir,timeout:420000,maxBuffer:250000,env:{PATH:process.env.PATH||'/usr/local/bin:/usr/bin:/bin',NODE_ENV:'production',HEAD_AGENT_FOUNDRY_KEY:secret,HEAD_AGENT_LIVE_REHEARSAL:'YES',HEAD_AGENT_RUN_ID:run}};
    let stdout='',failed=false;
    try{({stdout}=await exec(process.execPath,args,options));}catch(e){stdout=typeof e.stdout==='string'?e.stdout:'';failed=true;}
    // Only forward the harness's structured receipts, never arbitrary child output.
    let receipt;try{receipt=JSON.parse(stdout.trim().split('\n').at(-1));}catch{}
-   if(receipt?.run_id===run&&['LIVE_FABRIC_MODEL_REHEARSAL_NOT_OPERATIONAL','LIVE_REHEARSAL_INCOMPLETE'].includes(receipt.classification))
+   if(receipt?.run_id===run&&receipt.classification==='LIVE_HEAD_MODEL_ONLY_AUTONOMY'&&/^ha_[a-f0-9]{32}$/.test(receipt.mission_id||'')){
+      await q('CREATE TABLE IF NOT EXISTS head_agent_qualification_receipts (mission_id text PRIMARY KEY,owner_id uuid NOT NULL REFERENCES accounts(id),receipt jsonb NOT NULL,created_at timestamptz NOT NULL DEFAULT now())');
+      await q('INSERT INTO head_agent_qualification_receipts(mission_id,owner_id,receipt) VALUES($1,$2,$3::jsonb) ON CONFLICT(mission_id) DO NOTHING',[receipt.mission_id,owner,JSON.stringify(receipt)]);
+      console.log(JSON.stringify({event:'HEAD_AGENT_AUTONOMY_RECEIPT',run_id:run,mission_id:receipt.mission_id,result:receipt.result,cycles:receipt.cycles.length}));
+   }else if(receipt?.run_id===run&&['LIVE_FABRIC_MODEL_REHEARSAL_NOT_OPERATIONAL','LIVE_REHEARSAL_INCOMPLETE'].includes(receipt.classification))
       console.log(JSON.stringify({event:'HEAD_AGENT_COMMISSION_RECEIPT',commit,child_exit_ok:!failed,receipt}));
    else console.log(JSON.stringify({event:'HEAD_AGENT_COMMISSION_FAILED',run_id:run,reason:'NO_STRUCTURED_RECEIPT'}));
  }finally{
