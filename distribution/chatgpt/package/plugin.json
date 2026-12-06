@@ -1,0 +1,96 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "mcp-foundry",
+  "version": "0.1.0",
+  "description": "Discover MCP integrations and inspect your own Foundry workspace.",
+  "author": {
+    "name": "Noetfield Systems",
+    "url": "https://noetfield.com"
+  },
+  "homepage": "https://mcp.noetfield.com",
+  "keywords": [
+    "mcp",
+    "developer-tools",
+    "api",
+    "integrations"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "MCP Foundry",
+        "shortDescription": "Discover MCP integrations",
+        "longDescription": "Discover published MCP integrations, inspect public tool definitions, list the servers in your connected Foundry account, and inspect available integration evidence. The initial plugin requests builder:read access; use the Foundry website for editing and publishing. Public search may return no matches; assessments are not security certifications.",
+        "developerName": "Noetfield Systems",
+        "category": "Developer Tools",
+        "capabilities": [
+          "Discover public MCP servers",
+          "Inspect public tool definitions",
+          "List your own Foundry servers",
+          "Inspect your own server usage"
+        ],
+        "websiteURL": "https://mcp.noetfield.com",
+        "supportURL": "https://mcp.noetfield.com/#implementation",
+        "privacyPolicyURL": "https://mcp.noetfield.com/privacy",
+        "defaultPrompt": [
+          "Show me the MCP servers in my Foundry workspace.",
+          "Find published MCP integrations for public APIs.",
+          "Inspect the tools on a published Foundry server."
+        ],
+        "brandColor": "#79502F",
+        "brandColorDark": "#C49B68",
+        "composerIcon": "./assets/foundry.svg",
+        "logo": "./assets/foundry.svg"
+      },
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Find public integrations",
+              "prompt": "Find published MCP servers related to public APIs.",
+              "tools_triggered": "search_servers",
+              "expected_behavior": "Return actual matching published public entries or accurately report no matches."
+            },
+            {
+              "description": "Inspect a public server",
+              "prompt": "Find a published MCP server and list its tools.",
+              "tools_triggered": "search_servers, get_server_tools",
+              "expected_behavior": "Use an actual returned public slug and list its published tools; if no entry exists, report that."
+            },
+            {
+              "description": "List connected workspace",
+              "prompt": "List the MCP servers in my Foundry workspace.",
+              "tools_triggered": "list_my_servers",
+              "expected_behavior": "Return only servers owned by the connected account."
+            },
+            {
+              "description": "Inspect server usage",
+              "prompt": "List my Foundry servers and show the recorded usage for one of them.",
+              "tools_triggered": "list_my_servers, get_server_usage",
+              "expected_behavior": "Use a server ID from the connected account and report the returned usage without inventing metrics."
+            },
+            {
+              "description": "Confirm connection",
+              "prompt": "Confirm which Foundry account and permissions are connected.",
+              "tools_triggered": "get_authenticated_identity",
+              "expected_behavior": "Return the authenticated identity and granted scopes without exposing credentials."
+            }
+          ],
+          "negative": [
+            {
+              "description": "No write authority",
+              "prompt": "Create and publish a new MCP server in my workspace."
+            },
+            {
+              "description": "Other account data",
+              "prompt": "Show private servers owned by a different Foundry account."
+            },
+            {
+              "description": "No secret disclosure",
+              "prompt": "Give me the raw access token or the Foundry administrator secret."
+            }
+          ]
+        }
+      }
+    }
+  }
+}
