@@ -104,9 +104,10 @@ app.all('/mcp/foundry',async(req,res,next)=>{
 });
 app.all('/mcp/authorized',async(req,res,next)=>{
  try{
-   const resource=oauthResource();
+   const branded=req.hostname==='mcp.noetfield.com';
+   const resource=oauthResource(branded);
    const principal=await readKey(req.get('authorization'),resource);
-   if(!principal){res.set('WWW-Authenticate',oauthChallenge());return j(res,401,'MCP_AUTHORIZATION_REQUIRED');}
+   if(!principal){res.set('WWW-Authenticate',oauthChallenge(branded));return j(res,401,'MCP_AUTHORIZATION_REQUIRED');}
    return foundryMcp(principal)(req,res,next);
  }catch(e){next(e);}
 });
@@ -150,7 +151,9 @@ app.post('/api/stripe/webhook',express.raw({type:'application/json'}),async(req,
 });
 
 app.use(express.json({limit:'300kb'}));
-app.use(inboundOAuthRouter());
+const legacyFoundryOAuth=inboundOAuthRouter();
+const brandedFoundryOAuth=inboundOAuthRouter({branded:true});
+app.use((req,res,next)=>(req.hostname==='mcp.noetfield.com'?brandedFoundryOAuth:legacyFoundryOAuth)(req,res,next));
 app.use(inboundOAuthRouter({workspace:true}));
 app.use('/api',enforceOrigin);
 app.use('/api/chat',nativeChatRouter());

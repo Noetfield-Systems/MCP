@@ -5,9 +5,11 @@ import {q,sessionAccount} from './db.mjs';
 import {token,sha} from './security.mjs';
 
 const origin=()=>String(process.env.PUBLIC_URL||'https://mcp-foundry-web-production.up.railway.app').replace(/\/$/,'');
-export const oauthResource=()=>origin()+'/mcp/authorized';
+export const brandedOAuthOrigin='https://mcp.noetfield.com';
+const foundryOrigin=(branded=false)=>branded?brandedOAuthOrigin:origin();
+export const oauthResource=(branded=false)=>foundryOrigin(branded)+'/mcp/authorized';
 const metadataPath='/.well-known/oauth-protected-resource/mcp/authorized';
-export const oauthChallenge=()=> 'Bearer resource_metadata="'+origin()+metadataPath+'"';
+export const oauthChallenge=(branded=false)=> 'Bearer resource_metadata="'+foundryOrigin(branded)+metadataPath+'"';
 export const OAUTH_SCOPES=Object.freeze(['builder:read','builder:write','managed:invoke']);
 export const WORKSPACE_OAUTH_SCOPES=Object.freeze(['google-workspace:read']);
 export const workspaceOAuthResource=()=> 'https://mcp.noetfield.com/mcp/google-workspace';
@@ -22,9 +24,9 @@ export function allowedRedirect(value){
  }catch{return false;}
 }
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-export function inboundOAuthRouter({workspace=false}={}){
+export function inboundOAuthRouter({workspace=false,branded=false}={}){
  const prefix=workspace?'/oauth/google-workspace':'/oauth';
- const origin=workspace?()=> 'https://mcp.noetfield.com/oauth/google-workspace':()=>String(process.env.PUBLIC_URL||'https://mcp-foundry-web-production.up.railway.app').replace(/\/$/,'');
+ const origin=workspace?()=> 'https://mcp.noetfield.com/oauth/google-workspace':()=>foundryOrigin(branded);
  const endpoint=workspace?()=> 'https://mcp.noetfield.com'+prefix:()=>origin()+prefix;
  const oauthResource=workspace?workspaceOAuthResource:()=>origin()+'/mcp/authorized';
  const metadataPath=workspace?workspaceMetadataPath:'/.well-known/oauth-protected-resource/mcp/authorized';
@@ -79,7 +81,8 @@ function redirect(res,uri,state,errorCode){const u=new URL(uri);u.searchParams.s
  });
  r.get(prefix+'/authorize',async(req,res)=>{
   const b=req.query;const c=typeof b.client_id==='string'?(await q('SELECT * FROM inbound_oauth_clients WHERE id=$1',[b.client_id])).rows[0]:null;
-  if(!c||typeof b.redirect_uri!=='string'||!c.redirect_uris.includes(b.redirect_uri)||typeof b.state!=='string'||!b.state||b.state.length>512)return error(res,400,'invalid_request');
+  if(!c||typeof b.redirect_uri!=='string'||!c.redirect_uris.includes(b.redirect_uri))return res.status(400).json({error:'invalid_request',error_description:'Client registration or redirect URI does not match.'});
+  if(typeof b.state!=='string'||!b.state||b.state.length>4096)return res.status(400).json({error:'invalid_request',error_description:'Missing or invalid OAuth state.'});
   const scopes=scopesOf(b.scope);
   if(!scopes||b.response_type!=='code'||b.resource!==oauthResource()||b.code_challenge_method!=='S256'||typeof b.code_challenge!=='string'||! /^[A-Za-z0-9_-]{43}$/.test(b.code_challenge))return redirect(res,b.redirect_uri,b.state,'invalid_request');
   const session=await sessionAccount(req);
