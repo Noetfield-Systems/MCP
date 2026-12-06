@@ -1,3 +1,4 @@
+import {renderStudioPage,studioRoutes} from './studio-page.mjs';
 import express from 'express';
 import {organizationRouter,initOrganizations} from './organizations.mjs';
 import {workflowRouter,initWorkflows,startWorkflowRecovery} from './native-workflows.mjs';
@@ -585,6 +586,7 @@ app.get('/agent-kit/:file',(req,res)=>{
 });
 app.use('/api/workflows',workflowRouter());
 app.use('/api/organizations',organizationRouter());
+app.get(studioRoutes,(_req,res)=>res.set('Cache-Control','no-store').type('html').send(renderStudioPage(readFileSync(path.join(ROOT,'index.html'),'utf8'))));
 app.use(express.static(ROOT,{extensions:['html'],maxAge:'5m',setHeaders(res,file){if(file.endsWith('.html'))res.setHeader('Cache-Control','no-cache');}}));
 app.use((err,req,res,next)=>{console.error('request_error',err?.message);if(res.headersSent)return next(err);return j(res,500,'INTERNAL_ERROR');});
 await initDb();

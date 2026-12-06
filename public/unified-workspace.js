@@ -8,7 +8,7 @@
  ['agents','Agents','/workspace-assets#agents','M5 7h14v12H5z M12 3v4M9 12h.01M15 12h.01M9 16h6'],
  ['workflows','Workflows','/workflows','M6 5h5v5H6z M13 14h5v5h-5z M11 7h5v7M8 10v6h5'],
  ['connections','Connections','/workspace#connections','M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0zm6 9v4'],
- ['studio','MCP Studio','/?studio=1#studio','m8 6-6 6 6 6m8-12 6 6-6 6M14 4l-4 16'],
+ ['studio','MCP Studio','/studio','m8 6-6 6 6 6m8-12 6 6-6 6M14 4l-4 16'],
  ['marketplace','Marketplace','/marketplace','M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z'],
  ['deployments','Deployments','/workspace#servers','M12 3 3 8l9 5 9-5z M3 12l9 5 9-5M3 16l9 5 9-5'],
  ['billing','Usage & Billing','/workspace#billing','M3 5h18v14H3z M3 10h18M7 15h4']
