@@ -573,6 +573,9 @@ app.use('/api/organizations',organizationRouter());
 app.use(express.static(ROOT,{extensions:['html'],maxAge:'5m',setHeaders(res,file){if(file.endsWith('.html'))res.setHeader('Cache-Control','no-cache');}}));
 app.use((err,req,res,next)=>{console.error('request_error',err?.message);if(res.headersSent)return next(err);return j(res,500,'INTERNAL_ERROR');});
 await initDb();
+if(process.env.HEAD_AGENT_OWNER_LOOKUP_GOOGLE_SUBJECT&&!process.env.HEAD_AGENT_OWNER_ID){
+  try{const {lookupHeadOwner}=await import('./head-agent-owner-lookup.mjs');const result=await lookupHeadOwner(q,process.env);console.log(JSON.stringify({event:'HEAD_AGENT_OWNER_LOOKUP',...result}));}catch{console.log(JSON.stringify({event:'HEAD_AGENT_OWNER_LOOKUP',status:'LOOKUP_FAILED'}));}
+}
 await initNativeChat();
 await initManagedInference();
 await initWorkspaceAssets();
