@@ -38,3 +38,5 @@ test('Studio revocation renders the actual persisted UUID, not a literal interpo
  const html=Function('x','esc','keyStatus','return '+body)({keys:[{id,label:'test',prefix:'fdy_x',scopes:['managed:invoke']}]},String,()=> 'Active');
  assert.ok(html.includes('data-revoke="'+id+'"'));assert.ok(!html.includes('$'+'{esc(k.id)}'));
 });
+
+test('Studio provides dedicated HEAD-AGENT scope and non-secret authenticated owner identifier',()=>{const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');const js=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');assert.ok(html.includes('value="head-agent"'));assert.ok(html.includes('id="head-agent-owner-id"'));assert.ok(js.includes("'head-agent':['head-agent:rehearsal']"));assert.ok(js.includes("owner.textContent=state.user?.id||''"));});
