@@ -1,0 +1,61 @@
+import {DurableObject} from 'cloudflare:workers';
+const PORT=3000,ORIGIN='https://mcp.noetfield.com';
+const ENV_NAMES=['DATABASE_URL','FOUNDRY_ADMIN_TOKEN','FOUNDRY_AUTH_FROM','FOUNDRY_FABRIC_INFERENCE_TOKEN','FOUNDRY_GITHUB_CLIENT_ID','FOUNDRY_GITHUB_CLIENT_SECRET','FOUNDRY_GOOGLE_AGENT_CLIENT_ID','FOUNDRY_GOOGLE_AGENT_CLIENT_SECRET','FOUNDRY_GOOGLE_AUTH_ORIGIN','FOUNDRY_GOOGLE_CLIENT_ID','FOUNDRY_GOOGLE_CLIENT_SECRET','FOUNDRY_MANAGED_OPENROUTER_KEY','FOUNDRY_OAUTH_ENCRYPTION_KEY','FOUNDRY_RESEND_API_KEY','FOUNDRY_UPSTREAM_ENCRYPTION_KEY','HEAD_AGENT_BRIDGE_KEY','HEAD_AGENT_OWNER_ID','HEAD_AGENT_OWNER_LOOKUP_EMAIL','HEAD_AGENT_OWNER_LOOKUP_GOOGLE_SUBJECT','JUDGEME_CLIENT_ID','JUDGEME_CLIENT_SECRET','STRIPE_WEBHOOK_SECRET','STRIPE_SECRET_KEY','STRIPE_PRICE_ID'];
+export class FoundryRuntime extends DurableObject{
+ constructor(ctx,env){super(ctx,env);this.starting=null;this.alarmRunning=false;if(ctx.container.running)void ctx.blockConcurrencyWhile(()=>ctx.container.setInactivityTimeout(150000));}
+ async ready(){
+  const c=this.ctx.container;
+  if(!c.running){
+   const e={PORT:String(PORT),NODE_ENV:'production',PUBLIC_URL:ORIGIN,FOUNDRY_NEON_CUTOVER:'0',FOUNDRY_EDGE_INTERNAL_KEY:this.env.FOUNDRY_EDGE_INTERNAL_KEY,GIT_COMMIT_SHA:this.env.FOUNDRY_RELEASE_SHA};
+   for(const name of ENV_NAMES)if(typeof this.env[name]==='string'&&this.env[name])e[name]=this.env[name];
+   if(!e.DATABASE_URL||!e.FOUNDRY_EDGE_INTERNAL_KEY||!e.FOUNDRY_OAUTH_ENCRYPTION_KEY||!e.FOUNDRY_UPSTREAM_ENCRYPTION_KEY)throw Error('Runtime configuration missing');
+   c.start({image:c.images.base,instance:'lite',enableInternet:true,env:e});
+  }
+  await c.setInactivityTimeout(150000);
+  for(let i=0;i<180;i++){
+   try{const r=await c.getTcpPort(PORT).fetch('http://container/healthz',{headers:{'x-foundry-edge-key':this.env.FOUNDRY_EDGE_INTERNAL_KEY},signal:AbortSignal.timeout(2000)});const ok=r.ok;await r.body?.cancel();if(ok)return;}catch{}await scheduler.wait(500);
+  }
+  throw Error('Container unavailable');
+ }
+ async ensure(){this.starting??=this.ready().finally(()=>this.starting=null);await this.starting;}
+ async schedule(when){const old=await this.ctx.storage.getAlarm();if(old===null||old>when)await this.ctx.storage.setAlarm(when);}
+ async alarm(){
+  if(this.alarmRunning){await this.schedule(Date.now()+10000);return;}
+  this.alarmRunning=true;
+  try{
+   await this.ensure();
+   const r=await this.ctx.container.getTcpPort(PORT).fetch('http://container/__edge/recovery',{method:'POST',headers:{'x-foundry-edge-key':this.env.FOUNDRY_EDGE_INTERNAL_KEY}});
+   if(!r.ok)throw Error('Recovery unavailable');
+   const p=await r.json();
+   if(p.running)await this.schedule(Date.now()+10000);
+   else if(p.next_at)await this.schedule(Math.max(Date.now()+1000,new Date(p.next_at).getTime()));
+  }catch{await this.schedule(Date.now()+60000);throw Error('Recovery retry');}
+  finally{this.alarmRunning=false;}
+ }
+ async fetch(req){
+  if(new URL(req.url).pathname==='/__edge/stop'){
+   if(this.ctx.container.running)await this.ctx.container.destroy();
+   return new Response('stopped');
+  }
+  if(new URL(req.url).pathname==='/__edge/kick'){await this.schedule(Date.now()+1000);return new Response('scheduled');}
+  await this.ensure();
+  const u=new URL(req.url);u.protocol='http:';u.host='container';
+  const f=new Request(u,req);
+  for(const k of ['host','x-foundry-edge-key','x-forwarded-host','x-forwarded-proto','x-forwarded-for','x-cf349-probe'])f.headers.delete(k);
+  f.headers.set('x-foundry-edge-key',this.env.FOUNDRY_EDGE_INTERNAL_KEY);
+  f.headers.set('x-forwarded-proto','https');f.headers.set('x-forwarded-for',req.headers.get('cf-connecting-ip')||'127.0.0.1');
+  const r=await this.ctx.container.getTcpPort(PORT).fetch(f);
+  // Only operations that can create or mutate workflow work need a durable wake.
+  if(req.method!=='GET'&&req.method!=='HEAD'&&new URL(req.url).pathname.startsWith('/api/workflows'))await this.schedule(Date.now()+10000);
+  return r;
+ }
+}
+export default{async fetch(req,env){
+ const u=new URL(req.url),privateProbe=env.FOUNDRY_EDGE_PROBE_KEY&&req.headers.get('x-cf349-probe')===env.FOUNDRY_EDGE_PROBE_KEY;
+ if(u.hostname!=='mcp.noetfield.com'&&!privateProbe)return new Response('Not found',{status:404});
+ if(!env.FOUNDRY_EDGE_ACTIVE&&!privateProbe)return new Response('Not ready',{status:503});
+ if(u.pathname.startsWith('/__edge/')){
+  if(!privateProbe||!['/__edge/stop','/__edge/kick'].includes(u.pathname)||req.method!=='POST')return new Response('Not found',{status:404});
+ }
+ try{const r=await env.FOUNDRY.getByName('primary').fetch(req);const out=new Response(r.body,r);out.headers.set('X-Foundry-Runtime','cloudflare');return out;}catch{return new Response('Foundry temporarily unavailable',{status:503,headers:{'Retry-After':'30','Cache-Control':'no-store'}});}
+}};
