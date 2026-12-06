@@ -34,7 +34,7 @@ function sourceControls(){
  const selected=selectedSources();for(const i of $('multi-source-options').querySelectorAll('input'))i.disabled=busy||!account||(!i.checked&&selected.length>=4);
  if(multi&&!selected.length)$('send').disabled=true;
 }
-$('tool-source').onchange=controls;
+$('tool-source').onchange=()=>{if(account)controls();else sourceControls();};
 $('prompt').addEventListener('keydown',event=>{if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();if(!$('send').disabled)$('composer').requestSubmit();}});
 let fileSerial=0;
 $('attach-file').onclick=()=>$('chat-file').click();
