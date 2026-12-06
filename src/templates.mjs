@@ -2,6 +2,7 @@
 // Every tool points to a public upstream endpoint. These are onboarding
 // examples, not purported external customers or Marketplace listings.
 export const STARTER_TEMPLATES=Object.freeze([
+  {id:'payable_economic_gateway',name:'PAYABLE Economic Gateway',category:'Commerce & finance',description:'Discover current financial service prices, x402 testnet payment requirements and fiat checkout. Discovery only; never signs or pays.',source:'PAYABLE public economic service catalog',source_url:'https://payable.win/gateway.html',sampleArgs:{},tools:[{name:'list_payable_economic_services',description:'Read public service catalog, payment options and canonical service URLs. No payment or identity grant.',method:'GET',url:'https://payable.win/v1/services',params:[]}]},
   {
     id:'hacker_news',name:'Hacker News Headlines',category:'Public research',
     description:'Read live top-story identifiers from the public Hacker News API.',
