@@ -74,6 +74,12 @@ const readKey=async(header,resource=null)=>{const raw=bearerValue(header);if(!ra
 const serverResourceAuth=operation=>async(req,res,next)=>{if(req.get('authorization')===undefined)return auth(req,res,next);const p=await readKey(req.get('authorization'));if(!p)return j(res,401,'MCP_INVALID_CREDENTIALS');if(!explicitScope(p,'studio:server:'+operation+':'+req.params.id))return j(res,403,'MCP_INSUFFICIENT_SCOPE');req.user=p;next();};
 const denied=(res,error='MCP_INVALID_CREDENTIALS')=>{res.set('WWW-Authenticate','Bearer error="invalid_token"');return j(res,401,error);};
 
+// Public proof of control for OpenAI plugin domain verification; no credentials.
+app.get('/.well-known/openai-apps-challenge',(req,res)=>{
+ const token=process.env.OPENAI_APPS_CHALLENGE||'';
+ if(req.hostname!=='mcp.noetfield.com'||!/^[A-Za-z0-9_-]{20,256}$/.test(token))return res.sendStatus(404);
+ return res.set('Cache-Control','no-store').type('text/plain').send(token);
+});
 app.get('/healthz',async(_req,res)=>{try{await q('SELECT 1');res.json({ok:true,product:'MCP Foundry',store:'postgres',protocol:'2026-07-28'});}catch{res.status(503).json({ok:false,error:'DATABASE_UNAVAILABLE'});}});
 app.get('/api/status',(_req,res)=>res.json({product:'MCP Foundry',protocol:'2026-07-28',features:{builder:true,openapi:true,directory:true,managed_mcp:true,billing_configured:!!(stripe&&process.env.STRIPE_PRICE_ID&&process.env.STRIPE_WEBHOOK_SECRET),custom_checkout_available:!!(stripe&&process.env.STRIPE_WEBHOOK_SECRET),published_revisions:true,private_upstream_key_configured:upstreamEncryptionReady()},deployment:{git_sha:process.env.RAILWAY_GIT_COMMIT_SHA||process.env.GIT_COMMIT_SHA||null}}));
 
