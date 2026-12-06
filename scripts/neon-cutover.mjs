@@ -28,7 +28,7 @@ const tableSQL="SELECT n.nspname AS s,c.relname AS n FROM pg_class c JOIN pg_nam
 const qname=t=>qi(t.s)+'.'+qi(t.n);
 const rows=async(c,sql,args=[])=> (await c.query(sql,args)).rows;
 const connect=async(url)=>{const c=new Client({connectionString:url,connectionTimeoutMillis:12000,query_timeout:120000});await c.connect();return c;};
-const dsnEnv=uri=>{const u=new URL(uri);return {...process.env,PGHOST:u.hostname,PGPORT:u.port||'5432',PGUSER:decodeURIComponent(u.username),PGPASSWORD:decodeURIComponent(u.password),PGDATABASE:decodeURIComponent(u.pathname.slice(1)),PGSSLMODE:u.searchParams.get('sslmode')||'prefer',PGCONNECT_TIMEOUT:'15',PGOPTIONS:'-c timezone=UTC'}};
+const dsnEnv=uri=>{const u=new URL(uri);return {...process.env,PGHOST:u.hostname,PGPORT:u.port||'5432',PGUSER:decodeURIComponent(u.username),PGPASSWORD:decodeURIComponent(u.password),PGDATABASE:decodeURIComponent(u.pathname.slice(1)),PGSSLMODE:u.searchParams.get('sslmode')||'prefer',PGSSLROOTCERT:'/etc/ssl/certs/ca-certificates.crt',PGCONNECT_TIMEOUT:'15',PGOPTIONS:'-c timezone=UTC'}};
 function cmd(exe,args,env,output=false){
  return new Promise((resolve,reject)=>{
   const p=spawn(exe,args,{env,stdio:['ignore',output?'pipe':'ignore','pipe']});
@@ -77,6 +77,8 @@ async function main(){
  try{
   phase='target_connect';
   b=await connect(target);
+  phase='libpq_target_tls_preflight';
+  await cmd('psql',['--no-psqlrc','--no-align','--tuples-only','--set=ON_ERROR_STOP=1','--command=SELECT 1'],dsnEnv(target));
   phase='target_authority';
   if(await marker(b)){process.env.DATABASE_URL=target;say('NEON_ALREADY_AUTHORITATIVE');return}
   phase='source_identity';
