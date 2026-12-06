@@ -12,7 +12,7 @@ import {managedMcp,foundryMcp} from './mcp.mjs';
 import {allows,keyGrant,bearerValue,operationGrant,explicitScope} from './agent-access.mjs';
 import {writeDefinition} from './managed-write.mjs';
 import {commissionFounderOperator} from './commission-founder-operator.mjs';
-import {inboundOAuthRouter,oauthResource,oauthChallenge,workspaceOAuthResource,workspaceOAuthChallenge} from './inbound-oauth.mjs';
+import {inboundOAuthRouter,oauthResource,oauthChallenge,workspaceOAuthResource,workspaceOAuthChallenge,foundryOAuthRoute} from './inbound-oauth.mjs';
 import {activeTools,markDraftChanged,publishDraftServer} from './publication.mjs';
 import {upstreamKeyRouter,upstreamEncryptionReady} from './upstream.mjs';
 import {publicTemplates,findTemplate} from './templates.mjs';
@@ -153,7 +153,13 @@ app.post('/api/stripe/webhook',express.raw({type:'application/json'}),async(req,
 app.use(express.json({limit:'300kb'}));
 const legacyFoundryOAuth=inboundOAuthRouter();
 const brandedFoundryOAuth=inboundOAuthRouter({branded:true});
-app.use((req,res,next)=>(req.hostname==='mcp.noetfield.com'?brandedFoundryOAuth:legacyFoundryOAuth)(req,res,next));
+const legacyBrandedOAuth=inboundOAuthRouter({branded:true,legacyIssuer:true});
+// Parse only Foundry OAuth form requests before choosing an exact resource-bound router.
+app.post(['/oauth/authorize','/oauth/token','/oauth/revoke'],express.urlencoded({extended:false,limit:'12kb'}));
+app.use((req,res,next)=>{
+ const route=foundryOAuthRoute(req.hostname,req.path,req.method,req.method==='GET'?req.query.resource:req.body?.resource);
+ return (route==='branded'?brandedFoundryOAuth:route==='legacy-branded'?legacyBrandedOAuth:legacyFoundryOAuth)(req,res,next);
+});
 app.use(inboundOAuthRouter({workspace:true}));
 app.use('/api',enforceOrigin);
 app.use('/api/chat',nativeChatRouter());
