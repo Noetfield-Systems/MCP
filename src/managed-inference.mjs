@@ -26,7 +26,10 @@ export function createManagedTransport(env=process.env,request=fetch,lane='custo
    if(route.provider==='fabric')headers.set('X-Foundry-Workload',lane);
    const payload={...body,model:route.model};if(route.provider==='deepseek')payload.thinking={type:'disabled'};
    const response=await request(route.endpoint,{...init,headers,redirect:'error',body:JSON.stringify(payload)});
-   if(!locked&&[401,403,402].includes(response.status)&&index+1<routes.length){await response.body?.cancel();index++;continue}
+   // A direct provider's explicit 429 may use a separately configured route.
+   // Fabric 429 can be an internal quota or a downstream shared-provider limit;
+   // never evade it. An accepted/streaming request remains sticky.
+   if(!locked&&([401,403,402].includes(response.status)||(response.status===429&&route.provider!=='fabric'))&&index+1<routes.length){await response.body?.cancel();index++;continue}
    if(response.ok){locked=true;if(route.provider==='fabric'){const p=response.headers.get('X-Foundry-Actual-Provider'),m=response.headers.get('X-Foundry-Actual-Model');if(['cloudflare','deepseek'].includes(p))observedProvider=p;if(m&&m.length<=200)observedModel=m;}}
    return response;
   }
