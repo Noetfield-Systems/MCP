@@ -12,7 +12,7 @@ test('legacy compatible, scoped grants explicit and expiring',()=>{
 });
 test('all native builder operations explicitly classified',()=>{
  for(const n of ['create_server','add_readonly_tool','import_openapi','publish_server'])assert.equal(builderScope(n),'builder:write');
- for(const n of ['list_my_servers','get_server_usage','test_readonly_tool'])assert.equal(builderScope(n),'builder:read');
+ for(const n of ['list_my_servers','get_server_usage','test_readonly_tool','inspect_owned_server'])assert.equal(builderScope(n),'builder:read');
  assert.throws(()=>builderScope('unknown'),/UNCLASSIFIED/);
 });
 test('bearer parsing',()=>{

@@ -108,7 +108,7 @@ app.all('/mcp/authorized',async(req,res,next)=>{
    const resource=oauthResource(branded);
    const principal=await readKey(req.get('authorization'),resource);
    if(!principal){res.set('WWW-Authenticate',oauthChallenge(branded));return j(res,401,'MCP_AUTHORIZATION_REQUIRED');}
-   return foundryMcp(principal)(req,res,next);
+   return foundryMcp(principal,{directoryPlugin:branded})(req,res,next);
  }catch(e){next(e);}
 });
 app.all('/mcp/:slug',async(req,res,next)=>{
