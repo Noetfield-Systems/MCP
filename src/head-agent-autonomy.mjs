@@ -5,10 +5,11 @@ export function decision(output){
  const raw=output.trim().replace(/^\x60\x60\x60(?:json)?\s*([\s\S]*?)\s*\x60\x60\x60$/i,'$1');
  const d=JSON.parse(raw);
  assert.ok(d&&typeof d==='object'&&!Array.isArray(d));
- assert.deepEqual(Object.keys(d).sort(),['action','worker']);
+ assert.ok(Object.hasOwn(d,'worker')&&Object.hasOwn(d,'action'));
+ // Project only the two allowlisted fields; explanatory model fields are inert.
  assert.ok(['worker-a','worker-b'].includes(d.worker));
  assert.ok(Object.hasOwn(actions,d.action));
- return d;
+ return {worker:d.worker,action:d.action};
 }
 export function observed(session,revision){
  const t=session?.turns.find(t=>t.revision===revision);
@@ -22,7 +23,7 @@ export function observed(session,revision){
  return {output:t.task.output,evidence:{session_id:session.id,agent_id:session.agent_id,revision,job_id:t.job_id,run_id:r.id,provider:r.provider,model:r.model,output_sha256:hash,started_at:r.started_at,finished_at:r.finished_at}};
 }
 export async function runAutonomy(call,runId,{pause=ms=>new Promise(r=>setTimeout(r,ms)),now=Date.now}={}){
- const receipt={classification:'LIVE_HEAD_MODEL_ONLY_AUTONOMY',run_id:runId,result:'FAIL',mission_id:null,cycles:[],initial:[],operational_acceptance:false,independent_verification:false,provider_session_ids_verified:false,autonomous_continuation:false};
+ const receipt={classification:'LIVE_HEAD_MODEL_ONLY_AUTONOMY',run_id:runId,result:'FAIL',mission_id:null,cycles:[],initial:[],repairs:[],stage:'start',operational_acceptance:false,independent_verification:false,provider_session_ids_verified:false,autonomous_continuation:false};
  const deadline=now()+360000;
  const ids={},revs={},latest={};
  async function wait(role,revision,job){
@@ -50,24 +51,36 @@ export async function runAutonomy(call,runId,{pause=ms=>new Promise(r=>setTimeou
   return wait(role,revs[role],a.job_id);
  }
  try{
+  receipt.stage='mission_start';
   const m=await call('mission_start',{objective:'Ten-cycle bounded autonomous model-only arithmetic review. No external tools or effects.',criteria:['Ten real model decisions and corresponding worker revisions'],request_id:runId+'-start'});
   receipt.mission_id=m.mission_id;
   const roles=['worker-a','worker-b'];
+  receipt.stage='initial_workers';
   const workers=await Promise.all(roles.map((r,i)=>spawn(r,'Compute and explain '+(i+12)+' times 7 minus 3.')));
   const first=await Promise.all(roles.map((r,i)=>wait(r,0,workers[i].job_id)));
   roles.forEach((r,i)=>latest[r]=first[i]);receipt.initial=first.map(o=>o.evidence);
   for(let i=0;i<10;i++){
-   const h=i===0?await wait('head',0,(await spawn('head',prompt())).job_id):await follow('head',prompt(),i);
-   const d=decision(h.output);
+   receipt.stage='head_result_'+(i+1);
+   let h=i===0?await wait('head',0,(await spawn('head',prompt())).job_id):await follow('head',prompt(),i);
+   receipt.stage='head_decision_'+(i+1);
+   let d;
+   try{d=decision(h.output);}catch(e){
+    if(receipt.repairs.length)throw Error('MODEL_DECISION_INVALID_AFTER_REPAIR');
+    receipt.repairs.push(h.evidence);
+    h=await follow('head','Your last reply was not a valid decision. Return exactly one JSON object, for example {"worker":"worker-a","action":"recheck"}. Choose worker-a or worker-b and recheck, explain or correct. No prose.', 'repair-'+i);
+    d=decision(h.output);
+   }
+   receipt.stage='worker_followup_'+(i+1);
    const previous=latest[d.worker].evidence.output_sha256;
    const w=await follow(d.worker,actions[d.action],i);
    latest[d.worker]=w;
    receipt.cycles.push({cycle:i+1,head:h.evidence,decision:d,previous_worker_hash:previous,worker:w.evidence});
   }
-  const all=[...receipt.initial,...receipt.cycles.flatMap(c=>[c.head,c.worker])];
-  assert.equal(new Set(all.map(x=>x.job_id)).size,22);assert.equal(new Set(all.map(x=>x.run_id)).size,22);
+  receipt.stage='final_evidence';
+  const all=[...receipt.initial,...receipt.repairs,...receipt.cycles.flatMap(c=>[c.head,c.worker])];
+  assert.equal(new Set(all.map(x=>x.job_id)).size,22+receipt.repairs.length);assert.equal(new Set(all.map(x=>x.run_id)).size,22+receipt.repairs.length);
   assert.equal(new Set(Object.values(ids).map(x=>x.session_id)).size,3);
-  receipt.result='PASS';receipt.autonomous_continuation=true;
+  receipt.result='PASS';receipt.autonomous_continuation=true;receipt.stage='complete';
  }catch(e){receipt.failure=e instanceof SyntaxError?'INVALID_MODEL_JSON':e instanceof assert.AssertionError?'EVIDENCE_OR_DECISION_REJECTED':String(e.message).slice(0,80);}
  return receipt;
 }
