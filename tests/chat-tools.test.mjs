@@ -27,3 +27,17 @@ test('lazy schema discovery loads an omitted native tool on the next round and r
  });
  assert.equal(reads,1);assert.equal(requests,4);assert.equal(result.receipts.length,3);
 });
+
+test('explicit multi-source discovery isolates identical native names and preserves partial availability',async()=>{
+ const {openPlanningSources,validChatSource}=await import('../src/chat-tools.mjs');
+ assert.ok(validChatSource(['public','google:calendar']));assert.equal(validChatSource(['public','public']),false);assert.equal(validChatSource(['public','none']),false);
+ const invoked=[],closed=[];
+ const connected=await openPlanningSources('owner',['public','google:calendar','judgeme'],new AbortController().signal,async(owner,source)=>{
+  assert.equal(owner,'owner');if(source==='judgeme')throw Error('unavailable');
+  return {tools:[{name:'lookup',inputSchema:{type:'object'}}],run:async(name,args)=>{invoked.push([source,name,args]);return {verified:true,source,result:{ok:true}}},close:async()=>{closed.push(source)}};
+ });
+ assert.deepEqual(connected.tools.map(t=>t.name),['s0_lookup','s1_lookup']);
+ assert.deepEqual(connected.unavailable,['judgeme']);
+ await connected.run('s1_lookup',{q:'calendar'});assert.deepEqual(invoked,[['google:calendar','lookup',{q:'calendar'}]]);
+ await assert.rejects(connected.run('lookup',{}),/TOOL_NOT_ALLOWED/);await connected.close();assert.equal(closed.length,2);
+});

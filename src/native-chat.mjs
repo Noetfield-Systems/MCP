@@ -1,7 +1,7 @@
 import express from 'express';
 import {randomUUID} from 'node:crypto';
 import {q,requireAuth} from './db.mjs';
-import {augmentChat,validSource} from './chat-tools.mjs';
+import {augmentChat,validChatSource} from './chat-tools.mjs';
 import {MANAGED_MODEL,MANAGED_ENDPOINT,managedCredential,createManagedTransport,managedLane,managedRoutes,managedStatus,managedQuota,managedLimitResponse,reserveManagedTurn,managedContextAllowed,observeManagedProvider,classifyManagedProviderStatus} from './managed-inference.mjs';
 import {validId,workspaceContext} from './workspace-assets.mjs';
 import {upstreamEncryptionReady,encryptUpstreamKey,decryptUpstreamKey,allowedBearer} from './upstream.mjs';
@@ -38,8 +38,8 @@ const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const fail=(res,status,error)=>res.status(status).json({error});
 export function validateTurn(body){
  const {provider,model,key,prompt,source}=body||{};
- if(!validSource(source))throw Error('INVALID_TOOL_SOURCE');
- if((provider!=='managed'&&!Object.hasOwn(PROVIDERS,provider))||(provider==='managed'&&(model!==MANAGED_MODEL||key!==undefined))||typeof model!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$/.test(model)||(key!==undefined&&(typeof key!=='string'||key.length<8||key.length>512||!/^[!-~]+$/.test(key)))||typeof prompt!=='string'||!prompt.trim()||prompt.length>12000)throw Error('INVALID_CHAT_INPUT');
+ if(!validChatSource(source))throw Error('INVALID_TOOL_SOURCE');
+ if((provider==='managed'&&Array.isArray(source))||(provider!=='managed'&&!Object.hasOwn(PROVIDERS,provider))||(provider==='managed'&&(model!==MANAGED_MODEL||key!==undefined))||typeof model!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$/.test(model)||(key!==undefined&&(typeof key!=='string'||key.length<8||key.length>512||!/^[!-~]+$/.test(key)))||typeof prompt!=='string'||!prompt.trim()||prompt.length>12000)throw Error('INVALID_CHAT_INPUT');
  return {provider,model,key,prompt:prompt.trim(),source};
 }
 export async function* providerEvents(stream){
