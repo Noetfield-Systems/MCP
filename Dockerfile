@@ -17,6 +17,7 @@ COPY package*.json ./
 RUN npm install --omit=dev --no-audit --no-fund
 COPY src ./src
 COPY scripts/neon-cutover.mjs ./scripts/neon-cutover.mjs
+COPY scripts/live-head-agent.mjs scripts/head-agent-receipt.mjs ./scripts/
 COPY data ./data
 RUN node -e "const fs=require('node:fs'); const p=JSON.parse(fs.readFileSync('/app/data/researched-prospects.json','utf8')); if(!Array.isArray(p.prospects)) process.exit(1)"
 COPY public ./public
