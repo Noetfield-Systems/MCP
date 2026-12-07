@@ -42,7 +42,7 @@ function parseOperationFields(p,n,values){
  if(!v){if(f.required)throw Error(f.label+' is required');continue}
  if(f.type==='number'){const x=Number(v);if(!Number.isFinite(x)||x<f.min||x>f.max||(!['impact','fit','urgency'].includes(f.key)&&!Number.isInteger(x)))throw Error(f.label+' must be between '+f.min+' and '+f.max);args[f.key]=x}
  else if(f.type==='array'||f.type==='object'){let x;try{x=JSON.parse(v)}catch{throw Error(f.label+' must be valid JSON')}if(f.type==='array'?!Array.isArray(x):(!x||typeof x!=='object'||Array.isArray(x)))throw Error(f.label+' must be a JSON '+f.type);args[f.key]=x}
- else if(f.type==='choice'){if(!f.options.includes(v))throw Error(f.label+' is invalid');args[f.key]=v}else args[f.key]=v;
+ else if(f.type==='choice'){if(!f.options.includes(v))throw Error('Invalid '+f.label);args[f.key]=v}else args[f.key]=v;
  }if(JSON.stringify(args).length>16000)throw Error('Input exceeds operation size limit.');return args;
 }
 
