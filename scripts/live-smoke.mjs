@@ -58,6 +58,21 @@ const run=async()=>{
     const listed=await client.listTools();
     assert.ok(listed.tools.some(t=>t.name==='search_servers'),'official SDK discovers Foundry server tools');
     for(const name of ['planning_prepare','planning_inspect_context','planning_research','planning_compare_options','planning_create','planning_critique','planning_revise','planning_compile'])assert.ok(listed.tools.some(t=>t.name===name),'live planning tool '+name);
+    for(const name of ['discover_stuck_signals','verify_residual_pain','recommend_commercial_action'])assert.ok(listed.tools.some(t=>t.name===name),'live stuck-signal tool '+name);
+    const discovery=await client.callTool({name:'discover_stuck_signals',arguments:{}});
+    assert.ok(!discovery.isError,'live evidence readback');
+    assert.equal(discovery.structuredContent.schema,'noetfield.stuck-signal-public.v1');
+    assert.equal(discovery.structuredContent.signals.length,4);
+    const observedSignal=discovery.structuredContent.signals.find(s=>s.evidence?.[0]?.state==='RECENT_STORED_OBSERVATION');
+    assert.ok(observedSignal,'at least one recent real stored first-party source observation');
+    for(const name of ['verify_residual_pain','recommend_commercial_action']){
+      const result=await client.callTool({name,arguments:{id:observedSignal.id}});
+      assert.ok(!result.isError,'actual live '+name);
+      assert.equal(result.structuredContent.signals[0].id,observedSignal.id);
+      assert.equal(result.structuredContent.signals[0].buyer_intent,'UNCONFIRMED');
+      assert.equal(result.structuredContent.signals[0].verified_residual_pain,false);
+    }
+    console.log(JSON.stringify({classification:'LIVE_PUBLIC_STUCK_SIGNAL_TEST_NOT_CUSTOMER',signal_id:observedSignal.id,source:observedSignal.evidence[0].source_url,observed_at:observedSignal.evidence[0].observed_at,tools_invoked:3}));
     const planning=await client.callTool({name:'planning_prepare',arguments:{input_json:JSON.stringify({objective:'Evaluate a public sample',audience:'FOUNDER',mode:'DEEP'})}});
     assert.ok(!planning.isError,'live planning preparation');
     assert.equal(planning.structuredContent.status,'CONTEXT_GAPS');
