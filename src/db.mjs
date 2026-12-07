@@ -360,6 +360,7 @@ export async function initDb(){
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     plan text NOT NULL, session_id text UNIQUE, created_at timestamptz NOT NULL DEFAULT now()
   );
+  ALTER TABLE agent_checkout_attempts ADD COLUMN IF NOT EXISTS resolved_at timestamptz;
   CREATE INDEX IF NOT EXISTS agent_checkout_attempts_account ON agent_checkout_attempts(account_id,created_at DESC);
   CREATE TABLE IF NOT EXISTS billing_events (event_id text PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now());
   `);
