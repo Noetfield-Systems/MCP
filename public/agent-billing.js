@@ -1,4 +1,6 @@
-import {operationDefinition,parseOperationFields} from './agent-operation-catalog.mjs';
+import {operationForms,buildOperationArguments} from './agent-operation-forms.mjs';
+const operationDefinition=(p,n)=>Object.hasOwn(operationForms,n)?[n,operationForms[n].label,operationForms[n].description,operationForms[n].fields]:undefined;
+const parseOperationFields=(p,n,values)=>buildOperationArguments(n,values);
 const $=id=>document.getElementById(id);
 const request=async(path,body)=>{const r=await fetch(path,{credentials:'same-origin',cache:'no-store',...(body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});let d;try{d=await r.json()}catch{throw Error('Service response unavailable')}if(!r.ok)throw Error(d.error||'Request failed');return d};
 const message=s=>$('status').textContent=s,runMessage=s=>$('run-status').textContent=s;

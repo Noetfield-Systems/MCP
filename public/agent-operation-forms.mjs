@@ -10,7 +10,7 @@ const choice=(key,label,options,required=true)=>f(key,label,'choice',required,{o
 const evidence=()=>j('evidence','Evidence (URL and claim)','array',false,'[{"url":"https://example.com/source","claim":"Observed fact"}]');
 const counter=()=>j('counterevidence','Counterevidence','array',false,'[{"claim":"Existing alternative"}]');
 const offers=()=>j('offerCatalog','Offer catalog · prices in minor units','array',true,'[{"name":"Integration","scope":"API integration","price_minor":29900,"currency":"USD"}]');
-export const AGENT_CATALOG={
+const AGENT_CATALOG={
  lead:[
  ['understand_company','Understand a business','First-party company profile with sources.',[domain(),pages()]],
  ['research_company','Research company & evidence','Associate dated reports and optional model interpretations.',[domain(),pages(),f('semantic','Include model interpretation','boolean',false)]],
@@ -31,18 +31,21 @@ export const AGENT_CATALOG={
  ['recommend_from_signal','Recommend from evidence','Match your offers to a canonical public research signal.',[choice('signal_id','Public signal',['stillswitch','rawnudge','wavscribe','202sh','linkedoption-attribution-pain','erpnext-reconciliation-pain-report','subscription-renewal-loss-report']),offers()]],
  ['recommend_offer','Match a commercial offer','Compare scope with your own evidence.',[f('company','Organization'),f('workflow','Workflow','textarea'),offers(),evidence(),counter()]],
  ['prepare_proposal','Prepare a proposal','Generate an unsent draft from a saved or supplied recommendation.',[j('recommendation','Recommendation result'),f('sender','Business sender'),f('postal_address','Business postal address'),f('contact_channel','Business contact channel')]],
- ['prepare_inquiry_reply','Prepare inquiry response','Draft a response; opt-outs remain suppressed.',[j('inquiry','Inquiry reference and message','object',true,'{"reference":"inquiry-123","message":"Customer inquiry"}'),j('offer','Offer · price in minor units','object',true,'{"name":"Integration","scope":"API integration","price_minor":29900,"currency":"USD"}'),f('sender','Business sender')]],
- ['record_transition','Check deal transition','Validate a caller-recorded transition only; not a CRM mutation or payment.',[choice('stage','Current stage',['NEW','RESEARCHED','DRAFTED','SENT_RECORDED','REPLIED','MEETING_RECORDED','PROPOSAL_RECORDED','ACCEPTANCE_RECORDED','PAYMENT_RECORDED']),choice('event','Next stage',['RESEARCHED','DRAFTED','SENT_RECORDED','REPLIED','MEETING_RECORDED','PROPOSAL_RECORDED','ACCEPTANCE_RECORDED','PAYMENT_RECORDED','DELIVERY_RECORDED','CLOSED_LOST']),f('reference','Existing record reference')]]
+ ['prepare_inquiry_reply','Prepare inquiry response','Draft a response; opt-outs remain suppressed.',[j('inquiry','Inquiry reference and message','object',true,'{"reference":"inquiry-123","message":"Customer inquiry"}'),j('offer','Offer · price in minor units','object',true,'{"name":"Integration","scope":"API integration","price_minor":29900,"currency":"USD"}'),f('sender','Business sender')]]
  ]
 };
-export const AGENT_OPERATIONS=Object.freeze(Object.fromEntries(Object.entries(AGENT_CATALOG).map(([p,rows])=>[p,Object.freeze(rows.map(x=>x[0]))])));
-export const operationDefinition=(p,n)=>Object.hasOwn(AGENT_CATALOG,p)?AGENT_CATALOG[p].find(x=>x[0]===n):undefined;
-export function parseOperationFields(p,n,values){
- const def=operationDefinition(p,n);if(!def)throw Error('Unknown operation');const args={};
- for(const f of def[3]){const raw=values[f.key];if(f.type==='boolean'){if(raw===true)args[f.key]=true;continue}const v=String(raw??'').trim();
+const AGENT_OPERATIONS=Object.freeze(Object.fromEntries(Object.entries(AGENT_CATALOG).map(([p,rows])=>[p,Object.freeze(rows.map(x=>x[0]))])));
+const operationDefinition=(p,n)=>Object.hasOwn(AGENT_CATALOG,p)?AGENT_CATALOG[p].find(x=>x[0]===n):undefined;
+function parseOperationFields(p,n,values){
+ const def=operationDefinition(p,n);if(!def)throw Error('Unsupported operation');const args={};
+ for(const f of def[3]){const raw=values[f.key];if(f.type==='boolean'){args[f.key]=raw===true;continue}const v=String(raw??'').trim();
  if(!v){if(f.required)throw Error(f.label+' is required');continue}
  if(f.type==='number'){const x=Number(v);if(!Number.isFinite(x)||x<f.min||x>f.max||(!['impact','fit','urgency'].includes(f.key)&&!Number.isInteger(x)))throw Error(f.label+' must be between '+f.min+' and '+f.max);args[f.key]=x}
  else if(f.type==='array'||f.type==='object'){let x;try{x=JSON.parse(v)}catch{throw Error(f.label+' must be valid JSON')}if(f.type==='array'?!Array.isArray(x):(!x||typeof x!=='object'||Array.isArray(x)))throw Error(f.label+' must be a JSON '+f.type);args[f.key]=x}
  else if(f.type==='choice'){if(!f.options.includes(v))throw Error(f.label+' is invalid');args[f.key]=v}else args[f.key]=v;
  }if(JSON.stringify(args).length>16000)throw Error('Input exceeds operation size limit.');return args;
 }
+
+// Keep the existing operationForms/buildOperationArguments interface and the product server's allowlist.
+export const operationForms=Object.fromEntries(Object.values(AGENT_CATALOG).flat().map(([name,label,description,fields])=>[name,{label,description,fields}]));
+export function buildOperationArguments(operation,values){const product=Object.keys(AGENT_OPERATIONS).find(p=>AGENT_OPERATIONS[p].includes(operation));if(!product)throw Error('Unsupported operation');return parseOperationFields(product,operation,values)}
