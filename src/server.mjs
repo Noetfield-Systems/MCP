@@ -14,7 +14,8 @@ import {writeDefinition} from './managed-write.mjs';
 import {commissionFounderOperator} from './commission-founder-operator.mjs';
 import {inboundOAuthRouter,oauthResource,oauthChallenge,workspaceOAuthResource,workspaceOAuthChallenge,foundryOAuthRoute,implicitOpenAIResource} from './inbound-oauth.mjs';
 import {activeTools,markDraftChanged,publishDraftServer} from './publication.mjs';
-import {upstreamKeyRouter,upstreamEncryptionReady} from './upstream.mjs';
+import {upstreamKeyRouter,upstreamEncryptionReady,allowedBearer,encryptUpstreamKey} from './upstream.mjs';
+import {providerCatalog,resolveProviderStarter} from './provider-starters.mjs';
 import {publicTemplates,findTemplate} from './templates.mjs';
 import {recordActivation} from './activation.mjs';
 import {expansionRouter,attachReferral,snapshotServer,applyPilotWebhook} from './expansion.mjs';
@@ -219,6 +220,7 @@ app.delete('/api/account',auth,async(req,res)=>{
   res.json({deleted:true});
 });
 app.get('/api/templates',(_req,res)=>res.json({templates:publicTemplates(),kind:'live-public-api-onboarding',note:'Templates are API examples, not customer or marketplace listings'}));
+app.get('/api/provider-templates',(_req,res)=>res.json({providers:providerCatalog(),credential_encryption_ready:upstreamEncryptionReady(),note:'Foundry read-only starters, not connected accounts or partner endorsements'}));
 
 app.post('/api/pilot-interest',async(req,res)=>{
   const email=string(req.body?.email,180).toLowerCase();
@@ -398,6 +400,37 @@ app.post('/api/servers/from-template',auth,async(req,res)=>{
     res.status(201).json({server:created.rows[0],template_id:template.id,sample_args:template.sampleArgs,tools_added:template.tools.length,source:template.source});
   }catch(error){await client.query('ROLLBACK');console.error('template_create_failed',error?.code||'UNKNOWN');j(res,500,'TEMPLATE_CREATE_FAILED');}
   finally{client.release();}
+});
+// Reuse the existing server, tools, tenant, credential binding and publish lifecycle.
+// A customer key is accepted only in the authenticated HTTPS browser request;
+// it is encrypted and committed atomically with the private server, never echoed.
+app.post('/api/servers/from-provider-template',auth,async(req,res)=>{
+ res.set('Cache-Control','no-store');
+ let template;
+ try{template=resolveProviderStarter(req.body?.provider_id,req.body?.origin);}
+ catch(e){return j(res,400,'INVALID_PROVIDER_STARTER_OR_ORIGIN');}
+ const authenticated=template.auth!=='none',secret=req.body?.api_key;
+ if(authenticated&&!upstreamEncryptionReady())return j(res,503,'UPSTREAM_ENCRYPTION_NOT_CONFIGURED');
+ if(authenticated&&!allowedBearer(secret))return j(res,400,'PROVIDER_CREDENTIAL_REQUIRED');
+ if(!authenticated&&secret!==undefined)return j(res,400,'PUBLIC_STARTER_DOES_NOT_ACCEPT_CREDENTIALS');
+ const id=randomUUID(),slug=template.id.replace(/_/g,'-')+'-'+randomUUID().slice(0,8);
+ let ciphertext;
+ if(authenticated){try{ciphertext=encryptUpstreamKey(secret,id,template.hostname)}catch{return j(res,400,'INVALID_PROVIDER_CREDENTIAL')}}
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN');
+  await client.query('SELECT id FROM accounts WHERE id=$1 FOR UPDATE',[req.user.id]);
+  const count=await client.query('SELECT count(*)::int n FROM servers WHERE owner_id=$1',[req.user.id]);
+  if(req.user.plan!=='pro'&&count.rows[0].n>=2){await client.query('ROLLBACK');return j(res,403,'FREE_SERVER_LIMIT_REACHED')}
+  const created=await client.query("INSERT INTO servers(id,owner_id,slug,name,description,visibility) VALUES($1,$2,$3,$4,$5,$6) RETURNING *",
+   [id,req.user.id,slug,template.name+' Read-only Integration','Foundry starter for '+template.name+'; actual upstream access must be tested.',authenticated?'private':'public']);
+  for(const tool of template.tools)await client.query('INSERT INTO tools(id,server_id,name,description,url,params) VALUES($1,$2,$3,$4,$5,$6)',[randomUUID(),id,tool.name,tool.description,tool.url,JSON.stringify(tool.params)]);
+  if(authenticated)await client.query('INSERT INTO server_upstream_keys(server_id,hostname,token_cipher,auth_scheme) VALUES($1,$2,$3,$4)',[id,template.hostname,ciphertext,template.auth]);
+  await client.query('COMMIT');
+  await recordActivation('template_started',req.user.id,id);
+  res.status(201).json({server:created.rows[0],provider_id:template.id,tools_added:template.tools.length,credential_bound:authenticated,upstream_verified:false});
+ }catch(e){await client.query('ROLLBACK').catch(()=>{});return j(res,500,'PROVIDER_STARTER_CREATE_FAILED')}
+ finally{client.release()}
 });
 app.patch('/api/servers/:id',serverResourceAuth('edit'),async(req,res)=>{
  const server=await ownedServer(req.params.id,req.user.id);if(!server)return j(res,404,'SERVER_NOT_FOUND');
