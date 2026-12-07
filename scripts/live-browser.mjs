@@ -111,7 +111,7 @@ try{
  // This reads the four published checkout destinations; it does not create a checkout or charge.
  const commerceBase='https://mcp.noetfield.com';
  const commerceExpected=[
-  ['shopify_token_review','shopify-auth-assessment','USD',49000,'https://buy.stripe.com/28E9AU6v6ci84ie7iY1Nu0k','US$490'],
+  ['shopify_token_review','shopify-auth-assessment','USD',29900,'https://buy.stripe.com/9B63cwcTu6XObKG7iY1Nu0t','US$299'],
   ['shopify_token_review','shopify-auth-assessment','CAD',69000,'https://buy.stripe.com/9B64gAf1Cfuk3ea9r61Nu0m','CA$690'],
   ['gadget_dependency_review','gadget-assessment','USD',75000,'https://buy.stripe.com/9B6eVebPq5TKcOKbze1Nu0l','US$750'],
   ['gadget_dependency_review','gadget-assessment','CAD',105000,'https://buy.stripe.com/28EcN6cTugyoaGCfPu1Nu0n','CA$1,050']
