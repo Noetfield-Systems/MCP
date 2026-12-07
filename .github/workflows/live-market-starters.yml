@@ -34,6 +34,11 @@ jobs:
       - name: Verify Foundry provider starter through the branded production endpoint
         env:
           FOUNDRY_BASE_URL: https://mcp.noetfield.com
+          TEST_CF_READ_TOKEN: ${{ secrets.TEST_CF_READ_TOKEN }}
+          TEST_RESEND_READ_KEY: ${{ secrets.TEST_RESEND_READ_KEY }}
+          TEST_META_ADS_READ_TOKEN: ${{ secrets.TEST_META_ADS_READ_TOKEN }}
+          TEST_N8N_READ_KEY: ${{ secrets.TEST_N8N_READ_KEY }}
+          TEST_N8N_ORIGIN: ${{ vars.TEST_N8N_ORIGIN }}
         run: |
           for attempt in 1 2 3 4 5; do
             if node scripts/live-provider-starters.mjs; then exit 0; fi
