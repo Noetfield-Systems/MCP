@@ -25,7 +25,7 @@ test('lazy schema discovery loads an omitted native tool on the next round and r
  else if(requests===3){assert.match(b.messages.at(-1).content,/found/);calls=[tc('c','tool_8',{q:'dependency'})]}
  return new Response(JSON.stringify({choices:[{message:calls?{tool_calls:calls}:{content:'done'}}]}));}
  });
- assert.equal(reads,1);assert.equal(requests,4);assert.equal(result.receipts.length,3);
+ assert.equal(reads,1);assert.equal(requests,4);assert.equal(result.receipts.length,3);assert.equal(result.receipts[0].kind,'catalog_selection');assert.equal(result.receipts[0].verified,false);assert.equal(result.receipts[2].kind,'cached_read');assert.equal(result.receipts[2].reused_from,'b');assert.match(result.messages.at(-1).content,/reused_tool_call_id/);assert.doesNotMatch(result.messages.at(-1).content,/dependency.*found/);
 });
 
 test('explicit multi-source discovery isolates identical native names and preserves partial availability',async()=>{
@@ -40,4 +40,15 @@ test('explicit multi-source discovery isolates identical native names and preser
  assert.deepEqual(connected.unavailable,['judgeme']);
  await connected.run('s1_lookup',{q:'calendar'});assert.deepEqual(invoked,[['google:calendar','lookup',{q:'calendar'}]]);
  await assert.rejects(connected.run('lookup',{}),/TOOL_NOT_ALLOWED/);await connected.close();assert.equal(closed.length,2);
+});
+
+test('all selected sources unavailable does not invent reads or prevent ordinary model reply',async()=>{
+ const result=await augmentChat({owner:'a',source:['public','google:calendar'],messages:[{role:'user',content:'What can be answered without sources?'}],endpoint:'https://fixture.test',model:'fixture',key:'fixture',signal:new AbortController().signal,open:async()=>{throw Error('UNAVAILABLE')},request:async()=>{throw Error('must not call tool model without available tools')}});
+ assert.equal(result.receipts.length,2);assert.ok(result.receipts.every(r=>r.verified===false&&r.kind==='source_unavailable'));
+ assert.match(result.messages.at(-1).content,/No authorized read tools/);
+});
+test('canonical equivalent nested arguments reuse the original observed result without duplicate payload',async()=>{
+ let reads=0,round=0;const invoke=(id,args)=>({id,type:'function',function:{name:'search_servers',arguments:JSON.stringify(args)}});
+ const out=await augmentChat({owner:'a',source:'public',messages:[{role:'user',content:'Find evidence'}],endpoint:'https://fixture.test',model:'fixture',key:'fixture',signal:new AbortController().signal,maxRounds:3,open:async()=>({tools,run:async()=>{reads++;return {verified:true,source:'fixture',result:{marker:'ORIGINAL_OBSERVED_PAYLOAD'}}},close:async()=>{}}),request:async()=>new Response(JSON.stringify({choices:[{message:++round===1?{tool_calls:[invoke('first',{a:{x:1,y:2},b:[3,4]})]}:round===2?{tool_calls:[invoke('second',{b:[3,4],a:{y:2,x:1}})]}:{content:'done'}}]}))});
+ assert.equal(reads,1);assert.equal(out.receipts[1].kind,'cached_read');assert.equal(out.receipts[1].reused_from,'first');assert.equal(out.messages.filter(m=>typeof m.content==='string'&&m.content.includes('ORIGINAL_OBSERVED_PAYLOAD')).length,1);
 });
