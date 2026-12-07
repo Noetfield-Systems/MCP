@@ -1,5 +1,5 @@
 // Account-scoped Agent workspace, using the existing Foundry database and public product operations.
-export const AGENT_OPERATIONS=Object.freeze({lead:Object.freeze(['understand_company','research_company','discover_demand','discover_economic_signals','discover_companies','discover_opportunities','discover_repository_signals','assess_opportunity','rank_opportunities']),sales:Object.freeze(['recommend_from_signal','recommend_offer','prepare_proposal','prepare_inquiry_reply','classify_reply'])});
+export const AGENT_OPERATIONS=Object.freeze({lead:Object.freeze(['company_intelligence_scanner','hiring_intelligence','resolve_business_identity','understand_company','research_company','discover_stuck_signals','discover_demand','discover_economic_signals','discover_companies','discover_opportunities','discover_repository_signals','assess_opportunity','rank_opportunities']),sales:Object.freeze(['recommend_from_signal','recommend_offer','prepare_proposal','prepare_inquiry_reply','classify_reply'])});
 const origins={lead:'https://lead-agent.noetfield.com',sales:'https://sales-agent.noetfield.com'};
 export function allowedAgentOperation(entitlements,product,operation){
  return Object.hasOwn(AGENT_OPERATIONS,product)&&!!entitlements?.[product]&&AGENT_OPERATIONS[product].includes(operation);
