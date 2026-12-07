@@ -15,6 +15,7 @@ export function safeReturn(value){
  if(u.pathname==='/google-workspace')return '/google-workspace';
  if(['/oauth/authorize','/oauth/google-workspace/authorize'].includes(u.pathname))return u.pathname+u.search;
  if(u.pathname==='/account.html')return '/account.html';
+ if(u.pathname==='/agent-billing')return '/agent-billing';
  if(u.pathname==='/chat'){const p=new URLSearchParams();for(const k of ['project','agent']){const v=u.searchParams.get(k);if(v&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v))p.set(k,v)}return '/chat'+(p.size?'?'+p:'')}
  if(['/workspace-assets','/workflows','/workspace'].includes(u.pathname))return u.pathname;
  return '/#studio';}catch{return '/#studio'}

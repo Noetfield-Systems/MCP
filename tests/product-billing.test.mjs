@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {agentCatalog,AGENT_PRICE_KEYS,deriveAgentEntitlements,affectsFoundry,foundryPlan,allCustomerSubscriptions,updateFoundrySubscription} from '../src/product-billing.mjs';
+import {agentCatalog,AGENT_PRICE_KEYS,deriveAgentEntitlements,affectsFoundry,foundryPlan,allCustomerSubscriptions,updateFoundrySubscription,openAgentSessions,agentPortal,overlapsPlan} from '../src/product-billing.mjs';
 const env=Object.fromEntries(Object.values(AGENT_PRICE_KEYS).map((k,i)=>[k,'price_'+i]));env.STRIPE_PRICE_ID='price_foundry';
 const cat=agentCatalog(env);
 const sub=(price,status='active',id='sub_1')=>({id,status,collection_method:'charge_automatically',items:{data:[{price:{id:price}}],has_more:false}});
@@ -11,3 +11,8 @@ test('agent subscription does not change Foundry plan',()=>{assert.equal(affects
 test('price replacement can revoke prior Foundry entitlement',()=>assert.equal(affectsFoundry({data:{object:sub(cat['lead-business']),previous_attributes:{items:sub(env.STRIPE_PRICE_ID).items}}},env.STRIPE_PRICE_ID),true));
 test('paginate current subscription state',async()=>{const stripe={subscriptions:{list:async p=>p.starting_after?{data:[sub('price_second','active','sub_2')],has_more:false}:{data:[sub('price_first')],has_more:true}}};assert.equal((await allCustomerSubscriptions(stripe,'cus_1')).length,2)});
 test('unrelated subscription never writes account plan',async()=>{const client={query:async()=>{throw Error('unexpected write')}};assert.equal(await updateFoundrySubscription(client,{}, {data:{object:sub(cat['lead-starter'])}},env.STRIPE_PRICE_ID),false)});
+
+test('pending subscription overlap is product-specific',()=>{assert.equal(overlapsPlan('lead-starter','sales-business'),false);assert.equal(overlapsPlan('combined-professional','sales-business'),true);assert.equal(overlapsPlan('lead-starter','lead-business'),true)});
+test('only known open agent checkout sessions returned with pagination',async()=>{const stripe={checkout:{sessions:{list:async p=>p.starting_after?{data:[{id:'cs_2',mode:'subscription',metadata:{foundry_agent_plan:'sales-starter'}}],has_more:false}:{data:[{id:'cs_1',mode:'subscription',metadata:{foundry_agent_plan:'unknown'}}],has_more:true}}}};assert.deepEqual((await openAgentSessions(stripe,'cus_1',cat)).map(x=>x.plan),['sales-starter'])});
+test('portal uses only the server-selected customer and canonical return',async()=>{const stripe={billingPortal:{sessions:{create:async p=>{assert.equal(p.customer,'cus_1');assert.equal(p.return_url,'https://mcp.noetfield.com/agent-billing');return {url:'https://billing.stripe.com/session/test'}}}}};assert.equal((await agentPortal(stripe,'cus_1','https://mcp.noetfield.com')).url,'https://billing.stripe.com/session/test');await assert.rejects(agentPortal(stripe,null,'https://mcp.noetfield.com'),/NO_BILLING_CUSTOMER/)});
+test('cancellation and past due of one independent subscription preserve the other',()=>{const sales=sub(cat['sales-business']);for(const status of ['canceled','past_due','unpaid'])assert.deepEqual(deriveAgentEntitlements([sub(cat['lead-starter'],status),sales],cat),{lead:null,sales:'business'});assert.deepEqual(deriveAgentEntitlements([sub(cat['lead-professional']),sales],cat),{lead:'professional',sales:'business'})});

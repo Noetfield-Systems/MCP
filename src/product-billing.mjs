@@ -60,32 +60,67 @@ export async function updateFoundrySubscription(client,stripe,event,price){
  const plan=foundryPlan(await allCustomerSubscriptions(stripe,customer),price);
  await client.query('UPDATE accounts SET plan=$1 WHERE id=$2',[plan,a.rows[0].id]);return true;
 }
+export function planTargets(plan){return plan.startsWith('combined-')?['lead','sales']:[plan.split('-')[0]]}
+export function overlapsPlan(a,b){return planTargets(a).some(x=>planTargets(b).includes(x))}
+export async function openAgentSessions(stripe,customer,catalog){
+ const result=[];let cursor;
+ for(let page=0;page<20;page++){
+  const data=await stripe.checkout.sessions.list({customer,status:'open',limit:100,...(cursor?{starting_after:cursor}:{})},{timeout:10000});
+  if(!Array.isArray(data.data))throw Error('Invalid checkout list');
+  for(const s of data.data){const plan=s.metadata?.foundry_agent_plan;if(s.mode==='subscription'&&Object.hasOwn(catalog,plan))result.push({session:s,plan})}
+  if(!data.has_more)return result;
+  cursor=data.data.at(-1)?.id;if(!cursor)throw Error('Incomplete checkout list');
+ }
+ throw Error('Checkout pagination exceeded');
+}
+export async function agentPortal(stripe,customer,base){
+ if(!customer)throw Error('NO_BILLING_CUSTOMER');
+ const s=await stripe.billingPortal.sessions.create({customer,return_url:base+'/agent-billing'},{timeout:10000});
+ if(!s.url)throw Error('PORTAL_UNAVAILABLE');return {url:s.url};
+}
 export async function agentCheckout(pool,stripe,user,plan,catalog,base){
  if(!catalog||!Object.hasOwn(catalog,plan))throw Error('Invalid or unavailable plan');
- const db=await pool.connect();let customer;
+ const db=await pool.connect();let locked=false,inTransaction=false;
  try{
-  await db.query('BEGIN');
+  // One session-level lock spans durable attempt reservation and the remote call.
+  // The account row is never held while waiting for a competing agent checkout.
+  await db.query("SELECT pg_advisory_lock(hashtextextended($1, 0))",['agent-checkout:'+user.id]);locked=true;
+  await db.query('BEGIN');inTransaction=true;
   const r=await db.query('SELECT id,email,stripe_customer_id FROM accounts WHERE id=$1 FOR UPDATE',[user.id]);
   if(!r.rowCount)throw Error('Account unavailable');
-  customer=r.rows[0].stripe_customer_id;
+  let customer=r.rows[0].stripe_customer_id;
   if(!customer){
    const c=await stripe.customers.create({email:r.rows[0].email,metadata:{foundry_account_id:user.id}},{idempotencyKey:'foundry-agent-customer-'+user.id,timeout:10000});
-   customer=c.id;
-   await db.query('UPDATE accounts SET stripe_customer_id=$1 WHERE id=$2',[customer,user.id]);
+   customer=c.id;await db.query('UPDATE accounts SET stripe_customer_id=$1 WHERE id=$2',[customer,user.id]);
   }
-  await db.query('COMMIT');
- }catch(e){await db.query('ROLLBACK');throw e}finally{db.release()}
- // Existing active or incomplete subscription should be managed, not silently duplicated.
- const subscriptions=await allCustomerSubscriptions(stripe,customer);
- const ids=new Set(Object.values(catalog));
- if(subscriptions.some(s=>!['canceled','incomplete_expired'].includes(s.status)&&priceIds(s.items).some(id=>ids.has(id)))){
-  // Permit independent products, but refuse overlapping products/suite to avoid duplicate charges.
-  const targets=plan.startsWith('combined-')?['lead','sales']:[plan.split('-')[0]];
+  const subscriptions=await allCustomerSubscriptions(stripe,customer);
   const overlaps=subscriptions.some(s=>!['canceled','incomplete_expired'].includes(s.status)&&priceIds(s.items).some(id=>{
-   const old=Object.keys(catalog).find(k=>catalog[k]===id);return old&&(old.startsWith('combined-')||targets.includes(old.split('-')[0]));
+   const old=Object.keys(catalog).find(k=>catalog[k]===id);return old&&overlapsPlan(old,plan);
   }));
-  if(overlaps){const e=Error('Existing subscription');e.code='EXISTING_SUBSCRIPTION';throw e}
+  const conflict=code=>{const e=Error(code);e.code=code;throw e};
+  if(overlaps)conflict('EXISTING_SUBSCRIPTION');
+  const open=await openAgentSessions(stripe,customer,catalog);
+  const matching=open.find(x=>x.plan===plan);
+  if(matching?.session.url){await db.query('UPDATE agent_checkout_attempts SET session_id=$1 WHERE account_id=$2 AND plan=$3 AND session_id IS NULL',[matching.session.id,user.id,plan]);await db.query('COMMIT');inTransaction=false;return {url:matching.session.url,checkout_session_id:matching.session.id,reused:true}}
+  if(open.some(x=>overlapsPlan(x.plan,plan)))conflict('PENDING_CHECKOUT');
+  // A stable attempt survives lost responses. Unknown attempts are never blindly
+  // recreated after the Stripe idempotency retention window.
+  const previous=(await db.query('SELECT * FROM agent_checkout_attempts WHERE account_id=$1 ORDER BY created_at DESC',[user.id])).rows;
+  const pending=previous.find(x=>overlapsPlan(x.plan,plan)&&!x.session_id);
+  let attempt;
+  if(pending){
+   if(pending.plan!==plan||Date.now()-new Date(pending.created_at).getTime()>20*3600000)conflict('PENDING_CHECKOUT');
+   attempt=pending.id;
+  }else{
+   attempt=(await db.query('INSERT INTO agent_checkout_attempts(account_id,plan) VALUES($1,$2) RETURNING id',[user.id,plan])).rows[0].id;
+  }
+  await db.query('COMMIT');inTransaction=false;
+  const session=await stripe.checkout.sessions.create({customer,mode:'subscription',line_items:[{price:catalog[plan],quantity:1}],client_reference_id:user.id,metadata:{foundry_agent_plan:plan},subscription_data:{metadata:{foundry_agent_plan:plan}},success_url:base+'/agent-billing?agent_billing=success',cancel_url:base+'/agent-billing?agent_billing=cancel'},{idempotencyKey:'foundry-agent-checkout-'+attempt,timeout:10000});
+  if(!session.id||!session.url)throw Error('Invalid checkout session');
+  await db.query('UPDATE agent_checkout_attempts SET session_id=$1 WHERE id=$2 AND account_id=$3',[session.id,attempt,user.id]);
+  return {url:session.url,checkout_session_id:session.id,reused:!!pending};
+ }catch(e){if(inTransaction)await db.query('ROLLBACK');throw e}finally{
+  let releaseError; if(locked){try{await db.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))",['agent-checkout:'+user.id])}catch(e){releaseError=e}}
+  db.release(releaseError);
  }
- const session=await stripe.checkout.sessions.create({customer,mode:'subscription',line_items:[{price:catalog[plan],quantity:1}],client_reference_id:user.id,metadata:{foundry_agent_plan:plan},subscription_data:{metadata:{foundry_agent_plan:plan}},success_url:base+'/?agent_billing=success',cancel_url:base+'/?agent_billing=cancel'},{timeout:10000});
- return {url:session.url,checkout_session_id:session.id};
 }

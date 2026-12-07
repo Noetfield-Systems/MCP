@@ -2,7 +2,7 @@ import express from 'express';
 import {organizationRouter,initOrganizations} from './organizations.mjs';
 import {workflowRouter,initWorkflows,startWorkflowRecovery} from './native-workflows.mjs';
 import Stripe from 'stripe';
-import {agentCatalog,deriveAgentEntitlements,allCustomerSubscriptions,updateFoundrySubscription,agentCheckout} from './product-billing.mjs';
+import {agentCatalog,deriveAgentEntitlements,allCustomerSubscriptions,updateFoundrySubscription,agentCheckout,agentPortal} from './product-billing.mjs';
 import {randomUUID,timingSafeEqual} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
@@ -577,7 +577,12 @@ app.post('/api/billing/agents/checkout',auth,async(req,res)=>{
  const catalog=agentCatalog(),plan=req.body?.plan;
  if(!stripe||!catalog||!process.env.STRIPE_WEBHOOK_SECRET||!process.env.PUBLIC_URL)return j(res,503,'AGENT_BILLING_NOT_CONFIGURED');
  if(typeof plan!=='string'||!Object.hasOwn(catalog,plan))return j(res,400,'INVALID_AGENT_PLAN');
- try{const base=new URL(process.env.PUBLIC_URL);if(base.protocol!=='https:')throw Error('Invalid public URL');return res.json(await agentCheckout(pool,stripe,req.user,plan,catalog,base.origin));}catch(e){return j(res,e.code==='EXISTING_SUBSCRIPTION'?409:502,e.code==='EXISTING_SUBSCRIPTION'?'MANAGE_EXISTING_SUBSCRIPTION':'CHECKOUT_UNAVAILABLE');}
+ try{const base=new URL(process.env.PUBLIC_URL);if(base.protocol!=='https:')throw Error('Invalid public URL');return res.json(await agentCheckout(pool,stripe,req.user,plan,catalog,base.origin));}catch(e){return j(res,['EXISTING_SUBSCRIPTION','PENDING_CHECKOUT'].includes(e.code)?409:502,e.code==='EXISTING_SUBSCRIPTION'?'MANAGE_EXISTING_SUBSCRIPTION':e.code==='PENDING_CHECKOUT'?'PENDING_CHECKOUT':'CHECKOUT_UNAVAILABLE');}
+});
+app.post('/api/billing/agents/portal',auth,async(req,res)=>{
+ if(!stripe||!process.env.PUBLIC_URL)return j(res,503,'AGENT_BILLING_NOT_CONFIGURED');
+ if(!req.user.stripe_customer_id)return j(res,409,'NO_BILLING_CUSTOMER');
+ try{const base=new URL(process.env.PUBLIC_URL);if(base.protocol!=='https:')throw Error('Invalid public URL');return res.json(await agentPortal(stripe,req.user.stripe_customer_id,base.origin));}catch{return j(res,502,'PORTAL_UNAVAILABLE');}
 });
 // Serve the exact, versioned official Registry manifest from one SSOT file.
 const officialRegistryManifest=JSON.parse(readFileSync(new URL('../server.json',import.meta.url),'utf8'));
