@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateTurn,planningMessages,providerEvents,PROVIDERS,sealProviderKey,openProviderKey,modelCatalog} from '../src/native-chat.mjs';
+import {validateTurn,planningMessages,providerEvents,PROVIDERS,sealProviderKey,openProviderKey,modelCatalog,NATIVE_CHAT_SCHEMA_SQL} from '../src/native-chat.mjs';
 test('fixed provider URLs and input validation',()=>{
  const valid={provider:'deepseek',model:'test-model',key:'example-key',prompt:' Hello '};
  assert.equal(validateTurn(valid).prompt,'Hello');
@@ -28,3 +28,7 @@ test('explicit plan mode preserves evidence context without granting execution a
  assert.equal(planningMessages(messages,'chat'),messages);
  const plan=planningMessages(messages,'plan');assert.deepEqual(plan.slice(1),messages);assert.match(plan[0].content,/planning candidate, not an executed workflow/);assert.match(plan[0].content,/verification criteria/);
 });
+
+test('Hugging Face customer-funded chat input supports the existing inference path',()=>{const x=validateTurn({provider:'huggingface',model:'Qwen/Qwen3.5-9B',prompt:'test',source:'none'});assert.equal(x.provider,'huggingface');assert.equal(x.model,'Qwen/Qwen3.5-9B');});
+
+test('native chat migration has paired PostgreSQL dollar quoting and valid block terminator',()=>{const tags=NATIVE_CHAT_SCHEMA_SQL.match(/\$native_chat_migration\$/g);assert.equal(tags.length,2);assert.match(NATIVE_CHAT_SCHEMA_SQL,/DO \$native_chat_migration\$ BEGIN/);assert.match(NATIVE_CHAT_SCHEMA_SQL,/END IF; END; \$native_chat_migration\$;/);assert.doesNotMatch(NATIVE_CHAT_SCHEMA_SQL,/DO \$\s+BEGIN/)});

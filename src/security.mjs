@@ -40,10 +40,23 @@ export function pinnedPublicLookup(address){
     else cb(null,address,4);
   };
 }
+export function upstreamCredentialHeaders(authorization,authScheme='bearer',method='GET'){
+ if(!['bearer','n8n-api-key'].includes(authScheme)||(authScheme==='n8n-api-key'&&(method!=='GET'||!authorization)))throw Error('UNSUPPORTED_UPSTREAM_AUTH_SCHEME');
+ if(!authorization)return {};
+ if(typeof authorization!=='string'||!/^Bearer [A-Za-z0-9~+/_=.-]{10,6000}$/.test(authorization))throw Error('UPSTREAM_AUTH_HOST_OR_TOKEN_INVALID');
+ return authScheme==='n8n-api-key'?{'X-N8N-API-KEY':authorization.slice(7)}:{Authorization:authorization};
+}
+export function redactUpstreamCredential(body,authorization){
+ if(!authorization)return body;
+ const value=authorization.slice(7);
+ for(const secret of new Set([value,encodeURIComponent(value),JSON.stringify(value).slice(1,-1)]))body=body.split(secret).join('[REDACTED]');
+ return body;
+}
 export async function safeGet(value,options={}){return safeRequest(value,{...options,method:'GET'});}
-export async function safeRequest(value,{authorization,authorizedHost='api.github.com',method='GET',body,idempotencyKey}={}){
+export async function safeRequest(value,{authorization,authorizedHost='api.github.com',method='GET',body,idempotencyKey,authScheme='bearer'}={}){
   if(!['GET','POST','PATCH'].includes(method))throw Error('UNSUPPORTED_UPSTREAM_METHOD');
   if(method!=='GET'&&(!authorization||! /^[a-f0-9]{64}$/.test(idempotencyKey||'')||!body||typeof body!=='object'||Array.isArray(body)||Buffer.byteLength(JSON.stringify(body))>32768))throw Error('WRITE_AUTH_AND_SCHEMA_REQUIRED');
+  const credentialHeaders=upstreamCredentialHeaders(authorization,authScheme,method);
   const u=validatedTarget(value);
   // Token injection is server-side only, host-pinned and never redirected.
   // OAuth defaults to api.github.com; BYOK must explicitly declare its exact fixed host.
@@ -53,7 +66,7 @@ export async function safeRequest(value,{authorization,authorizedHost='api.githu
   const address=answers[0].address;
   const dispatcher=new Agent({connect:{lookup:pinnedPublicLookup(address)},connections:1,pipelining:0});
   try {
-    const response=await undiciFetch(u,{method,redirect:'manual',headers:{Accept:'application/json, text/plain;q=0.9',...(authorization?{Authorization:authorization}:{}),...(method==='GET'?{}:{'Content-Type':'application/json','Idempotency-Key':idempotencyKey})},...(method==='GET'?{}:{body:JSON.stringify(body)}),dispatcher,signal:AbortSignal.timeout(8000)});
+    const response=await undiciFetch(u,{method,redirect:'manual',headers:{Accept:'application/json, text/plain;q=0.9',...credentialHeaders,...(method==='GET'?{}:{'Content-Type':'application/json','Idempotency-Key':idempotencyKey})},...(method==='GET'?{}:{body:JSON.stringify(body)}),dispatcher,signal:AbortSignal.timeout(8000)});
     if(response.status>=300&&response.status<400) throw new Error('Upstream redirects are disabled');
     const header=Number(response.headers.get('content-length')||'0');
     if(header>262144) throw new Error('Upstream response exceeds 256 KiB');
@@ -61,7 +74,7 @@ export async function safeRequest(value,{authorization,authorizedHost='api.githu
     for await (const chunk of response.body??[]){total+=chunk.length;if(total>262144) throw new Error('Upstream response exceeds 256 KiB');chunks.push(chunk);}
     const data=Buffer.concat(chunks).toString('utf8');
     if(!response.ok) throw new Error('Upstream returned HTTP '+response.status);
-    return {status:response.status,body:data.slice(0,262144),contentType:response.headers.get('content-type')||'text/plain'};
+    return {status:response.status,body:redactUpstreamCredential(data,authorization).slice(0,262144),contentType:response.headers.get('content-type')||'text/plain'};
   } catch(error) {
     // Preserve a bounded machine-readable error instead of an opaque fetch failure.
     // Never expose the original URL, query string, headers or connection secrets.

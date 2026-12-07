@@ -1,6 +1,6 @@
 const $=(q,root=document)=>root.querySelector(q);
 const $$=(q,root=document)=>[...root.querySelectorAll(q)];
-const state={user:null,servers:[],selected:null,detail:null,tab:'overview',login:false,templates:[],editToolId:null,growth:null};
+const state={user:null,servers:[],selected:null,detail:null,tab:'overview',login:false,templates:[],providerTemplates:[],editToolId:null,growth:null};
 let requestedServer=new URLSearchParams(location.search).get('server');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const url=()=>location.origin+'/mcp/foundry';
@@ -36,6 +36,52 @@ async function loadTemplates(){
  const target=$('#template-list');
  if(!target)return;
  target.innerHTML=templates.map(t=>`<button class="template-choice${suggested===t.id?' recommended':''}" data-template="${esc(t.id)}"><span class="template-category">${esc(t.category)}</span><b>${esc(t.name)}</b><small>${esc(t.description)}</small><span class="template-action">Create draft →</span></button>`).join('');
+ await loadProviderTemplates(target);
+}
+async function loadProviderTemplates(target){
+ try{
+  const result=await request('GET','/api/provider-templates');state.providerTemplates=result.providers;
+  const selected=new URLSearchParams(location.search).get('provider');
+  const section=document.createElement('div');section.className='integration-starters';
+  const heading=document.createElement('h3');heading.textContent='Connect a provider';section.append(heading);
+  for(const p of result.providers){
+   const button=document.createElement('button');button.type='button';button.className='template-choice'+(selected===p.id?' recommended':'');button.dataset.providerTemplate=p.id;
+   const category=document.createElement('span');category.className='template-category';category.textContent=p.category;
+   const name=document.createElement('b');name.textContent=p.name;
+   const desc=document.createElement('small');desc.textContent=(p.write_count?p.read_count+' reads · '+p.write_count+' authorized action(s)':p.tool_count+' read-only tools')+' · '+(p.auth==='none'?'Public API':result.credential_encryption_ready?'Your own credential':'Credential encryption unavailable');
+   const action=document.createElement('span');action.className='template-action';action.textContent='Create integration →';button.append(category,name,desc,action);section.append(button);
+  }
+  target.append(section);
+ }catch{const note=document.createElement('p');note.className='hint';note.textContent='Provider starter catalog unavailable. Existing API starters remain available.';target.append(note)}
+}
+function openProviderStarter(p){
+ const existing=document.getElementById('provider-starter-dialog');if(existing){existing.close();existing.remove()}
+ const dialog=document.createElement('dialog');dialog.id='provider-starter-dialog';dialog.className='integration-card';
+ const form=document.createElement('form');form.method='dialog';
+ const title=document.createElement('h2');title.textContent='Connect '+p.name;
+ const intro=document.createElement('p');intro.textContent=p.credential;
+ const docs=document.createElement('a');docs.href=p.docs;docs.target='_blank';docs.rel='noopener noreferrer';docs.textContent='Provider API documentation ↗';
+ form.append(title,intro,docs);
+ let origin,key;
+ if(!p.origin){const label=document.createElement('label');label.textContent='Your n8n instance HTTPS origin';origin=document.createElement('input');origin.type='url';origin.required=true;origin.placeholder='https://automation.example.com';label.append(origin);form.append(label)}
+ if(p.auth!=='none'){const label=document.createElement('label');label.textContent='Provider API credential';key=document.createElement('input');key.type='password';key.autocomplete='off';key.required=true;label.append(key);form.append(label)}
+ const status=document.createElement('p');status.setAttribute('role','status');status.textContent='Creates a draft. Test real upstream access before publishing. Authorized writes require an explicit operation grant.';
+ const submit=document.createElement('button');submit.type='submit';submit.className='btn btn-primary';submit.textContent='Create integration';
+ const cancel=document.createElement('button');cancel.type='button';cancel.className='btn btn-outline';cancel.textContent='Cancel';cancel.onclick=()=>dialog.close();
+ form.append(status,submit,cancel);dialog.append(form);document.body.append(dialog);
+ dialog.addEventListener('close',()=>{if(key)key.value='';dialog.remove()},{once:true});
+ form.addEventListener('submit',async event=>{
+  event.preventDefault();submit.disabled=true;
+  const payload={provider_id:p.id,...(origin?{origin:origin.value.trim()}:{}),...(key?{api_key:key.value}:{})};
+  try{
+   const x=await request('POST','/api/servers/from-provider-template',payload);
+   if(key)key.value='';dialog.close();
+   state.tab='overview';state.selected=null;await loadServers();await selectServer(x.server.id);
+   feedback(p.name+' integration draft created. Run a real Test, then Publish '+(p.auth==='none'?'with your chosen visibility.':'with Private visibility.'));
+  }catch(error){status.textContent=error.message;submit.disabled=false}
+  finally{if(key)key.value='';delete payload.api_key}
+ });
+ dialog.showModal();
 }
 async function openapiPayload(form){
  const fd=new FormData(form),file=fd.get('spec_file');
@@ -156,6 +202,10 @@ document.addEventListener('click',async e=>{
  if(b.dataset.catalogSlug){const link=location.origin+'/mcp/'+encodeURIComponent(b.dataset.catalogSlug);await navigator.clipboard.writeText(link);msg('Public MCP endpoint copied');return;}
   if(b.id==='nav-login'){if(state.user){await request('POST','/api/auth/logout');state.user=null;state.selected=null;updateWorkspace();}else{authMode(true);location.hash='#studio';}return;}
  if(b.id==='auth-switch'){authMode(!state.login);return;}
+ if(b.dataset.providerTemplate){
+   if(!state.user){location.hash='#studio';return;}
+   const p=state.providerTemplates.find(x=>x.id===b.dataset.providerTemplate);if(p)openProviderStarter(p);return;
+ }
  if(b.dataset.template){
    if(!state.user){location.hash='#studio';return;}
    b.disabled=true;
