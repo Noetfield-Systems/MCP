@@ -10,9 +10,10 @@ import {upstreamEncryptionReady,encryptUpstreamKey,decryptUpstreamKey,allowedBea
 export const PROVIDERS=Object.freeze({
  openai:'https://api.openai.com/v1/chat/completions',
  deepseek:'https://api.deepseek.com/chat/completions',
- openrouter:'https://openrouter.ai/api/v1/chat/completions'
+ openrouter:'https://openrouter.ai/api/v1/chat/completions',
+ huggingface:'https://router.huggingface.co/v1/chat/completions'
 });
-const MODEL_URLS=Object.freeze({openai:'https://api.openai.com/v1/models',deepseek:'https://api.deepseek.com/models',openrouter:'https://openrouter.ai/api/v1/models'});
+const MODEL_URLS=Object.freeze({openai:'https://api.openai.com/v1/models',deepseek:'https://api.deepseek.com/models',openrouter:'https://openrouter.ai/api/v1/models',huggingface:'https://router.huggingface.co/v1/models'});
 const validProvider=p=>typeof p==='string'&&Object.hasOwn(PROVIDERS,p);
 const keyContext=owner=>'chat:'+owner;
 export function sealProviderKey(key,owner,provider){if(!validProvider(provider)||!allowedBearer(key)||key.length>512)throw Error('INVALID_PROVIDER_KEY');return encryptUpstreamKey(key,keyContext(owner),provider)}
@@ -78,9 +79,9 @@ export async function initNativeChat(){
  title text NOT NULL DEFAULT 'New conversation', messages jsonb NOT NULL DEFAULT '[]'::jsonb,
  updated_at timestamptz NOT NULL DEFAULT now(), run_id uuid, running_until timestamptz
  ); CREATE TABLE IF NOT EXISTS chat_provider_connections (
- owner_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,provider text NOT NULL CHECK(provider IN ('openai','deepseek','openrouter')),
+ owner_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,provider text NOT NULL CHECK(provider IN ('openai','deepseek','openrouter','huggingface')),
  token_cipher text NOT NULL,updated_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(owner_id,provider)
- ); CREATE INDEX IF NOT EXISTS chat_conversations_owner_idx ON chat_conversations(owner_id,updated_at DESC);`);
+ ); DO $ BEGIN IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='chat_provider_connections'::regclass AND conname='chat_provider_connections_provider_check' AND pg_get_constraintdef(oid) NOT LIKE '%huggingface%') THEN ALTER TABLE chat_provider_connections DROP CONSTRAINT chat_provider_connections_provider_check; ALTER TABLE chat_provider_connections ADD CONSTRAINT chat_provider_connections_provider_check CHECK(provider IN ('openai','deepseek','openrouter','huggingface')); END IF; END $; CREATE INDEX IF NOT EXISTS chat_conversations_owner_idx ON chat_conversations(owner_id,updated_at DESC);`);
 }
 export function nativeChatRouter(){
  const r=express.Router();
