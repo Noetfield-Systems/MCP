@@ -67,11 +67,14 @@ test('out-of-order Foundry checkout binds recognized customer and reconciles cur
  assert.equal(await reconcileCompletedCheckout(f.client,f.stripe,f.session,env.STRIPE_PRICE_ID,cat),true);
  assert.equal(f.writes.length,2);assert.deepEqual(f.writes[1][1],['pro','acc_1']);
 });
-test('agent checkout binds customer without changing Foundry Pro, unknown product and conflicting account do not bind',async()=>{
- const f=completedFixture({price:cat['lead-starter']});assert.equal(await reconcileCompletedCheckout(f.client,f.stripe,f.session,env.STRIPE_PRICE_ID,cat),true);assert.equal(f.writes.length,1);
+test('bound agent checkout preserves Foundry Pro, unknown product and conflicting account do not bind',async()=>{
+ const f=completedFixture({price:cat['lead-starter'],bound:'cus_1'});assert.equal(await reconcileCompletedCheckout(f.client,f.stripe,f.session,env.STRIPE_PRICE_ID,cat),true);assert.equal(f.writes.length,1);
  for(const opt of [{price:'price_unrelated'},{bound:'cus_other'}]){const x=completedFixture(opt);assert.equal(await reconcileCompletedCheckout(x.client,x.stripe,x.session,env.STRIPE_PRICE_ID,cat),false);assert.equal(x.writes.length,0)}
 });
 test('checkout completion never grants Pro from an inactive subscription; provider visibility errors retry',async()=>{
  const f=completedFixture({status:'incomplete'});await reconcileCompletedCheckout(f.client,f.stripe,f.session,env.STRIPE_PRICE_ID,cat);assert.deepEqual(f.writes[1][1],['free','acc_1']);
  const x=completedFixture({subscription:'sub_other'});await assert.rejects(reconcileCompletedCheckout(x.client,x.stripe,x.session,env.STRIPE_PRICE_ID,cat),/not yet visible/);assert.equal(x.writes.length,0);
 });
+
+test('public Payment Link reference cannot establish an account customer binding',async()=>{const f=completedFixture();f.session.payment_link='plink_fixture';assert.equal(await reconcileCompletedCheckout(f.client,f.stripe,f.session,env.STRIPE_PRICE_ID,cat),false);assert.equal(f.writes.length,0)});
+test('new Agent or Foundry checkout cannot attach an unbound customer at webhook time',async()=>{for(const plan of ['lead-starter','foundry-pro']){const f=completedFixture({price:plan==='foundry-pro'?env.STRIPE_PRICE_ID:cat[plan]});f.session.metadata={foundry_agent_plan:plan,foundry_checkout_attempt:'attempt_fixture'};assert.equal(await reconcileCompletedCheckout(f.client,f.stripe,f.session,env.STRIPE_PRICE_ID,cat),false);assert.equal(f.writes.length,0)}const f=completedFixture({price:cat['lead-starter']});assert.equal(await reconcileCompletedCheckout(f.client,f.stripe,f.session,env.STRIPE_PRICE_ID,cat),false);assert.equal(f.writes.length,0)});

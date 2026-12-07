@@ -76,6 +76,14 @@ export async function reconcileCompletedCheckout(client,stripe,session,foundryPr
  if(!sub)throw Error('Checkout subscription not yet visible');
  const prices=priceIds(sub.items);
  if(!prices.some(p=>known.has(p)))return false;
+ // All new Agent and Foundry checkouts bind the customer before session creation.
+ // A public Payment Link may carry a visitor-controlled client_reference_id.
+ // Only grandfathered, server-created Foundry checkout sessions may establish
+ // an initial binding here; a signed webhook alone cannot authorize new linkage.
+ if(!a.stripe_customer_id){
+  const legacyFoundry=!!foundryPrice&&prices.includes(foundryPrice)&&!session.payment_link&&!session.metadata?.foundry_agent_plan&&!session.metadata?.foundry_checkout_attempt;
+  if(!legacyFoundry)return false;
+ }
  await client.query('UPDATE accounts SET stripe_customer_id=$1 WHERE id=$2 AND (stripe_customer_id IS NULL OR stripe_customer_id=$1)',[session.customer,a.id]);
  if(foundryPrice&&prices.includes(foundryPrice)){
   await client.query('UPDATE accounts SET plan=$1 WHERE id=$2',[foundryPlan(subscriptions,foundryPrice),a.id]);
