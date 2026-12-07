@@ -37,10 +37,15 @@ async function fetchCatalog(provider,key){
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const fail=(res,status,error)=>res.status(status).json({error});
 export function validateTurn(body){
- const {provider,model,key,prompt,source}=body||{};
+ const {provider,model,key,prompt,source,mode='chat'}=body||{};
+ if(!['chat','plan'].includes(mode))throw Error('INVALID_CHAT_MODE');
  if(!validChatSource(source))throw Error('INVALID_TOOL_SOURCE');
  if((provider==='managed'&&Array.isArray(source))||(provider!=='managed'&&!Object.hasOwn(PROVIDERS,provider))||(provider==='managed'&&(model!==MANAGED_MODEL||key!==undefined))||typeof model!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$/.test(model)||(key!==undefined&&(typeof key!=='string'||key.length<8||key.length>512||!/^[!-~]+$/.test(key)))||typeof prompt!=='string'||!prompt.trim()||prompt.length>12000)throw Error('INVALID_CHAT_INPUT');
- return {provider,model,key,prompt:prompt.trim(),source};
+ return {provider,model,key,prompt:prompt.trim(),source,...(mode==='plan'?{mode}:{})};
+}
+export function planningMessages(messages,mode){
+ if(mode!=='plan')return messages;
+ return [{role:'system',content:'PLAN MODE: Investigate selected authorized sources and existing project knowledge before proposing changes. Produce a concise reviewable Markdown plan: objective and measurable outcome; observed evidence and exact source references; missing facts or assumptions; ordered steps with dependencies, parallelizable work, implementation targets and verification criteria. Reuse existing systems and preserve completed work. If evidence is missing, label it; do not fabricate observations, claim execution, or issue permissions. Do not ask routine questions when a reasonable stated assumption suffices. This is a planning candidate, not an executed workflow.'},...messages];
 }
 export async function* providerEvents(stream){
  const reader=stream.getReader(),decoder=new TextDecoder();
@@ -143,7 +148,7 @@ export function nativeChatRouter(){
    const history=locked.rows[0].messages;
    if(!Array.isArray(history)||history.length>=100)return fail(res,409,'CONVERSATION_LIMIT_START_NEW_CHAT');
    let context;try{context=await workspaceContext(owner,locked.rows[0].project_id,locked.rows[0].agent_id,input)}catch(e){return fail(res,409,/^(AGENT_NOT_FOUND|PROJECT_NOT_FOUND|AGENT_CONFIG_CHANGED|AGENT_PROJECT_MISMATCH|INVALID_CONTEXT)$/.test(e.message)?e.message:'CONTEXT_UNAVAILABLE')}
-   const messages=[...context.messages,...history.slice(-24).map(({role,content})=>({role,content})),{role:'user',content:input.prompt}];
+   const messages=planningMessages([...context.messages,...history.slice(-24).map(({role,content})=>({role,content})),{role:'user',content:input.prompt}],input.mode);
    const managed=input.provider==='managed';
    const endpoint=managed?MANAGED_ENDPOINT:PROVIDERS[input.provider];
    let lane='customer';if(managed){try{lane=await managedLane(req)}catch{return fail(res,401,'ACCEPTANCE_IDENTITY_INVALID')}}
@@ -167,7 +172,7 @@ export function nativeChatRouter(){
    }
    if(!answer.trim())throw Error('EMPTY_PROVIDER_RESPONSE');
    if(signal.aborted)throw Error('CANCELLED');
-   const next=[...history,{role:'user',content:input.prompt},{role:'assistant',content:answer,provider:input.provider,model:input.model,observed_model:observedModel||transport?.model||null,actual_provider:transport?.provider||input.provider,usage,tools:augmented.receipts,context:{agent:context.agent,project:context.project,documents:context.documents,retrieval:context.retrieval}}];
+   const next=[...history,{role:'user',content:input.prompt,...(input.mode?{mode:input.mode}:{})},{role:'assistant',content:answer,...(input.mode?{mode:input.mode,planning_sources:input.source||'none'}:{}),provider:input.provider,model:input.model,observed_model:observedModel||transport?.model||null,actual_provider:transport?.provider||input.provider,usage,tools:augmented.receipts,context:{agent:context.agent,project:context.project,documents:context.documents,retrieval:context.retrieval}}];
    const saved=await q("UPDATE chat_conversations SET messages=$4::jsonb,title=CASE WHEN title='New conversation' THEN $5 ELSE title END,updated_at=now(),run_id=NULL,running_until=NULL WHERE id=$1 AND owner_id=$2 AND run_id=$3 RETURNING id",[id,owner,run,JSON.stringify(next),input.prompt.slice(0,80)]);
    if(!saved.rowCount)throw Error('SAVE_FAILED');
    if(managed)observeManagedProvider('inference_succeeded');
