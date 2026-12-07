@@ -9,5 +9,5 @@ export async function runAgentOperation({product,operation,args,fetcher=fetch}){
  // This invokes public research/draft endpoints, not external send or payment.
  const r=await fetcher(origins[product]+'/api/run',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({tool:operation,arguments:args}),signal:AbortSignal.timeout(25000)});
  if(!r.ok)throw Error('AGENT_UPSTREAM_'+r.status);
- const data=await r.json();if(!data||typeof data!=='object'||JSON.stringify(data).length>500000)throw Error('INVALID_AGENT_RESPONSE');return data;
+ const data=await r.json();if(!data||typeof data!=='object'||Array.isArray(data)||data.ok===false||data.error||data.isError===true||JSON.stringify(data).length>500000)throw Error('INVALID_AGENT_RESPONSE');return data;
 }
