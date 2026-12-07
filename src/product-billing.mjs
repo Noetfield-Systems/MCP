@@ -67,7 +67,10 @@ export async function openAgentSessions(stripe,customer,catalog){
  for(let page=0;page<20;page++){
   const data=await stripe.checkout.sessions.list({customer,status:'open',limit:100,...(cursor?{starting_after:cursor}:{})},{timeout:10000});
   if(!Array.isArray(data.data))throw Error('Invalid checkout list');
-  for(const s of data.data){const plan=s.metadata?.foundry_agent_plan;if(s.mode==='subscription'&&Object.hasOwn(catalog,plan))result.push({session:s,plan})}
+  for(const s of data.data){let plan=s.metadata?.foundry_agent_plan;if(s.mode!=='subscription')continue;
+   // Recognize a pre-upgrade Foundry session only by its actual line item, not email or metadata guessing.
+   if(!plan&&catalog['foundry-pro']&&stripe.checkout.sessions.listLineItems){const items=await stripe.checkout.sessions.listLineItems(s.id,{limit:100},{timeout:10000});if(items.has_more)throw Error('Incomplete checkout line items');if(priceIds(items).includes(catalog['foundry-pro']))plan='foundry-pro';}
+   if(Object.hasOwn(catalog,plan))result.push({session:s,plan});}
   if(!data.has_more)return result;
   cursor=data.data.at(-1)?.id;if(!cursor)throw Error('Incomplete checkout list');
  }
@@ -78,8 +81,10 @@ export async function agentPortal(stripe,customer,base){
  const s=await stripe.billingPortal.sessions.create({customer,return_url:base+'/agent-billing'},{timeout:10000});
  if(!s.url)throw Error('PORTAL_UNAVAILABLE');return {url:s.url};
 }
-export async function agentCheckout(pool,stripe,user,plan,catalog,base){
- if(!catalog||!Object.hasOwn(catalog,plan))throw Error('Invalid or unavailable plan');
+export async function agentCheckout(pool,stripe,user,plan,catalog,base,{foundry=false,foundryPrice=null}={}){
+ if(!catalog||!Object.hasOwn(catalog,plan)||foundry!== (plan==='foundry-pro'))throw Error('Invalid or unavailable plan');
+ const scopeCatalog=foundryPrice?{...catalog,'foundry-pro':foundryPrice}:catalog;
+ const returnPath=foundry?'/?billing=':'/agent-billing?agent_billing=';
  const db=await pool.connect();let locked=false,inTransaction=false;
  try{
   // One session-level lock spans durable attempt reservation and the remote call.
@@ -95,18 +100,23 @@ export async function agentCheckout(pool,stripe,user,plan,catalog,base){
   }
   const subscriptions=await allCustomerSubscriptions(stripe,customer);
   const overlaps=subscriptions.some(s=>!['canceled','incomplete_expired'].includes(s.status)&&priceIds(s.items).some(id=>{
-   const old=Object.keys(catalog).find(k=>catalog[k]===id);return old&&overlapsPlan(old,plan);
+   const old=Object.keys(scopeCatalog).find(k=>scopeCatalog[k]===id);return old&&overlapsPlan(old,plan);
   }));
   const conflict=code=>{const e=Error(code);e.code=code;throw e};
   if(overlaps)conflict('EXISTING_SUBSCRIPTION');
-  const open=await openAgentSessions(stripe,customer,catalog);
+  const open=await openAgentSessions(stripe,customer,scopeCatalog);
   const matching=open.find(x=>x.plan===plan);
   if(matching?.session.url){await db.query('UPDATE agent_checkout_attempts SET session_id=$1 WHERE account_id=$2 AND id::text=$3 AND session_id IS NULL',[matching.session.id,user.id,matching.session.metadata?.foundry_checkout_attempt||'']);await db.query('COMMIT');inTransaction=false;return {url:matching.session.url,checkout_session_id:matching.session.id,reused:true}}
   if(open.some(x=>overlapsPlan(x.plan,plan)))conflict('PENDING_CHECKOUT');
   // A stable attempt survives lost responses. Unknown attempts are never blindly
   // recreated after the Stripe idempotency retention window.
   const previous=(await db.query('SELECT * FROM agent_checkout_attempts WHERE account_id=$1 ORDER BY created_at DESC',[user.id])).rows;
-  const pending=previous.find(x=>overlapsPlan(x.plan,plan)&&!x.session_id);
+  // Resolve old ambiguous attempts only after Stripe confirms no matching open session or live subscription.
+  // An attempt beyond 25 hours cannot have a default 24-hour open session still valid.
+  for(const x of previous.filter(x=>!x.session_id&&!x.resolved_at&&overlapsPlan(x.plan,plan)&&Date.now()-new Date(x.created_at).getTime()>25*3600000)){
+   await db.query('UPDATE agent_checkout_attempts SET resolved_at=now() WHERE id=$1 AND account_id=$2 AND session_id IS NULL',[x.id,user.id]);x.resolved_at=true;
+  }
+  const pending=previous.find(x=>overlapsPlan(x.plan,plan)&&!x.session_id&&!x.resolved_at);
   let attempt;
   if(pending){
    if(pending.plan!==plan||Date.now()-new Date(pending.created_at).getTime()>20*3600000)conflict('PENDING_CHECKOUT');
@@ -115,7 +125,7 @@ export async function agentCheckout(pool,stripe,user,plan,catalog,base){
    attempt=(await db.query('INSERT INTO agent_checkout_attempts(account_id,plan) VALUES($1,$2) RETURNING id',[user.id,plan])).rows[0].id;
   }
   await db.query('COMMIT');inTransaction=false;
-  const session=await stripe.checkout.sessions.create({customer,mode:'subscription',line_items:[{price:catalog[plan],quantity:1}],client_reference_id:user.id,metadata:{foundry_agent_plan:plan,foundry_checkout_attempt:attempt},subscription_data:{metadata:{foundry_agent_plan:plan}},success_url:base+'/agent-billing?agent_billing=success',cancel_url:base+'/agent-billing?agent_billing=cancel'},{idempotencyKey:'foundry-agent-checkout-'+attempt,timeout:10000});
+  const session=await stripe.checkout.sessions.create({customer,mode:'subscription',line_items:[{price:catalog[plan],quantity:1}],client_reference_id:user.id,metadata:{foundry_agent_plan:plan,foundry_checkout_attempt:attempt},subscription_data:{metadata:{foundry_agent_plan:plan}},success_url:base+returnPath+'success',cancel_url:base+returnPath+'cancel'},{idempotencyKey:'foundry-agent-checkout-'+attempt,timeout:10000});
   if(!session.id||!session.url)throw Error('Invalid checkout session');
   await db.query('UPDATE agent_checkout_attempts SET session_id=$1 WHERE id=$2 AND account_id=$3',[session.id,attempt,user.id]);
   return {url:session.url,checkout_session_id:session.id,reused:!!pending};
