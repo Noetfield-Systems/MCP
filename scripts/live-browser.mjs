@@ -111,7 +111,7 @@ try{
  // This reads the four published checkout destinations; it does not create a checkout or charge.
  const commerceBase='https://mcp.noetfield.com';
  const commerceExpected=[
-  ['shopify_token_review','shopify-auth-assessment','USD',49000,'https://buy.stripe.com/28E9AU6v6ci84ie7iY1Nu0k','US$490'],
+  ['shopify_token_review','shopify-auth-assessment','USD',29900,'https://mcp.noetfield.com/?service=custom&offer=shopify-auth-assessment#implementation','US$299'],
   ['shopify_token_review','shopify-auth-assessment','CAD',69000,'https://buy.stripe.com/9B64gAf1Cfuk3ea9r61Nu0m','CA$690'],
   ['gadget_dependency_review','gadget-assessment','USD',75000,'https://buy.stripe.com/9B6eVebPq5TKcOKbze1Nu0l','US$750'],
   ['gadget_dependency_review','gadget-assessment','CAD',105000,'https://buy.stripe.com/28EcN6cTugyoaGCfPu1Nu0n','CA$1,050']
@@ -157,7 +157,7 @@ try{
  }
  const badCommerce=await page.request.post(commerceBase+'/api/agent-commerce/recommend',{data:{commerce_problem:'unknown',currency:'USD'}});
  assert.equal(badCommerce.status(),400,'invalid commercial recommendation rejected');
- console.log('COMMERCE_CANONICAL_READBACK_PASS '+JSON.stringify({offers:2,checkout_handoffs:4,viewports:[1440,390],catalog:true,recommendation:true,discovery:true,hosted_checkout_opened:false,payment_collected:false}));
+ console.log('COMMERCE_CANONICAL_READBACK_PASS '+JSON.stringify({offers:2,checkout_handoffs:3,scope_handoffs:1,viewports:[1440,390],catalog:true,recommendation:true,discovery:true,hosted_checkout_opened:false,payment_collected:false}));
  // Commission C: deployed generated bundle and functional CSP-safe browser interaction.
  await page.goto(base+'/connect',{waitUntil:'domcontentloaded',timeout:20000});
  await page.locator('a[href="/agent-kit/connect.html"]').click();
