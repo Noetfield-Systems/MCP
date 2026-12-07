@@ -28,3 +28,5 @@ test('explicit plan mode preserves evidence context without granting execution a
  assert.equal(planningMessages(messages,'chat'),messages);
  const plan=planningMessages(messages,'plan');assert.deepEqual(plan.slice(1),messages);assert.match(plan[0].content,/planning candidate, not an executed workflow/);assert.match(plan[0].content,/verification criteria/);
 });
+
+test('Hugging Face customer-funded chat input supports the existing inference path',()=>{const x=validateTurn({provider:'huggingface',model:'Qwen/Qwen3.5-9B',prompt:'test',source:'none'});assert.equal(x.provider,'huggingface');assert.equal(x.model,'Qwen/Qwen3.5-9B');});
