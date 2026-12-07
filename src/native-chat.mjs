@@ -1,6 +1,7 @@
 import express from 'express';
 import {randomUUID} from 'node:crypto';
 import {q,requireAuth} from './db.mjs';
+import {planContract,reviewNativePlan} from './native-plan-review.mjs';
 import {augmentChat,validChatSource} from './chat-tools.mjs';
 import {MANAGED_MODEL,MANAGED_ENDPOINT,managedCredential,createManagedTransport,managedLane,managedRoutes,managedStatus,managedQuota,managedLimitResponse,reserveManagedTurn,managedContextAllowed,observeManagedProvider,classifyManagedProviderStatus} from './managed-inference.mjs';
 import {validId,workspaceContext} from './workspace-assets.mjs';
@@ -45,7 +46,7 @@ export function validateTurn(body){
 }
 export function planningMessages(messages,mode){
  if(mode!=='plan')return messages;
- return [{role:'system',content:'PLAN MODE: Investigate selected authorized sources and existing project knowledge before proposing changes. Produce a concise reviewable Markdown plan: objective and measurable outcome; observed evidence and exact source references; missing facts or assumptions; ordered steps with dependencies, parallelizable work, implementation targets and verification criteria. Reuse existing systems and preserve completed work. If evidence is missing, label it; do not fabricate observations, claim execution, or issue permissions. Do not ask routine questions when a reasonable stated assumption suffices. This is a planning candidate, not an executed workflow.'},...messages];
+ return [{role:'system',content:'PLAN MODE: Investigate selected authorized sources and existing project knowledge before proposing changes. Produce a concise reviewable Markdown plan: objective and measurable outcome; observed evidence and exact source references; missing facts or assumptions; ordered steps with dependencies, parallelizable work, implementation targets and verification criteria. Reuse existing systems and preserve completed work. If evidence is missing, label it; do not fabricate observations, claim execution, or issue permissions. Do not ask routine questions when a reasonable stated assumption suffices. This is a planning candidate, not an executed workflow. '+planContract},...messages];
 }
 export async function* providerEvents(stream){
  const reader=stream.getReader(),decoder=new TextDecoder();
@@ -154,7 +155,7 @@ export function nativeChatRouter(){
    let lane='customer';if(managed){try{lane=await managedLane(req)}catch{return fail(res,401,'ACCEPTANCE_IDENTITY_INVALID')}}
    const transport=managed?createManagedTransport(process.env,fetch,lane):null;const request=transport?transport.request:fetch;
    if(managed){if(!managedContextAllowed(messages))return fail(res,413,'MANAGED_CONTEXT_LIMIT');try{await reserveManagedTurn(owner,undefined,lane,managedRoutes()[0]?.provider==='fabric')}catch(e){if(e.message==='MANAGED_DAILY_LIMIT')return managedLimitResponse(res,owner,lane,managedRoutes()[0]?.provider==='fabric');throw e;}}
-   const augmented=await augmentChat({owner,source:input.source,messages,endpoint,key:input.key,model:input.model,signal,request,maxRounds:managed?2:4});
+   const augmented=await augmentChat({owner,source:input.source,messages,endpoint,key:input.key,model:input.model,signal,request,maxRounds:managed?2:4,planEvidence:input.mode==='plan'});
    const upstream=await request(endpoint,{method:'POST',redirect:'error',signal,headers:{'Authorization':'Bearer '+input.key,'Content-Type':'application/json'},body:JSON.stringify({model:input.model,messages:augmented.messages,stream:true,max_tokens:managed?1024:2048})});
    if(!upstream.ok){await upstream.body?.cancel();if(managed)observeManagedProvider(classifyManagedProviderStatus(upstream.status));console.warn(JSON.stringify({event:'chat_provider_failure',provider:input.provider,status:upstream.status}));return fail(res,502,'PROVIDER_HTTP_'+upstream.status);}
    if(!upstream.body||!upstream.headers.get('content-type')?.includes('text/event-stream')){await upstream.body?.cancel();return fail(res,502,'PROVIDER_STREAM_UNAVAILABLE');}
@@ -172,7 +173,8 @@ export function nativeChatRouter(){
    }
    if(!answer.trim())throw Error('EMPTY_PROVIDER_RESPONSE');
    if(signal.aborted)throw Error('CANCELLED');
-   const next=[...history,{role:'user',content:input.prompt,...(input.mode?{mode:input.mode}:{})},{role:'assistant',content:answer,...(input.mode?{mode:input.mode,planning_sources:input.source||'none'}:{}),provider:input.provider,model:input.model,observed_model:observedModel||transport?.model||null,actual_provider:transport?.provider||input.provider,usage,tools:augmented.receipts,context:{agent:context.agent,project:context.project,documents:context.documents,retrieval:context.retrieval}}];
+   const planningReview=input.mode==='plan'?reviewNativePlan({answer,objective:input.prompt,receipts:augmented.receipts,prior:history.filter(m=>m.role==='assistant'&&m.mode==='plan').at(-1)?.planning_review}):null;
+   const next=[...history,{role:'user',content:input.prompt,...(input.mode?{mode:input.mode}:{})},{role:'assistant',content:answer,...(input.mode?{mode:input.mode,planning_sources:input.source||'none',planning_review:planningReview}:{}),provider:input.provider,model:input.model,observed_model:observedModel||transport?.model||null,actual_provider:transport?.provider||input.provider,usage,tools:augmented.receipts,context:{agent:context.agent,project:context.project,documents:context.documents,retrieval:context.retrieval}}];
    const saved=await q("UPDATE chat_conversations SET messages=$4::jsonb,title=CASE WHEN title='New conversation' THEN $5 ELSE title END,updated_at=now(),run_id=NULL,running_until=NULL WHERE id=$1 AND owner_id=$2 AND run_id=$3 RETURNING id",[id,owner,run,JSON.stringify(next),input.prompt.slice(0,80)]);
    if(!saved.rowCount)throw Error('SAVE_FAILED');
    if(managed)observeManagedProvider('inference_succeeded');
