@@ -155,7 +155,7 @@ export function nativeChatRouter(){
    let lane='customer';if(managed){try{lane=await managedLane(req)}catch{return fail(res,401,'ACCEPTANCE_IDENTITY_INVALID')}}
    const transport=managed?createManagedTransport(process.env,fetch,lane):null;const request=transport?transport.request:fetch;
    if(managed){if(!managedContextAllowed(messages))return fail(res,413,'MANAGED_CONTEXT_LIMIT');try{await reserveManagedTurn(owner,undefined,lane,managedRoutes()[0]?.provider==='fabric')}catch(e){if(e.message==='MANAGED_DAILY_LIMIT')return managedLimitResponse(res,owner,lane,managedRoutes()[0]?.provider==='fabric');throw e;}}
-   const augmented=await augmentChat({owner,source:input.source,messages,endpoint,key:input.key,model:input.model,signal,request,maxRounds:managed?2:4,planEvidence:input.mode==='plan'});
+   const augmented=await augmentChat({owner,source:input.source,messages,endpoint,key:input.key,model:input.model,signal,request,maxRounds:managed?2:4,planEvidence:input.mode==='plan',explicitPrompt:input.prompt});
    const upstream=await request(endpoint,{method:'POST',redirect:'error',signal,headers:{'Authorization':'Bearer '+input.key,'Content-Type':'application/json'},body:JSON.stringify({model:input.model,messages:augmented.messages,stream:true,max_tokens:managed?1024:2048})});
    if(!upstream.ok){await upstream.body?.cancel();if(managed)observeManagedProvider(classifyManagedProviderStatus(upstream.status));console.warn(JSON.stringify({event:'chat_provider_failure',provider:input.provider,status:upstream.status}));return fail(res,502,'PROVIDER_HTTP_'+upstream.status);}
    if(!upstream.body||!upstream.headers.get('content-type')?.includes('text/event-stream')){await upstream.body?.cancel();return fail(res,502,'PROVIDER_STREAM_UNAVAILABLE');}
@@ -182,7 +182,7 @@ export function nativeChatRouter(){
   }catch(e){
    if(input.provider==='managed'){const http=/^TOOL_MODEL_HTTP_(\d+)$/.exec(String(e?.message));if(http)observeManagedProvider(classifyManagedProviderStatus(Number(http[1])));}
    if(input.provider==='managed')console.warn(JSON.stringify({event:'managed_chat_failure',code:/^[A-Z][A-Z0-9_]{2,100}$/.test(String(e?.message))?e.message:'MANAGED_OPERATION_FAILED'}));
-   if(!res.destroyed){if(res.headersSent){event('error',{error:'CHAT_INTERRUPTED_NOT_SAVED'});res.end()}else fail(res,502,/^(TOOL_MODEL_HTTP_[0-9]+|NO_READ_TOOLS_AVAILABLE|GOOGLE_[A-Z0-9_]+|JUDGEME_[A-Z0-9_]+|INVALID_TOOL_CALL|INVALID_TOOL_ARGUMENTS|TOOL_CALL_LIMIT)$/.test(e.message)?e.message:'PROVIDER_OR_CHAT_UNAVAILABLE');}
+   if(!res.destroyed){if(res.headersSent){event('error',{error:'CHAT_INTERRUPTED_NOT_SAVED'});res.end()}else fail(res,502,/^(TOOL_MODEL_HTTP_[0-9]+|NO_READ_TOOLS_AVAILABLE|GOOGLE_[A-Z0-9_]+|JUDGEME_[A-Z0-9_]+|INVALID_TOOL_CALL|INVALID_TOOL_ARGUMENTS|INVALID_TOOL_SOURCE|TOOL_CALL_LIMIT)$/.test(e.message)?e.message:'PROVIDER_OR_CHAT_UNAVAILABLE');}
   }finally{
    res.off('close',onClose);
    await q('UPDATE chat_conversations SET run_id=NULL,running_until=NULL WHERE id=$1 AND owner_id=$2 AND run_id=$3',[id,owner,run]).catch(()=>{});

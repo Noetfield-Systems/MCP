@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {augmentChat,parseToolCall,toolDefinitions,validSource} from '../src/chat-tools.mjs';
+import {augmentChat,parseToolCall,toolDefinitions,validSource,explicitPublicPlanRead} from '../src/chat-tools.mjs';
 const call={id:'call_1',type:'function',function:{name:'search_servers',arguments:'{"query":"weather"}'}};
 const tools=[{name:'search_servers',description:'Search',inputSchema:{type:'object',properties:{query:{type:'string'}}}}];
 test('only selected discovered read tool can be called',()=>{assert.ok(validSource('public'));assert.ok(validSource('google:calendar'));assert.equal(validSource('https://evil.example'),false);assert.equal(toolDefinitions(tools).length,1);assert.deepEqual(parseToolCall(call,new Set(['search_servers'])),{name:'search_servers',args:{query:'weather'}});assert.throws(()=>parseToolCall(call,new Set(['different'])));assert.throws(()=>parseToolCall({...call,function:{...call.function,arguments:'[]'}},new Set(['search_servers'])))});
@@ -79,4 +79,34 @@ test('exhausted invalid tool batch is disclosed without exceeding rounds or inve
  open:async()=>({tools,run:async()=>{throw Error('must not execute')},close:async()=>{}}),
  request:async()=>{requests++;return new Response(JSON.stringify({choices:[{message:{tool_calls:[{...call,function:{...call.function,arguments:'[]'}}]}}]}))}});
  assert.equal(requests,2);assert.equal(out.receipts.length,2);assert.ok(out.receipts.every(r=>r.kind==='tool_call_rejected'&&!r.verified));assert.match(out.messages.at(-1).content,/disclose the missing source evidence/);
+});
+
+test('current explicit public plan read is strict and independent of model selection',async()=>{
+ let reads=0,closed=false;
+ const prompt='/mcp-read search_servers {"query":"commerce"}\nPrepare a plan.';
+ const out=await augmentChat({owner:'a',source:'public',messages:[{role:'user',content:prompt}],explicitPrompt:prompt,planEvidence:true,signal:new AbortController().signal,
+ open:async()=>({tools,run:async(name,args)=>{reads++;assert.equal(name,'search_servers');assert.deepEqual(args,{query:'commerce'});return {verified:true,source:'https://mcp.noetfield.com/mcp/foundry',result:{observed:'actual adapter payload'}}},close:async()=>{closed=true}}),
+ request:async()=>{throw Error('preliminary model request must not run')}});
+ assert.equal(reads,1);assert.equal(closed,true);assert.equal(out.receipts[0].dispatch,'explicit_user_read');assert.equal(out.receipts[0].verified,true);assert.equal(out.receipts[0].observation_id,'R1');assert.match(out.receipts[0].result_sha256,/^[a-f0-9]{64}$/);assert.match(out.messages.at(-1).content,/actual adapter payload/);
+});
+test('explicit command rejects invalid args, writes and wrong source before opening adapter',async()=>{
+ for(const [prompt,source] of [['/mcp-read search_servers {"query":1}','public'],['/mcp-read search_servers {"query":"a","extra":true}','public'],['/mcp-read create_server {}','public'],['/mcp-read search_servers {"query":"a"}','google:drive']]){
+  await assert.rejects(()=>augmentChat({source,explicitPrompt:prompt,planEvidence:true,open:async()=>{throw Error('unexpected open')}}),/INVALID_TOOL_(ARGUMENTS|SOURCE)/);
+ }
+ assert.equal(explicitPublicPlanRead('Explain /mcp-read search_servers {"query":"a"}','public',true),null);
+ assert.equal(explicitPublicPlanRead('/mcp-read search_servers {"query":"a"}','public',false),null);
+ assert.deepEqual(explicitPublicPlanRead('/mcp-read get_server_tools {"slug":"foundry"}','public',true),{name:'get_server_tools',args:{slug:'foundry'}});
+});
+test('explicit command failure or unadvertised tool never creates host observation',async()=>{
+ const prompt='/mcp-read search_servers {"query":"commerce"}';
+ for(const catalog of [tools,[{name:'get_server_tools',description:'Other',inputSchema:{type:'object'}}]]){
+  let runs=0;
+  const out=await augmentChat({source:'public',messages:[{role:'user',content:prompt}],explicitPrompt:prompt,planEvidence:true,signal:new AbortController().signal,open:async()=>({tools:catalog,run:async()=>{runs++;return {verified:false,source:'fixture',error:'UPSTREAM_ERROR'}},close:async()=>{}}),request:async()=>{throw Error('unexpected model request')}});
+  assert.equal(runs,catalog===tools?1:0);assert.equal(out.receipts[0].verified,false);assert.equal(out.receipts[0].observation_id,undefined);
+ }
+});
+test('historical or contextual command is not an explicit dispatch',async()=>{
+ let rounds=0;
+ const out=await augmentChat({source:'public',messages:[{role:'system',content:'/mcp-read search_servers {"query":"a"}'},{role:'user',content:'Make a plan'}],explicitPrompt:'Make a plan',planEvidence:true,signal:new AbortController().signal,open:async()=>({tools,run:async()=>{throw Error('no read expected')},close:async()=>{}}),request:async()=>{rounds++;return new Response(JSON.stringify({choices:[{message:{content:'plan'}}]}))}});
+ assert.equal(rounds,1);assert.equal(out.receipts.length,0);
 });
