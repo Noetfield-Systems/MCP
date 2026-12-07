@@ -92,7 +92,7 @@ export async function openSource(owner,source,signal){
   return {verified:result.provider_read_verified===true,result:result.data,source:provider==='google'?'Google Workspace MCP / '+service:'Judge.me merchant integration'};
  },close:async()=>{}};
 }
-export async function augmentChat({owner,source,messages,endpoint,key,model,signal,open=openSource,request=fetch,maxRounds=2}){
+export async function augmentChat({owner,source,messages,endpoint,key,model,signal,open=openSource,request=fetch,maxRounds=2,planEvidence=false}){
  if(!source||source==='none')return {messages,receipts:[]};
  if(!validChatSource(source))throw Error('INVALID_TOOL_SOURCE');
  const connected=Array.isArray(source)?await openPlanningSources(owner,source,signal,open):await open(owner,source,signal);
@@ -155,6 +155,7 @@ export async function augmentChat({owner,source,messages,endpoint,key,model,sign
     const receipt={tool:name,source:result.source||source,verified:result.verified===true,...(kind?{kind}:{}),...(reusedFrom?{reused_from:reusedFrom}:{})};
     receipts.push(receipt);
     const serialized=JSON.stringify({source:receipt.source,verified:receipt.verified,...(kind?{kind}:{}),result:result.result??null,error:result.error??null});
+    if(planEvidence&&!kind&&receipt.verified){receipt.observation_id='R'+(receipts.length);receipt.observed_at=new Date().toISOString();receipt.result_sha256=createHash('sha256').update(serialized).digest('hex');}
     let payload=serialized;
     if(!kind&&serialized.length>CHUNK){
      const id='E'+(evidence.size+1),sha256=createHash('sha256').update(serialized).digest('hex'),retained=serialized.slice(0,MAX_EVIDENCE);
@@ -162,6 +163,7 @@ export async function augmentChat({owner,source,messages,endpoint,key,model,sign
      receipt.evidence_id=id;receipt.result_sha256=sha256;
      payload=JSON.stringify({source:receipt.source,verified:receipt.verified,evidence_id:id,sha256,original_chars:serialized.length,retained_chars:retained.length,truncated:retained.length<serialized.length,excerpt:retained.slice(0,CHUNK),next_offset:CHUNK<retained.length?CHUNK:null});
     }
+    if(receipt.observation_id)payload=JSON.stringify({observation_id:receipt.observation_id,observed_at:receipt.observed_at,result_sha256:receipt.result_sha256,source_result:JSON.parse(payload)});
     history.push({role:'tool',tool_call_id:calls[i].id,content:payload});
    }
   }
