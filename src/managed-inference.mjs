@@ -17,7 +17,11 @@ export function managedRoutes(env=process.env){
 export function managedReady(env=process.env){return managedRoutes(env).length>0}
 export function managedCredential(env=process.env){const route=managedRoutes(env)[0];if(!route)throw Error('MANAGED_INFERENCE_NOT_CONFIGURED');return route.key}
 export function createManagedTransport(env=process.env,request=fetch,lane='customer'){
- const routes=managedRoutes(env);if(!routes.length)throw Error('MANAGED_INFERENCE_NOT_CONFIGURED');
+ const configured=managedRoutes(env);
+ // Expanded acceptance capacity is available exclusively on the existing
+ // budget-metered Fabric lane. Direct routes keep their original allowance.
+ const routes=lane==='acceptance'&&configured[0]?.provider==='fabric'?[configured[0]]:configured;
+ if(!routes.length)throw Error('MANAGED_INFERENCE_NOT_CONFIGURED');
  let index=0,locked=false,observedProvider=null,observedModel=null;
  return {get provider(){return observedProvider||routes[index].provider},get model(){return observedModel||routes[index].model},async request(_url,init){
   const body=JSON.parse(init.body);
@@ -79,7 +83,7 @@ export async function initManagedInference(){
 }
 function quotaPolicy(lane,fabric){
  if(!['customer','acceptance'].includes(lane))throw Error('INVALID_MANAGED_LANE');
- return {table:lane==='acceptance'?'chat_managed_acceptance_daily':fabric?'chat_managed_fabric_daily':'chat_managed_daily',globalLimit:lane==='acceptance'?4:MANAGED_DAILY_TURNS,ownerLimit:lane==='acceptance'?1:MANAGED_ACCOUNT_DAILY_TURNS};
+ return {table:lane==='acceptance'?'chat_managed_acceptance_daily':fabric?'chat_managed_fabric_daily':'chat_managed_daily',globalLimit:lane==='acceptance'?(fabric?16:4):MANAGED_DAILY_TURNS,ownerLimit:lane==='acceptance'?1:MANAGED_ACCOUNT_DAILY_TURNS};
 }
 // Read-only advisory snapshot; admission remains atomic in reserveManagedTurn.
 export async function managedQuota(owner,query=q,lane='customer',fabric=false,now=Date.now()){
