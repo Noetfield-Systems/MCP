@@ -4,11 +4,12 @@ import {createServer} from 'node:http';
 import path from 'node:path';
 import {chromium} from 'playwright';
 import {pdfFixture,docxFixture} from './knowledge-fixtures.mjs';
+import {providerCatalog} from '../src/provider-starters.mjs';
 const routes=['/','/solutions','/providers','/readiness','/blueprints','/web3','/collaborate','/marketplace','/channel','/agency','/launch','/passport','/doctor','/lab','/connect','/developers','/team','/oauth','/operator','/order','/privacy','/commerce','/account.html','/judgeme.html','/email-auth.html','/google-workspace','/workspace','/design-system','/chat','/workspace-assets','/workflows','/explore','/signin'];
 let server,base=process.env.FOUNDRY_BASE_URL;
 if(!base){
  const dir=path.resolve('public'),mime={'.html':'text/html','.css':'text/css','.js':'application/javascript','.mjs':'application/javascript','.json':'application/json','.svg':'image/svg+xml','.png':'image/png'};
- server=createServer(async(req,res)=>{try{const u=new URL(req.url,'http://localhost');if(u.pathname.startsWith('/api/')||u.pathname==='/healthz'){res.writeHead(503,{'Content-Type':'application/json'});res.end('{"error":"STATIC_VISUAL_QA_NO_BACKEND"}');return}let file=path.resolve(dir,'.'+decodeURIComponent(u.pathname));if(file!==dir&&!file.startsWith(dir+path.sep))throw Error();if(file===dir)file=path.join(dir,'index.html');else if(!path.extname(file))file+='.html';const data=await readFile(file);res.writeHead(200,{'Content-Type':mime[path.extname(file)]||'application/octet-stream'});res.end(data)}catch{res.writeHead(404);res.end('Not found')}});
+ server=createServer(async(req,res)=>{try{const u=new URL(req.url,'http://localhost');if(u.pathname==='/api/provider-templates'){res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({providers:providerCatalog(),credential_encryption_ready:false}));return}if(u.pathname.startsWith('/api/')||u.pathname==='/healthz'){res.writeHead(503,{'Content-Type':'application/json'});res.end('{"error":"STATIC_VISUAL_QA_NO_BACKEND"}');return}let file=path.resolve(dir,'.'+decodeURIComponent(u.pathname));if(file!==dir&&!file.startsWith(dir+path.sep))throw Error();if(file===dir)file=path.join(dir,'index.html');else if(!path.extname(file))file+='.html';const data=await readFile(file);res.writeHead(200,{'Content-Type':mime[path.extname(file)]||'application/octet-stream'});res.end(data)}catch{res.writeHead(404);res.end('Not found')}});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));base='http://127.0.0.1:'+server.address().port;
 }
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
