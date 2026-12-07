@@ -66,3 +66,17 @@ test('query discovery reaches tools outside initial compact catalog and pages ac
  return new Response(JSON.stringify({choices:[{message:calls?{tool_calls:calls}:{content:'done'}}]}))}});
  assert.equal(reads,1);assert.equal(rounds,4);assert.equal(out.receipts[0].verified,false);assert.equal(out.receipts[1].verified,true);assert.equal(out.receipts[1].evidence_id,'E1');assert.equal(out.receipts[2].kind,'evidence_page');assert.equal(out.receipts[2].verified,false);
 });
+
+test('malformed provider call batch never executes and next existing round can recover',async()=>{
+ let runs=0,round=0;
+ const out=await augmentChat({owner:'a',source:'public',messages:[{role:'user',content:'Find weather'}],endpoint:'https://fixture.test',key:'fixture',model:'fixture',signal:new AbortController().signal,maxRounds:2,
+ open:async()=>({tools,run:async(name,args)=>{runs++;assert.equal(name,'search_servers');assert.equal(args.query,'weather');return {verified:true,source:'fixture',result:{observed:'weather'}}},close:async()=>{}}),
+ request:async(_,opt)=>{round++;const b=JSON.parse(opt.body);if(round===2){assert.match(b.messages.at(-1).content,/rejected without execution/);assert.ok(!b.messages.some(m=>m.tool_calls));}return new Response(JSON.stringify({choices:[{message:{tool_calls:round===1?[call,{...call,id:'bad',function:{name:'unauthorized_write',arguments:'{}'}}]:[call]}}]}))}});
+ assert.equal(runs,1);assert.equal(round,2);assert.equal(out.receipts[0].kind,'tool_call_rejected');assert.equal(out.receipts[0].verified,false);assert.equal(out.receipts[1].verified,true);
+});
+test('exhausted invalid tool batch is disclosed without exceeding rounds or inventing reads',async()=>{
+ let requests=0;const out=await augmentChat({owner:'a',source:'public',messages:[],endpoint:'https://fixture.test',model:'fixture',key:'fixture',signal:new AbortController().signal,maxRounds:2,
+ open:async()=>({tools,run:async()=>{throw Error('must not execute')},close:async()=>{}}),
+ request:async()=>{requests++;return new Response(JSON.stringify({choices:[{message:{tool_calls:[{...call,function:{...call.function,arguments:'[]'}}]}}]}))}});
+ assert.equal(requests,2);assert.equal(out.receipts.length,2);assert.ok(out.receipts.every(r=>r.kind==='tool_call_rejected'&&!r.verified));assert.match(out.messages.at(-1).content,/disclose the missing source evidence/);
+});
