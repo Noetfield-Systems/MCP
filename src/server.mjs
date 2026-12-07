@@ -2,6 +2,8 @@ import express from 'express';
 import {organizationRouter,initOrganizations} from './organizations.mjs';
 import {workflowRouter,initWorkflows,startWorkflowRecovery} from './native-workflows.mjs';
 import Stripe from 'stripe';
+import {AGENT_OPERATIONS,allowedAgentOperation,runAgentOperation} from './agent-product-workspace.mjs';
+import {agentCatalog,deriveAgentEntitlements,allCustomerSubscriptions,updateFoundrySubscription,agentCheckout,agentPortal,reconcileCompletedCheckout} from './product-billing.mjs';
 import {randomUUID,timingSafeEqual} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
@@ -83,7 +85,7 @@ app.get('/.well-known/openai-apps-challenge',(req,res)=>{
  return res.set('Cache-Control','no-store').type('text/plain').send(token);
 });
 app.get('/healthz',async(_req,res)=>{try{await q('SELECT 1');res.json({ok:true,product:'MCP Foundry',store:'postgres',protocol:'2026-07-28'});}catch{res.status(503).json({ok:false,error:'DATABASE_UNAVAILABLE'});}});
-app.get('/api/status',(_req,res)=>res.json({product:'MCP Foundry',protocol:'2026-07-28',features:{builder:true,openapi:true,directory:true,managed_mcp:true,billing_configured:!!(stripe&&process.env.STRIPE_PRICE_ID&&process.env.STRIPE_WEBHOOK_SECRET),custom_checkout_available:!!(stripe&&process.env.STRIPE_WEBHOOK_SECRET),published_revisions:true,private_upstream_key_configured:upstreamEncryptionReady()},deployment:{git_sha:process.env.RAILWAY_GIT_COMMIT_SHA||process.env.GIT_COMMIT_SHA||null}}));
+app.get('/api/status',(_req,res)=>res.json({product:'MCP Foundry',protocol:'2026-07-28',features:{builder:true,openapi:true,directory:true,managed_mcp:true,billing_configured:!!(stripe&&process.env.STRIPE_PRICE_ID&&process.env.STRIPE_WEBHOOK_SECRET),custom_checkout_available:!!(stripe&&process.env.STRIPE_WEBHOOK_SECRET),agent_subscription_checkout_configured:!!(stripe&&agentCatalog()&&process.env.STRIPE_WEBHOOK_SECRET&&process.env.PUBLIC_URL),published_revisions:true,private_upstream_key_configured:upstreamEncryptionReady()},deployment:{git_sha:process.env.RAILWAY_GIT_COMMIT_SHA||process.env.GIT_COMMIT_SHA||null}}));
 
 // Mount MCP endpoints BEFORE JSON body parsing. The official SDK owns HTTP content parsing.
 app.all('/mcp/google-workspace',async(req,res,next)=>{try{const p=await readKey(req.get('authorization'),workspaceOAuthResource());if(!p){res.set('WWW-Authenticate',workspaceOAuthChallenge());return j(res,401,'MCP_AUTHORIZATION_REQUIRED')}if(!explicitScope(p,'google-workspace:read')){res.set('WWW-Authenticate',workspaceOAuthChallenge()+', error="insufficient_scope"');return j(res,403,'MCP_INSUFFICIENT_SCOPE')}return googleAgentMcp(p)(req,res,next)}catch(e){next(e)}});
@@ -136,16 +138,11 @@ app.post('/api/stripe/webhook',express.raw({type:'application/json'}),async(req,
     await client.query('BEGIN');
     const done=await client.query('INSERT INTO billing_events(event_id) VALUES($1) ON CONFLICT DO NOTHING RETURNING event_id',[event.id]);
     if(done.rowCount===0){await client.query('COMMIT');return res.json({received:true,duplicate:true});}
-    if(event.type==='checkout.session.completed'){
-      const s=event.data.object;
-      if(s.mode==='subscription'&&s.customer&&s.client_reference_id){
-        await client.query('UPDATE accounts SET stripe_customer_id=$1 WHERE id=$2 AND (stripe_customer_id IS NULL OR stripe_customer_id=$1)',[s.customer,s.client_reference_id]);
-      }
+    if(event.type==='checkout.session.completed'||event.type==='checkout.session.async_payment_succeeded'){
+      await reconcileCompletedCheckout(client,stripe,event.data.object,process.env.STRIPE_PRICE_ID,agentCatalog());
     }
     if(['customer.subscription.created','customer.subscription.updated','customer.subscription.deleted'].includes(event.type)){
-      const s=event.data.object;
-      const active=event.type!=='customer.subscription.deleted'&&['active','trialing'].includes(s.status);
-      await client.query('UPDATE accounts SET plan=$1 WHERE stripe_customer_id=$2',[active?'pro':'free',s.customer]);
+      await updateFoundrySubscription(client,stripe,event,process.env.STRIPE_PRICE_ID);
     }
     await applyPilotWebhook(client,event);
     await client.query('COMMIT');return res.json({received:true});
@@ -598,10 +595,48 @@ app.post('/api/billing/checkout',auth,async(req,res)=>{
  if(!stripe||!process.env.STRIPE_PRICE_ID||!process.env.STRIPE_WEBHOOK_SECRET)return j(res,503,'BILLING_NOT_CONFIGURED');
  try{
  const base=(process.env.PUBLIC_URL||('https://'+req.get('host'))).replace(/\/$/,'');
- const customer=req.user.stripe_customer_id?{customer:req.user.stripe_customer_id}:{customer_email:req.user.email};
- const session=await stripe.checkout.sessions.create({...customer,mode:'subscription',line_items:[{price:process.env.STRIPE_PRICE_ID,quantity:1}],client_reference_id:req.user.id,success_url:base+'/?billing=success',cancel_url:base+'/?billing=cancel'});
- res.json({url:session.url,checkout_session_id:session.id});
- }catch(e){return j(res,502,'CHECKOUT_UNAVAILABLE');}
+ const origin=new URL(base);if(origin.protocol!=='https:')throw Error('Invalid public URL');
+ const catalog={...(agentCatalog()||{}),'foundry-pro':process.env.STRIPE_PRICE_ID};
+ return res.json(await agentCheckout(pool,stripe,req.user,'foundry-pro',catalog,origin.origin,{foundry:true}));
+ }catch(e){return j(res,['EXISTING_SUBSCRIPTION','PENDING_CHECKOUT'].includes(e.code)?409:502,e.code==='EXISTING_SUBSCRIPTION'?'MANAGE_EXISTING_SUBSCRIPTION':e.code==='PENDING_CHECKOUT'?'PENDING_CHECKOUT':'CHECKOUT_UNAVAILABLE');}
+});
+// Commercial agent checkout uses the existing account, Stripe and session authority.
+app.get('/api/billing/agents',auth,async(req,res)=>{
+ const catalog=agentCatalog();
+ if(!stripe||!catalog||!process.env.STRIPE_WEBHOOK_SECRET)return j(res,503,'AGENT_BILLING_NOT_CONFIGURED');
+ try{const subscriptions=req.user.stripe_customer_id?await allCustomerSubscriptions(stripe,req.user.stripe_customer_id):[];return res.json({available_plans:Object.keys(catalog),entitlements:deriveAgentEntitlements(subscriptions,catalog),source:'stripe_current_subscription_state'});}catch{return j(res,502,'AGENT_ENTITLEMENTS_UNAVAILABLE');}
+});
+app.post('/api/billing/agents/checkout',auth,async(req,res)=>{
+ const catalog=agentCatalog(),plan=req.body?.plan;
+ if(!stripe||!catalog||!process.env.STRIPE_WEBHOOK_SECRET||!process.env.PUBLIC_URL)return j(res,503,'AGENT_BILLING_NOT_CONFIGURED');
+ if(typeof plan!=='string'||!Object.hasOwn(catalog,plan))return j(res,400,'INVALID_AGENT_PLAN');
+ try{const base=new URL(process.env.PUBLIC_URL);if(base.protocol!=='https:')throw Error('Invalid public URL');return res.json(await agentCheckout(pool,stripe,req.user,plan,catalog,base.origin,{foundryPrice:process.env.STRIPE_PRICE_ID}));}catch(e){return j(res,['EXISTING_SUBSCRIPTION','PENDING_CHECKOUT'].includes(e.code)?409:502,e.code==='EXISTING_SUBSCRIPTION'?'MANAGE_EXISTING_SUBSCRIPTION':e.code==='PENDING_CHECKOUT'?'PENDING_CHECKOUT':'CHECKOUT_UNAVAILABLE');}
+});
+app.post('/api/billing/agents/portal',auth,async(req,res)=>{
+ if(!stripe||!process.env.PUBLIC_URL)return j(res,503,'AGENT_BILLING_NOT_CONFIGURED');
+ if(!req.user.stripe_customer_id)return j(res,409,'NO_BILLING_CUSTOMER');
+ try{const base=new URL(process.env.PUBLIC_URL);if(base.protocol!=='https:')throw Error('Invalid public URL');return res.json(await agentPortal(stripe,req.user.stripe_customer_id,base.origin));}catch{return j(res,502,'PORTAL_UNAVAILABLE');}
+});
+// Product workspace authorization uses current authoritative Stripe state on every paid call.
+app.get('/api/billing/agents/workspace/:product',auth,async(req,res)=>{
+ const product=req.params.product;if(!Object.hasOwn(AGENT_OPERATIONS,product))return j(res,404,'AGENT_NOT_FOUND');
+ res.set('Cache-Control','no-store');
+ const catalog=agentCatalog();if(!stripe||!catalog)return j(res,503,'AGENT_BILLING_NOT_CONFIGURED');
+ try{const access=deriveAgentEntitlements(req.user.stripe_customer_id?await allCustomerSubscriptions(stripe,req.user.stripe_customer_id):[],catalog);if(!access[product])return j(res,403,'PRODUCT_SUBSCRIPTION_REQUIRED');
+ const {rows}=await q('SELECT id,operation,status,result,created_at,completed_at FROM agent_workspace_runs WHERE account_id=$1 AND product=$2 ORDER BY created_at DESC LIMIT 20',[req.user.id,product]);
+ const usage=(await q("SELECT count(*)::int AS n FROM agent_workspace_runs WHERE account_id=$1 AND product=$2 AND status='completed' AND created_at>=date_trunc('month',now())",[req.user.id,product])).rows[0].n;
+ return res.json({product,tier:access[product],operations:AGENT_OPERATIONS[product],runs:rows,successful_calls_this_month:usage});}catch{return j(res,502,'AGENT_WORKSPACE_UNAVAILABLE');}
+});
+app.post('/api/billing/agents/workspace/:product/run',auth,async(req,res)=>{
+ const product=req.params.product,operation=req.body?.operation,args=req.body?.arguments;
+ const catalog=agentCatalog();if(!stripe||!catalog)return j(res,503,'AGENT_BILLING_NOT_CONFIGURED');
+ if(!Object.hasOwn(AGENT_OPERATIONS,product)||!AGENT_OPERATIONS[product].includes(operation)||!args||typeof args!=='object'||Array.isArray(args)||JSON.stringify(args).length>16000)return j(res,400,'INVALID_AGENT_REQUEST');
+ res.set('Cache-Control','no-store');let id;
+ try{const access=deriveAgentEntitlements(req.user.stripe_customer_id?await allCustomerSubscriptions(stripe,req.user.stripe_customer_id):[],catalog);if(!allowedAgentOperation(access,product,operation))return j(res,403,'PRODUCT_SUBSCRIPTION_REQUIRED');
+ id=(await q("INSERT INTO agent_workspace_runs(account_id,product,operation,status) VALUES($1,$2,$3,'running') RETURNING id",[req.user.id,product,operation])).rows[0].id;
+ const result=await runAgentOperation({product,operation,args});
+ await q("UPDATE agent_workspace_runs SET status='completed',result=$1::jsonb,completed_at=now() WHERE id=$2 AND account_id=$3",[JSON.stringify(result),id,req.user.id]);
+ return res.json({id,product,result});}catch(e){if(id)await q("UPDATE agent_workspace_runs SET status='failed',completed_at=now() WHERE id=$1 AND account_id=$2",[id,req.user.id]).catch(()=>{});return j(res,502,'AGENT_OPERATION_UNAVAILABLE');}
 });
 // Serve the exact, versioned official Registry manifest from one SSOT file.
 const officialRegistryManifest=JSON.parse(readFileSync(new URL('../server.json',import.meta.url),'utf8'));
