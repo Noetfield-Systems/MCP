@@ -68,8 +68,9 @@ test('public discovery text and human commerce structured data agree with native
 
 test('Shopify USD diagnostic never advertises the legacy USD 490 checkout',()=>{
  const result=recommendOffer({commerce_problem:'shopify_token_review',currency:'USD'});
- assert.equal(result.price_minor,29900);assert.equal(result.purchase_kind,'request_scope');assert.equal(result.requires_written_quote,true);
+ assert.equal(result.price_minor,29900);assert.equal(result.purchase_kind,'buyer_completed_hosted_checkout');assert.equal(result.requires_written_quote,false);
  assert.equal(result.payment_collected,false);
+ assert.equal(result.next_url,'https://buy.stripe.com/9B63cwcTu6XObKG7iY1Nu0t');
  const html=readFileSync(new URL('../public/commerce.html',import.meta.url),'utf8');
  assert.ok(!html.includes('https://buy.stripe.com/28E9AU6v6ci84ie7iY1Nu0k'));
  for(const [problem,amount] of [['shopify_token_migration',149500],['shopify_production_migration',299500],['shopify_multi_app_migration',750000]]){const r=recommendOffer({commerce_problem:problem,currency:'USD'});assert.equal(r.offer.price_from_minor,amount);assert.equal(r.purchase_kind,'request_scope');}
