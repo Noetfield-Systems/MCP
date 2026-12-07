@@ -101,7 +101,7 @@ export async function agentCheckout(pool,stripe,user,plan,catalog,base){
   if(overlaps)conflict('EXISTING_SUBSCRIPTION');
   const open=await openAgentSessions(stripe,customer,catalog);
   const matching=open.find(x=>x.plan===plan);
-  if(matching?.session.url){await db.query('UPDATE agent_checkout_attempts SET session_id=$1 WHERE account_id=$2 AND plan=$3 AND session_id IS NULL',[matching.session.id,user.id,plan]);await db.query('COMMIT');inTransaction=false;return {url:matching.session.url,checkout_session_id:matching.session.id,reused:true}}
+  if(matching?.session.url){await db.query('UPDATE agent_checkout_attempts SET session_id=$1 WHERE account_id=$2 AND id::text=$3 AND session_id IS NULL',[matching.session.id,user.id,matching.session.metadata?.foundry_checkout_attempt||'']);await db.query('COMMIT');inTransaction=false;return {url:matching.session.url,checkout_session_id:matching.session.id,reused:true}}
   if(open.some(x=>overlapsPlan(x.plan,plan)))conflict('PENDING_CHECKOUT');
   // A stable attempt survives lost responses. Unknown attempts are never blindly
   // recreated after the Stripe idempotency retention window.
@@ -115,7 +115,7 @@ export async function agentCheckout(pool,stripe,user,plan,catalog,base){
    attempt=(await db.query('INSERT INTO agent_checkout_attempts(account_id,plan) VALUES($1,$2) RETURNING id',[user.id,plan])).rows[0].id;
   }
   await db.query('COMMIT');inTransaction=false;
-  const session=await stripe.checkout.sessions.create({customer,mode:'subscription',line_items:[{price:catalog[plan],quantity:1}],client_reference_id:user.id,metadata:{foundry_agent_plan:plan},subscription_data:{metadata:{foundry_agent_plan:plan}},success_url:base+'/agent-billing?agent_billing=success',cancel_url:base+'/agent-billing?agent_billing=cancel'},{idempotencyKey:'foundry-agent-checkout-'+attempt,timeout:10000});
+  const session=await stripe.checkout.sessions.create({customer,mode:'subscription',line_items:[{price:catalog[plan],quantity:1}],client_reference_id:user.id,metadata:{foundry_agent_plan:plan,foundry_checkout_attempt:attempt},subscription_data:{metadata:{foundry_agent_plan:plan}},success_url:base+'/agent-billing?agent_billing=success',cancel_url:base+'/agent-billing?agent_billing=cancel'},{idempotencyKey:'foundry-agent-checkout-'+attempt,timeout:10000});
   if(!session.id||!session.url)throw Error('Invalid checkout session');
   await db.query('UPDATE agent_checkout_attempts SET session_id=$1 WHERE id=$2 AND account_id=$3',[session.id,attempt,user.id]);
   return {url:session.url,checkout_session_id:session.id,reused:!!pending};
