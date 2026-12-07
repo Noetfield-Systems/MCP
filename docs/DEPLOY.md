@@ -14,3 +14,6 @@
 
 ## Launch honesty
 A Github commit or CI green is code evidence; a successful Railway deployment is infrastructure evidence; a working external MCP invocation is product evidence; a signed Stripe event and processor/bank readback is revenue evidence. Every claim should say which class of evidence it actually has.
+
+## Independent Agent subscriptions
+Use the existing Stripe account and existing seven recurring Price IDs. Set `STRIPE_LEAD_STARTER_PRICE_ID`, `STRIPE_LEAD_PROFESSIONAL_PRICE_ID`, `STRIPE_LEAD_BUSINESS_PRICE_ID`, `STRIPE_SALES_STARTER_PRICE_ID`, `STRIPE_SALES_PROFESSIONAL_PRICE_ID`, `STRIPE_SALES_BUSINESS_PRICE_ID`, `STRIPE_COMBINED_PROFESSIONAL_PRICE_ID` in the authorized runtime environment. Do not substitute Foundry Pro's price, create replacement prices, or use live IDs with a test-mode key. Existing Foundry Pro credentials and customer identity must remain intact. Run signed checkout and subscription-event acceptance against an isolated Stripe test account before making a paid-access claim. Checkout success redirects are not settlement proof. The account-specific workspace uses live subscription state; all customer orders and outcomes require separate verified receipts.

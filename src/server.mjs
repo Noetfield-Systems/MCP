@@ -3,7 +3,7 @@ import {organizationRouter,initOrganizations} from './organizations.mjs';
 import {workflowRouter,initWorkflows,startWorkflowRecovery} from './native-workflows.mjs';
 import Stripe from 'stripe';
 import {AGENT_OPERATIONS,allowedAgentOperation,runAgentOperation} from './agent-product-workspace.mjs';
-import {agentCatalog,deriveAgentEntitlements,allCustomerSubscriptions,updateFoundrySubscription,agentCheckout,agentPortal} from './product-billing.mjs';
+import {agentCatalog,deriveAgentEntitlements,allCustomerSubscriptions,updateFoundrySubscription,agentCheckout,agentPortal,reconcileCompletedCheckout} from './product-billing.mjs';
 import {randomUUID,timingSafeEqual} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
@@ -136,11 +136,8 @@ app.post('/api/stripe/webhook',express.raw({type:'application/json'}),async(req,
     await client.query('BEGIN');
     const done=await client.query('INSERT INTO billing_events(event_id) VALUES($1) ON CONFLICT DO NOTHING RETURNING event_id',[event.id]);
     if(done.rowCount===0){await client.query('COMMIT');return res.json({received:true,duplicate:true});}
-    if(event.type==='checkout.session.completed'){
-      const s=event.data.object;
-      if(s.mode==='subscription'&&s.customer&&s.client_reference_id){
-        await client.query('UPDATE accounts SET stripe_customer_id=$1 WHERE id=$2 AND (stripe_customer_id IS NULL OR stripe_customer_id=$1)',[s.customer,s.client_reference_id]);
-      }
+    if(event.type==='checkout.session.completed'||event.type==='checkout.session.async_payment_succeeded'){
+      await reconcileCompletedCheckout(client,stripe,event.data.object,process.env.STRIPE_PRICE_ID,agentCatalog());
     }
     if(['customer.subscription.created','customer.subscription.updated','customer.subscription.deleted'].includes(event.type)){
       await updateFoundrySubscription(client,stripe,event,process.env.STRIPE_PRICE_ID);

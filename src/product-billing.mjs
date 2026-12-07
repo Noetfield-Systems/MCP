@@ -60,6 +60,28 @@ export async function updateFoundrySubscription(client,stripe,event,price){
  const plan=foundryPlan(await allCustomerSubscriptions(stripe,customer),price);
  await client.query('UPDATE accounts SET plan=$1 WHERE id=$2',[plan,a.rows[0].id]);return true;
 }
+// Stripe may deliver subscription.created before checkout.session.completed.
+// Bind only a real subscription in this account's recognized catalog, then
+// reconcile Foundry Pro from current provider state instead of event ordering.
+export async function reconcileCompletedCheckout(client,stripe,session,foundryPrice,catalog){
+ if(!stripe||session?.mode!=='subscription'||typeof session.customer!=='string'||typeof session.subscription!=='string'||typeof session.client_reference_id!=='string')return false;
+ const known=new Set([foundryPrice,...Object.values(catalog||{})].filter(Boolean));
+ if(!known.size)return false;
+ const account=await client.query('SELECT id,stripe_customer_id FROM accounts WHERE id::text=$1 FOR UPDATE',[session.client_reference_id]);
+ if(!account.rowCount)return false;
+ const a=account.rows[0];
+ if(a.stripe_customer_id&&a.stripe_customer_id!==session.customer)return false;
+ const subscriptions=await allCustomerSubscriptions(stripe,session.customer);
+ const sub=subscriptions.find(s=>s.id===session.subscription);
+ if(!sub)throw Error('Checkout subscription not yet visible');
+ const prices=priceIds(sub.items);
+ if(!prices.some(p=>known.has(p)))return false;
+ await client.query('UPDATE accounts SET stripe_customer_id=$1 WHERE id=$2 AND (stripe_customer_id IS NULL OR stripe_customer_id=$1)',[session.customer,a.id]);
+ if(foundryPrice&&prices.includes(foundryPrice)){
+  await client.query('UPDATE accounts SET plan=$1 WHERE id=$2',[foundryPlan(subscriptions,foundryPrice),a.id]);
+ }
+ return true;
+}
 export function planTargets(plan){return plan.startsWith('combined-')?['lead','sales']:[plan.split('-')[0]]}
 export function overlapsPlan(a,b){return planTargets(a).some(x=>planTargets(b).includes(x))}
 export async function openAgentSessions(stripe,customer,catalog){

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {agentCatalog,AGENT_PRICE_KEYS,deriveAgentEntitlements,affectsFoundry,foundryPlan,allCustomerSubscriptions,updateFoundrySubscription,openAgentSessions,agentPortal,overlapsPlan,agentCheckout} from '../src/product-billing.mjs';
+import {agentCatalog,AGENT_PRICE_KEYS,deriveAgentEntitlements,affectsFoundry,foundryPlan,allCustomerSubscriptions,updateFoundrySubscription,openAgentSessions,agentPortal,overlapsPlan,agentCheckout,reconcileCompletedCheckout} from '../src/product-billing.mjs';
 const env=Object.fromEntries(Object.values(AGENT_PRICE_KEYS).map((k,i)=>[k,'price_'+i]));env.STRIPE_PRICE_ID='price_foundry';
 const cat=agentCatalog(env);
 const sub=(price,status='active',id='sub_1')=>({id,status,collection_method:'charge_automatically',items:{data:[{price:{id:price}}],has_more:false}});
@@ -54,4 +54,24 @@ test('aged ambiguous attempt resolved only after open session and subscription r
 });
 test('pre-upgrade Foundry checkout identified from actual line items',async()=>{
  const stripe={checkout:{sessions:{list:async()=>({data:[{id:'legacy',mode:'subscription',url:'https://checkout.stripe.com/c/pay/legacy'}],has_more:false}),listLineItems:async()=>({data:[{price:{id:env.STRIPE_PRICE_ID}}],has_more:false})}}};assert.equal((await openAgentSessions(stripe,'cus_1',{'foundry-pro':env.STRIPE_PRICE_ID}))[0].plan,'foundry-pro');
+});
+
+function completedFixture({price=env.STRIPE_PRICE_ID,status='active',bound=null,subscription='sub_1'}={}){
+ const writes=[];
+ const client={query:async(sql,args)=>{if(sql.startsWith('SELECT id,stripe_customer_id'))return {rowCount:1,rows:[{id:'acc_1',stripe_customer_id:bound}]};writes.push([sql,args]);return {rowCount:1}}};
+ const stripe={subscriptions:{list:async()=>({data:[sub(price,status,subscription)],has_more:false})}};
+ return {client,stripe,writes,session:{mode:'subscription',customer:'cus_1',subscription:'sub_1',client_reference_id:'acc_1'}};
+}
+test('out-of-order Foundry checkout binds recognized customer and reconciles current Pro subscription',async()=>{
+ const f=completedFixture();
+ assert.equal(await reconcileCompletedCheckout(f.client,f.stripe,f.session,env.STRIPE_PRICE_ID,cat),true);
+ assert.equal(f.writes.length,2);assert.deepEqual(f.writes[1][1],['pro','acc_1']);
+});
+test('agent checkout binds customer without changing Foundry Pro, unknown product and conflicting account do not bind',async()=>{
+ const f=completedFixture({price:cat['lead-starter']});assert.equal(await reconcileCompletedCheckout(f.client,f.stripe,f.session,env.STRIPE_PRICE_ID,cat),true);assert.equal(f.writes.length,1);
+ for(const opt of [{price:'price_unrelated'},{bound:'cus_other'}]){const x=completedFixture(opt);assert.equal(await reconcileCompletedCheckout(x.client,x.stripe,x.session,env.STRIPE_PRICE_ID,cat),false);assert.equal(x.writes.length,0)}
+});
+test('checkout completion never grants Pro from an inactive subscription; provider visibility errors retry',async()=>{
+ const f=completedFixture({status:'incomplete'});await reconcileCompletedCheckout(f.client,f.stripe,f.session,env.STRIPE_PRICE_ID,cat);assert.deepEqual(f.writes[1][1],['free','acc_1']);
+ const x=completedFixture({subscription:'sub_other'});await assert.rejects(reconcileCompletedCheckout(x.client,x.stripe,x.session,env.STRIPE_PRICE_ID,cat),/not yet visible/);assert.equal(x.writes.length,0);
 });
