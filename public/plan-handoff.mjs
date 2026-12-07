@@ -6,5 +6,5 @@ export function preparePlanHandoff(conversation,index,allowedSources){
  const selected=Array.isArray(plan.planning_sources)?plan.planning_sources:[plan.planning_sources];
  const source=selected.length===1&&allowedSources.includes(selected[0])?selected[0]:'';
  const truncated=plan.content.length>6000;
- return {goal:plan.content.slice(0,6000),source,truncated,provider:['managed','openai','deepseek','openrouter'].includes(plan.provider)?plan.provider:'managed',model:typeof plan.model==='string'?plan.model.slice(0,200):'',requiresSourceSelection:!source};
+ return {goal:plan.content.slice(0,6000),source,truncated,provider:['managed','openai','deepseek','openrouter','huggingface'].includes(plan.provider)?plan.provider:'managed',model:typeof plan.model==='string'?plan.model.slice(0,200):'',requiresSourceSelection:!source};
 }
