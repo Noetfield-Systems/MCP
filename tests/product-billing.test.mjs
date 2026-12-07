@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {agentCatalog,AGENT_PRICE_KEYS,deriveAgentEntitlements,affectsFoundry,foundryPlan,allCustomerSubscriptions,updateFoundrySubscription,openAgentSessions,agentPortal,overlapsPlan} from '../src/product-billing.mjs';
+import {agentCatalog,AGENT_PRICE_KEYS,deriveAgentEntitlements,affectsFoundry,foundryPlan,allCustomerSubscriptions,updateFoundrySubscription,openAgentSessions,agentPortal,overlapsPlan,agentCheckout} from '../src/product-billing.mjs';
 const env=Object.fromEntries(Object.values(AGENT_PRICE_KEYS).map((k,i)=>[k,'price_'+i]));env.STRIPE_PRICE_ID='price_foundry';
 const cat=agentCatalog(env);
 const sub=(price,status='active',id='sub_1')=>({id,status,collection_method:'charge_automatically',items:{data:[{price:{id:price}}],has_more:false}});
@@ -16,3 +16,42 @@ test('pending subscription overlap is product-specific',()=>{assert.equal(overla
 test('only known open agent checkout sessions returned with pagination',async()=>{const stripe={checkout:{sessions:{list:async p=>p.starting_after?{data:[{id:'cs_2',mode:'subscription',metadata:{foundry_agent_plan:'sales-starter'}}],has_more:false}:{data:[{id:'cs_1',mode:'subscription',metadata:{foundry_agent_plan:'unknown'}}],has_more:true}}}};assert.deepEqual((await openAgentSessions(stripe,'cus_1',cat)).map(x=>x.plan),['sales-starter'])});
 test('portal uses only the server-selected customer and canonical return',async()=>{const stripe={billingPortal:{sessions:{create:async p=>{assert.equal(p.customer,'cus_1');assert.equal(p.return_url,'https://mcp.noetfield.com/agent-billing');return {url:'https://billing.stripe.com/session/test'}}}}};assert.equal((await agentPortal(stripe,'cus_1','https://mcp.noetfield.com')).url,'https://billing.stripe.com/session/test');await assert.rejects(agentPortal(stripe,null,'https://mcp.noetfield.com'),/NO_BILLING_CUSTOMER/)});
 test('cancellation and past due of one independent subscription preserve the other',()=>{const sales=sub(cat['sales-business']);for(const status of ['canceled','past_due','unpaid'])assert.deepEqual(deriveAgentEntitlements([sub(cat['lead-starter'],status),sales],cat),{lead:null,sales:'business'});assert.deepEqual(deriveAgentEntitlements([sub(cat['lead-professional']),sales],cat),{lead:'professional',sales:'business'})});
+
+function checkoutFixture({lost=false,old=false}={}){
+ const account={id:'acc_1',email:'fixture@example.com',stripe_customer_id:null};let attempts=[],sessions=[],creates=0,customerCreates=0,tail=Promise.resolve(),fail=lost;
+ if(old)attempts.push({id:'old',plan:'lead-starter',session_id:null,created_at:new Date(Date.now()-26*3600000),resolved_at:null});
+ const pool={connect:async()=>{let unlock;return {release(){},async query(sql,params=[]){
+ if(sql.includes('pg_advisory_lock(')){const prev=tail;tail=new Promise(r=>unlock=r);await prev;return {}}
+ if(sql.includes('pg_advisory_unlock(')){unlock();return {}}
+ if(['BEGIN','COMMIT','ROLLBACK'].includes(sql))return {};
+ if(sql.startsWith('SELECT id,email'))return {rowCount:1,rows:[{...account}]};
+ if(sql.startsWith('UPDATE accounts SET stripe_customer_id')){account.stripe_customer_id=params[0];return {}}
+ if(sql.startsWith('SELECT * FROM agent_checkout_attempts'))return {rows:attempts.map(x=>({...x}))};
+ if(sql.startsWith('INSERT INTO agent_checkout_attempts')){const x={id:'attempt_'+(attempts.length+1),plan:params[1],created_at:new Date(),session_id:null,resolved_at:null};attempts.unshift(x);return {rows:[x]}}
+ if(sql.includes('SET resolved_at')){attempts.find(x=>x.id===params[0]).resolved_at=new Date();return {}}
+ if(sql.includes('SET session_id')){const id=sql.includes('id::text')?params[2]:params[1];const x=attempts.find(x=>x.id===id);if(x)x.session_id=params[0];return {}}
+ throw Error('Unexpected query '+sql)
+ }}}};
+ const stripe={customers:{create:async()=>{customerCreates++;return {id:'cus_1'}}},subscriptions:{list:async()=>({data:[],has_more:false})},checkout:{sessions:{list:async()=>({data:sessions,has_more:false}),create:async(p,o)=>{creates++;assert.equal(p.customer,'cus_1');const s={id:'cs_'+creates,url:'https://checkout.stripe.com/c/pay/test'+creates,mode:p.mode,metadata:p.metadata};sessions.push(s);if(fail){fail=false;throw Error('Lost response')}return s}}}};
+ return {pool,stripe,user:account,attempts,sessions,stats:()=>({creates,customerCreates})}
+}
+test('concurrent same-plan checkout reuses one session and one customer',async()=>{
+ const f=checkoutFixture();const run=()=>agentCheckout(f.pool,f.stripe,f.user,'lead-starter',cat,'https://mcp.noetfield.com');
+ const [a,b]=await Promise.all([run(),run()]);assert.equal(a.checkout_session_id,b.checkout_session_id);assert.equal(b.reused,true);assert.deepEqual(f.stats(),{creates:1,customerCreates:1});
+});
+test('Foundry and Lead checkout preserve independent subscriptions and share customer identity',async()=>{
+ const f=checkoutFixture();const both={...cat,'foundry-pro':env.STRIPE_PRICE_ID};
+ const [a,b]=await Promise.all([agentCheckout(f.pool,f.stripe,f.user,'foundry-pro',both,'https://mcp.noetfield.com',{foundry:true}),agentCheckout(f.pool,f.stripe,f.user,'lead-starter',cat,'https://mcp.noetfield.com',{foundryPrice:env.STRIPE_PRICE_ID})]);
+ assert.notEqual(a.checkout_session_id,b.checkout_session_id);assert.deepEqual(f.stats(),{creates:2,customerCreates:1});
+ await assert.rejects(agentCheckout(f.pool,f.stripe,f.user,'combined-professional',cat,'https://mcp.noetfield.com'),/PENDING_CHECKOUT/);
+});
+test('lost checkout response recovered from Stripe open session without another create',async()=>{
+ const f=checkoutFixture({lost:true});const run=()=>agentCheckout(f.pool,f.stripe,f.user,'lead-starter',cat,'https://mcp.noetfield.com');
+ await assert.rejects(run(),/Lost response/);const r=await run();assert.equal(r.reused,true);assert.equal(f.attempts[0].session_id,'cs_1');assert.equal(f.stats().creates,1);
+});
+test('aged ambiguous attempt resolved only after open session and subscription readback',async()=>{
+ const f=checkoutFixture({old:true});await agentCheckout(f.pool,f.stripe,f.user,'lead-starter',cat,'https://mcp.noetfield.com');assert.ok(f.attempts.find(x=>x.id==='old').resolved_at);assert.equal(f.stats().creates,1);
+});
+test('pre-upgrade Foundry checkout identified from actual line items',async()=>{
+ const stripe={checkout:{sessions:{list:async()=>({data:[{id:'legacy',mode:'subscription',url:'https://checkout.stripe.com/c/pay/legacy'}],has_more:false}),listLineItems:async()=>({data:[{price:{id:env.STRIPE_PRICE_ID}}],has_more:false})}}};assert.equal((await openAgentSessions(stripe,'cus_1',{'foundry-pro':env.STRIPE_PRICE_ID}))[0].plan,'foundry-pro');
+});
