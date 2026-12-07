@@ -6,6 +6,18 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: foundry_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -14,3 +26,26 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: npm run check
       - run: npm test
+      - name: Execute native-chat migration against PostgreSQL twice, including legacy constraint
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/foundry_ci
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import pg from 'pg';
+          import {NATIVE_CHAT_SCHEMA_SQL} from './src/native-chat.mjs';
+          const client=new pg.Client({connectionString:process.env.DATABASE_URL});
+          await client.connect();
+          try {
+            await client.query('CREATE TABLE accounts(id uuid PRIMARY KEY)');
+            await client.query("CREATE TABLE chat_provider_connections(owner_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,provider text NOT NULL CHECK(provider IN ('openai','deepseek','openrouter')),token_cipher text NOT NULL,updated_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(owner_id,provider))");
+            await client.query(NATIVE_CHAT_SCHEMA_SQL);
+            await client.query(NATIVE_CHAT_SCHEMA_SQL);
+            const owner='12345678-1234-1234-1234-123456789abc';
+            await client.query('INSERT INTO accounts(id) VALUES($1)',[owner]);
+            await client.query("INSERT INTO chat_provider_connections(owner_id,provider,token_cipher) VALUES($1,'huggingface','fixture')",[owner]);
+            assert.equal((await client.query("SELECT count(*)::int AS n FROM chat_provider_connections WHERE provider='huggingface'")).rows[0].n,1);
+            console.log('NATIVE_CHAT_POSTGRES_MIGRATION_PASS');
+          } finally {await client.end()}
+          JS
+

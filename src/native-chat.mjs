@@ -73,16 +73,15 @@ export async function* providerEvents(stream){
   if(!done)throw Error('PROVIDER_STREAM_INTERRUPTED');
  }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
 }
-export async function initNativeChat(){
- await q(`CREATE TABLE IF NOT EXISTS chat_conversations (
+export const NATIVE_CHAT_SCHEMA_SQL=`CREATE TABLE IF NOT EXISTS chat_conversations (
  id uuid PRIMARY KEY, owner_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
  title text NOT NULL DEFAULT 'New conversation', messages jsonb NOT NULL DEFAULT '[]'::jsonb,
  updated_at timestamptz NOT NULL DEFAULT now(), run_id uuid, running_until timestamptz
  ); CREATE TABLE IF NOT EXISTS chat_provider_connections (
  owner_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,provider text NOT NULL CHECK(provider IN ('openai','deepseek','openrouter','huggingface')),
  token_cipher text NOT NULL,updated_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(owner_id,provider)
- ); DO $ BEGIN IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='chat_provider_connections'::regclass AND conname='chat_provider_connections_provider_check' AND pg_get_constraintdef(oid) NOT LIKE '%huggingface%') THEN ALTER TABLE chat_provider_connections DROP CONSTRAINT chat_provider_connections_provider_check; ALTER TABLE chat_provider_connections ADD CONSTRAINT chat_provider_connections_provider_check CHECK(provider IN ('openai','deepseek','openrouter','huggingface')); END IF; END $; CREATE INDEX IF NOT EXISTS chat_conversations_owner_idx ON chat_conversations(owner_id,updated_at DESC);`);
-}
+ ); DO $native_chat_migration$ BEGIN IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='chat_provider_connections'::regclass AND conname='chat_provider_connections_provider_check' AND pg_get_constraintdef(oid) NOT LIKE '%huggingface%') THEN ALTER TABLE chat_provider_connections DROP CONSTRAINT chat_provider_connections_provider_check; ALTER TABLE chat_provider_connections ADD CONSTRAINT chat_provider_connections_provider_check CHECK(provider IN ('openai','deepseek','openrouter','huggingface')); END IF; END; $native_chat_migration$; CREATE INDEX IF NOT EXISTS chat_conversations_owner_idx ON chat_conversations(owner_id,updated_at DESC);`;
+export async function initNativeChat(){await q(NATIVE_CHAT_SCHEMA_SQL);}
 export function nativeChatRouter(){
  const r=express.Router();
  r.use(requireAuth,(req,res,next)=>{res.set('Cache-Control','no-store');next();});
