@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateTurn,providerEvents,PROVIDERS,sealProviderKey,openProviderKey,modelCatalog} from '../src/native-chat.mjs';
+import {validateTurn,planningMessages,providerEvents,PROVIDERS,sealProviderKey,openProviderKey,modelCatalog} from '../src/native-chat.mjs';
 test('fixed provider URLs and input validation',()=>{
  const valid={provider:'deepseek',model:'test-model',key:'example-key',prompt:' Hello '};
  assert.equal(validateTurn(valid).prompt,'Hello');
@@ -20,3 +20,11 @@ test('persistent provider key is bound to account and provider using existing en
 test('model catalog only exposes observed capability metadata',()=>{const rows=modelCatalog({data:[{id:'vendor/model',context_length:8000,supported_parameters:['tools'],architecture:{input_modalities:['text']},secret:'ignore'},{id:'bad model'}]});assert.equal(rows.length,1);assert.equal(rows[0].tool_calling,true);assert.equal(rows[0].context_length,8000);assert.equal(rows[0].secret,undefined);assert.equal(modelCatalog({data:[{id:'unknown'}]})[0].tool_calling,null)});
 
 test('managed turn pins free router and rejects supplied key and paid model',()=>{assert.equal(validateTurn({provider:'managed',model:'openrouter/free',prompt:'test',source:'none'}).provider,'managed');assert.throws(()=>validateTurn({provider:'managed',model:'paid-model',prompt:'test'}));assert.throws(()=>validateTurn({provider:'managed',model:'openrouter/free',key:'user-key-123',prompt:'test'}));});
+
+test('explicit plan mode preserves evidence context without granting execution authority',()=>{
+ const input={provider:'deepseek',model:'test',prompt:'Review the project'};
+ assert.equal(validateTurn({...input,mode:'plan'}).mode,'plan');assert.throws(()=>validateTurn({...input,mode:'execute'}),/INVALID_CHAT_MODE/);
+ const messages=[{role:'system',content:'Project context'},{role:'user',content:'Review project'}];
+ assert.equal(planningMessages(messages,'chat'),messages);
+ const plan=planningMessages(messages,'plan');assert.deepEqual(plan.slice(1),messages);assert.match(plan[0].content,/planning candidate, not an executed workflow/);assert.match(plan[0].content,/verification criteria/);
+});
