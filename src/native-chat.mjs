@@ -172,7 +172,7 @@ export function nativeChatRouter(){
    }
    if(!answer.trim())throw Error('EMPTY_PROVIDER_RESPONSE');
    if(signal.aborted)throw Error('CANCELLED');
-   const next=[...history,{role:'user',content:input.prompt,...(input.mode?{mode:input.mode}:{})},{role:'assistant',content:answer,...(input.mode?{mode:input.mode}:{}),provider:input.provider,model:input.model,observed_model:observedModel||transport?.model||null,actual_provider:transport?.provider||input.provider,usage,tools:augmented.receipts,context:{agent:context.agent,project:context.project,documents:context.documents,retrieval:context.retrieval}}];
+   const next=[...history,{role:'user',content:input.prompt,...(input.mode?{mode:input.mode}:{})},{role:'assistant',content:answer,...(input.mode?{mode:input.mode,planning_sources:input.source||'none'}:{}),provider:input.provider,model:input.model,observed_model:observedModel||transport?.model||null,actual_provider:transport?.provider||input.provider,usage,tools:augmented.receipts,context:{agent:context.agent,project:context.project,documents:context.documents,retrieval:context.retrieval}}];
    const saved=await q("UPDATE chat_conversations SET messages=$4::jsonb,title=CASE WHEN title='New conversation' THEN $5 ELSE title END,updated_at=now(),run_id=NULL,running_until=NULL WHERE id=$1 AND owner_id=$2 AND run_id=$3 RETURNING id",[id,owner,run,JSON.stringify(next),input.prompt.slice(0,80)]);
    if(!saved.rowCount)throw Error('SAVE_FAILED');
    if(managed)observeManagedProvider('inference_succeeded');
