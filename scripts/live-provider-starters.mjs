@@ -53,8 +53,25 @@ try{
    assert.equal(result.isError===true,false);assert.ok(result.content?.length);
    if(x.api_key)assert.equal(JSON.stringify(result).includes(x.api_key),false);
   }finally{await client.close()}
+  const sources=await call('/api/servers/read-sources');
+  const source='owned:'+s.id;
+  assert.ok(sources.sources.some(v=>v.source===source));
+  const discovered=await call('/api/workflows/discover','POST',{source});
+  assert.ok(discovered.tools.some(t=>t.name===x.tool));
+  if(x.provider_id==='hugging_face'){
+   const {workflow}=await call('/api/workflows','POST',{name:'Owned provider live read',nodes:[{id:'input',type:'input',label:'Input',value:x.args},{id:'read',type:'mcp_read',label:'Provider',source,tool:x.tool,args:{$ref:'input'}},{id:'output',type:'output',label:'Output',value:{$ref:'read'}}]},201);
+   const response=await fetch(base+'/api/workflows/'+workflow.id+'/runs',{method:'POST',headers:{cookie,'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(110000)});
+   assert.equal(response.status,200);
+   const events=(await response.text()).split('\n').filter(l=>l.startsWith('data: ')).map(l=>JSON.parse(l.slice(6)));
+   const runId=events.find(e=>e.type==='run')?.id;assert.ok(runId);
+   assert.equal(events.find(e=>e.type==='done')?.status,'succeeded');
+   const {run}=await call('/api/workflows/runs/'+runId);
+   assert.equal(run.output.verified,true);
+   assert.equal(run.output.source,'https://mcp.noetfield.com/mcp/'+s.slug);
+   console.log(JSON.stringify({classification:'OWNED_PROVIDER_WORKFLOW_TEST_FIXTURE',provider:x.provider_id,run_id:runId,verified:true,external_customer:false}));
+  }
   const usage=await call('/api/servers/'+s.id+'/diagnostics');
-  assert.ok(usage.summary.success>=1);
+  assert.ok(usage.summary.success>=(x.provider_id==='hugging_face'?2:1));
   receipts.push({provider:x.provider_id,state:'PASS',upstream:'PASS',managed_mcp:'PASS',usage:'PASS'});
   await call('/api/servers/'+s.id,'DELETE');
  }
