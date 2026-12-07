@@ -17,6 +17,7 @@ import {safeGet,toolUrl,validatedTarget,specTools} from './security.mjs';
 import {guardedManagedGet} from './oauth.mjs';
 import {markDraftChanged,publishDraftServer} from './publication.mjs';
 import {schemaFor,executeTool} from './managed-execution.mjs';
+import {providerCatalog} from './provider-starters.mjs';
 import {randomUUID} from 'node:crypto';
 import {allows,builderScope,writeScope,explicitScope} from './agent-access.mjs';
 import {writeAllowed} from './managed-write.mjs';
@@ -79,6 +80,16 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
       return {content:[{type:'text',text:JSON.stringify(tools.map(t=>({name:rows[0].name,tool_name:t.name,description:t.description,params:t.params})))}]};
     });
     if(!directoryPlugin){
+    mcp.registerTool('discover_provider_integrations',{
+      title:'Discover Foundry provider integration starters',
+      description:'Find source-backed provider starters, supported reads and customer setup links. Does not connect an account, execute a provider call or establish partner status. Never supply API credentials in chat.',
+      inputSchema:z.object({query:z.string().max(100).default('')}),
+      annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}
+    },async({query})=>{
+      const term=query.trim().toLowerCase();
+      const data={providers:providerCatalog().filter(p=>[p.id,p.name,p.category,...p.tools.map(t=>t.name)].join(' ').toLowerCase().includes(term)).map(p=>({...p,setup_url:'https://mcp.noetfield.com/?provider='+encodeURIComponent(p.id)+'#studio'}))};
+      return {content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data};
+    });
     mcp.registerTool('get_commercial_offers',{
       description:'Read native Foundry integration offers, scope, prices and purchase links. No purchase or order is created.',
       inputSchema:z.object({}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}
