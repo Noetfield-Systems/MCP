@@ -563,10 +563,10 @@ app.post('/api/billing/checkout',auth,async(req,res)=>{
  if(!stripe||!process.env.STRIPE_PRICE_ID||!process.env.STRIPE_WEBHOOK_SECRET)return j(res,503,'BILLING_NOT_CONFIGURED');
  try{
  const base=(process.env.PUBLIC_URL||('https://'+req.get('host'))).replace(/\/$/,'');
- const customer=req.user.stripe_customer_id?{customer:req.user.stripe_customer_id}:{customer_email:req.user.email};
- const session=await stripe.checkout.sessions.create({...customer,mode:'subscription',line_items:[{price:process.env.STRIPE_PRICE_ID,quantity:1}],client_reference_id:req.user.id,success_url:base+'/?billing=success',cancel_url:base+'/?billing=cancel'});
- res.json({url:session.url,checkout_session_id:session.id});
- }catch(e){return j(res,502,'CHECKOUT_UNAVAILABLE');}
+ const origin=new URL(base);if(origin.protocol!=='https:')throw Error('Invalid public URL');
+ const catalog={...(agentCatalog()||{}),'foundry-pro':process.env.STRIPE_PRICE_ID};
+ return res.json(await agentCheckout(pool,stripe,req.user,'foundry-pro',catalog,origin.origin,{foundry:true}));
+ }catch(e){return j(res,['EXISTING_SUBSCRIPTION','PENDING_CHECKOUT'].includes(e.code)?409:502,e.code==='EXISTING_SUBSCRIPTION'?'MANAGE_EXISTING_SUBSCRIPTION':e.code==='PENDING_CHECKOUT'?'PENDING_CHECKOUT':'CHECKOUT_UNAVAILABLE');}
 });
 // Commercial agent checkout uses the existing account, Stripe and session authority.
 app.get('/api/billing/agents',auth,async(req,res)=>{
@@ -578,7 +578,7 @@ app.post('/api/billing/agents/checkout',auth,async(req,res)=>{
  const catalog=agentCatalog(),plan=req.body?.plan;
  if(!stripe||!catalog||!process.env.STRIPE_WEBHOOK_SECRET||!process.env.PUBLIC_URL)return j(res,503,'AGENT_BILLING_NOT_CONFIGURED');
  if(typeof plan!=='string'||!Object.hasOwn(catalog,plan))return j(res,400,'INVALID_AGENT_PLAN');
- try{const base=new URL(process.env.PUBLIC_URL);if(base.protocol!=='https:')throw Error('Invalid public URL');return res.json(await agentCheckout(pool,stripe,req.user,plan,catalog,base.origin));}catch(e){return j(res,['EXISTING_SUBSCRIPTION','PENDING_CHECKOUT'].includes(e.code)?409:502,e.code==='EXISTING_SUBSCRIPTION'?'MANAGE_EXISTING_SUBSCRIPTION':e.code==='PENDING_CHECKOUT'?'PENDING_CHECKOUT':'CHECKOUT_UNAVAILABLE');}
+ try{const base=new URL(process.env.PUBLIC_URL);if(base.protocol!=='https:')throw Error('Invalid public URL');return res.json(await agentCheckout(pool,stripe,req.user,plan,catalog,base.origin,{foundryPrice:process.env.STRIPE_PRICE_ID}));}catch(e){return j(res,['EXISTING_SUBSCRIPTION','PENDING_CHECKOUT'].includes(e.code)?409:502,e.code==='EXISTING_SUBSCRIPTION'?'MANAGE_EXISTING_SUBSCRIPTION':e.code==='PENDING_CHECKOUT'?'PENDING_CHECKOUT':'CHECKOUT_UNAVAILABLE');}
 });
 app.post('/api/billing/agents/portal',auth,async(req,res)=>{
  if(!stripe||!process.env.PUBLIC_URL)return j(res,503,'AGENT_BILLING_NOT_CONFIGURED');
