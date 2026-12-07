@@ -40,8 +40,8 @@ export function pinnedPublicLookup(address){
     else cb(null,address,4);
   };
 }
-export function upstreamCredentialHeaders(authorization,authScheme='bearer',method='GET'){
- if(!['bearer','n8n-api-key'].includes(authScheme)||(authScheme==='n8n-api-key'&&(method!=='GET'||!authorization)))throw Error('UNSUPPORTED_UPSTREAM_AUTH_SCHEME');
+export function upstreamCredentialHeaders(authorization,authScheme='bearer',method='GET',target){
+ if(!['bearer','n8n-api-key'].includes(authScheme)||(authScheme==='n8n-api-key'&&(!authorization||(method!=='GET'&&!(method==='POST'&&target instanceof URL&&!target.search&&/^\/api\/v1\/workflows\/[A-Za-z0-9_-]{1,100}\/(activate|deactivate)$/.test(target.pathname))))))throw Error('UNSUPPORTED_UPSTREAM_AUTH_SCHEME');
  if(!authorization)return {};
  if(typeof authorization!=='string'||!/^Bearer [A-Za-z0-9~+/_=.-]{10,6000}$/.test(authorization))throw Error('UPSTREAM_AUTH_HOST_OR_TOKEN_INVALID');
  return authScheme==='n8n-api-key'?{'X-N8N-API-KEY':authorization.slice(7)}:{Authorization:authorization};
@@ -56,8 +56,8 @@ export async function safeGet(value,options={}){return safeRequest(value,{...opt
 export async function safeRequest(value,{authorization,authorizedHost='api.github.com',method='GET',body,idempotencyKey,authScheme='bearer'}={}){
   if(!['GET','POST','PATCH'].includes(method))throw Error('UNSUPPORTED_UPSTREAM_METHOD');
   if(method!=='GET'&&(!authorization||! /^[a-f0-9]{64}$/.test(idempotencyKey||'')||!body||typeof body!=='object'||Array.isArray(body)||Buffer.byteLength(JSON.stringify(body))>32768))throw Error('WRITE_AUTH_AND_SCHEMA_REQUIRED');
-  const credentialHeaders=upstreamCredentialHeaders(authorization,authScheme,method);
   const u=validatedTarget(value);
+  const credentialHeaders=upstreamCredentialHeaders(authorization,authScheme,method,u);
   // Token injection is server-side only, host-pinned and never redirected.
   // OAuth defaults to api.github.com; BYOK must explicitly declare its exact fixed host.
   if(authorization&&(u.hostname.toLowerCase()!==authorizedHost||typeof authorization!=='string'||!/^Bearer [A-Za-z0-9~+/_=.-]{10,6000}$/.test(authorization)))throw Error('UPSTREAM_AUTH_HOST_OR_TOKEN_INVALID');
