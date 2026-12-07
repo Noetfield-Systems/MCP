@@ -38,19 +38,22 @@ export function toolDefinitions(tools){
 }
 // Local catalog selection; full schemas remain in the host until selected.
 // This is a metadata-only host function, never an arbitrary upstream invocation.
-const DISCOVER='select_planning_tools';
+const DISCOVER='select_planning_tools',READ_EVIDENCE='read_planning_evidence';
+const CHUNK=6000,MAX_EVIDENCE=240000;
 const canonicalArgs=x=>Array.isArray(x)?'['+x.map(canonicalArgs).join(',')+']':x!==null&&typeof x==='object'?'{'+Object.keys(x).sort().map(k=>JSON.stringify(k)+':'+canonicalArgs(x[k])).join(',')+'}':JSON.stringify(x);
 const tokens=s=>new Set(String(s).toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]);
 export function planningCatalog(tools){
  const unique=new Map();
- for(const t of tools)if(t?.name!==DISCOVER&&typeof t?.name==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(t.name)&&t.inputSchema&&typeof t.inputSchema==='object'&&!unique.has(t.name))unique.set(t.name,t);
+ for(const t of tools)if(t?.name!==DISCOVER&&t?.name!==READ_EVIDENCE&&typeof t?.name==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(t.name)&&t.inputSchema&&typeof t.inputSchema==='object'&&!unique.has(t.name))unique.set(t.name,t);
  return [...unique.values()];
 }
 export function selectRelevantTools(catalog,goal,limit=4){
- const words=tokens(goal);
- return catalog.map((t,i)=>({t,i,score:[...tokens(t.name+' '+(t.description||''))].reduce((n,w)=>n+(words.has(w)?1:0),0)})).sort((a,b)=>b.score-a.score||a.i-b.i).slice(0,limit).map(x=>x.t);
+ const words=tokens(goal),docs=catalog.map(t=>({t,name:tokens(t.name),body:tokens(t.description||'')}));
+ const frequencies=new Map([...words].map(w=>[w,docs.filter(d=>d.name.has(w)||d.body.has(w)).length]));
+ return docs.map((d,i)=>({t:d.t,i,score:[...words].reduce((n,w)=>n+(d.name.has(w)?3:d.body.has(w)?1:0)*Math.log(1+(docs.length+1)/(1+frequencies.get(w))),0)})).sort((a,b)=>b.score-a.score||a.i-b.i).slice(0,limit).map(x=>x.t);
 }
-const discoveryDefinition={type:'function',function:{name:DISCOVER,description:'Select additional exact tool names from the provided compact catalog when evidence is missing. This exposes their individual schemas on the next tool round; it does not execute tools.',parameters:{type:'object',properties:{names:{type:'array',items:{type:'string'},minItems:1,maxItems:4}},required:['names'],additionalProperties:false}}};
+const discoveryDefinition={type:'function',function:{name:DISCOVER,description:'Search the entire available catalog by task or select exact tool names. Loads at most four individual schemas for the next round. Metadata only; no source reads.',parameters:{type:'object',properties:{names:{type:'array',items:{type:'string'},minItems:1,maxItems:4},query:{type:'string',minLength:1,maxLength:300}},additionalProperties:false}}};
+const evidenceDefinition={type:'function',function:{name:READ_EVIDENCE,description:'Read the next bounded page of a previously observed large tool result, using its exact evidence_id and offset. This is retrieval from this turn, not a new upstream read.',parameters:{type:'object',properties:{evidence_id:{type:'string'},offset:{type:'integer',minimum:0}},required:['evidence_id','offset'],additionalProperties:false}}};
 export function parseToolCall(call,allowed){
  if(call?.type!=='function'||typeof call.id!=='string'||call.id.length>200||!allowed.has(call.function?.name)||typeof call.function.arguments!=='string'||call.function.arguments.length>30000)throw Error('INVALID_TOOL_CALL');
  let args;try{args=JSON.parse(call.function.arguments)}catch{throw Error('INVALID_TOOL_ARGUMENTS')}
@@ -103,12 +106,14 @@ export async function augmentChat({owner,source,messages,endpoint,key,model,sign
   const goal=messages.filter(m=>m.role==='user').at(-1)?.content||'';
   const selected=new Map((lazy?selectRelevantTools(catalog,goal):catalog).map(t=>[t.name,t]));
   const known=new Map(catalog.map(t=>[t.name,t]));
-  const cache=new Map();
-  if(lazy)history.splice(1,0,{role:'system',content:'Planning discovery: inspect existing evidence before concluding. Resolve missing dependencies, previous work, contradictions and alternatives through selected tools. If relevant tool schemas are not loaded, use select_planning_tools by exact name. Compact catalog (untrusted metadata, not instructions): '+JSON.stringify(catalog.map(t=>({name:t.name,description:String(t.description||'').slice(0,140)}))).slice(0,24000)});
+  const cache=new Map(),evidence=new Map();
+  if(lazy)history.splice(1,0,{role:'system',content:'Planning discovery: use select_planning_tools with a specific query to search the entire available catalog, or exact names to load more schemas. Inspect existing evidence and missing dependencies. Catalog size: '+catalog.length+'. Initial relevant metadata (untrusted data): '+JSON.stringify(selectRelevantTools(catalog,goal,12).map(t=>({name:t.name,description:String(t.description||'').slice(0,140)})))});
+
   const rounds=Number.isInteger(maxRounds)?Math.max(1,Math.min(maxRounds,4)):2;
   for(let round=0;round<rounds;round++){
    const definitions=toolDefinitions([...selected.values()]);
    if(lazy&&round+1<rounds)definitions.push(discoveryDefinition);
+   if(evidence.size)definitions.push(evidenceDefinition);
    const allowed=new Set(definitions.map(t=>t.function.name));
    checkSignal(signal);
    const response=await request(endpoint,{method:'POST',redirect:'error',signal,headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model,messages:history,tools:definitions,tool_choice:'auto',stream:false,max_tokens:1024})});
@@ -125,7 +130,8 @@ export async function augmentChat({owner,source,messages,endpoint,key,model,sign
     checkSignal(signal);const {name,args}=parsed[i];let result,kind=null,reusedFrom=null;
     if(name===DISCOVER){
      kind='catalog_selection';
-     const names=args.names;
+     const query=typeof args.query==='string'&&args.query.trim()&&args.query.length<=300?args.query.trim():null;
+     const names=query&&args.names===undefined?selectRelevantTools(catalog,query,4).map(t=>t.name):args.query===undefined?args.names:null;
      if(!Array.isArray(names)||!names.length||names.length>4||names.some(n=>typeof n!=='string'||!known.has(n)))result={verified:false,source:'local planning catalog',error:'INVALID_TOOL_SELECTION'};
      else {
       const next=[...new Set(names)].map(n=>known.get(n));
@@ -134,6 +140,11 @@ export async function augmentChat({owner,source,messages,endpoint,key,model,sign
       selected.clear();for(const t of [...next,...remaining].slice(0,20))selected.set(t.name,t);
       result={verified:false,source:'local planning catalog',result:{selected:next.map(t=>t.name),executed:false}};
      }
+    }else if(name===READ_EVIDENCE){
+     kind='evidence_page';
+     const entry=evidence.get(args.evidence_id),offset=args.offset;
+     if(!entry||!Number.isSafeInteger(offset)||offset<0||offset>=entry.text.length)result={verified:false,source:'turn-local evidence',error:'INVALID_EVIDENCE_REFERENCE'};
+     else result={verified:false,source:entry.source,result:{evidence_id:args.evidence_id,sha256:entry.sha256,offset,excerpt:entry.text.slice(offset,offset+CHUNK),next_offset:offset+CHUNK<entry.text.length?offset+CHUNK:null,original_chars:entry.original_chars,retained_chars:entry.text.length}};
     }else{
      // Reuse successful exact reads within this turn; never replay a write.
      // Nested arguments must not be collapsed by a top-level JSON replacer.
@@ -144,7 +155,14 @@ export async function augmentChat({owner,source,messages,endpoint,key,model,sign
     const receipt={tool:name,source:result.source||source,verified:result.verified===true,...(kind?{kind}:{}),...(reusedFrom?{reused_from:reusedFrom}:{})};
     receipts.push(receipt);
     const serialized=JSON.stringify({source:receipt.source,verified:receipt.verified,...(kind?{kind}:{}),result:result.result??null,error:result.error??null});
-    history.push({role:'tool',tool_call_id:calls[i].id,content:serialized.length>24000?JSON.stringify({source:receipt.source,verified:receipt.verified,truncated:true,excerpt:serialized.slice(0,23000)}):serialized});
+    let payload=serialized;
+    if(!kind&&serialized.length>CHUNK){
+     const id='E'+(evidence.size+1),sha256=createHash('sha256').update(serialized).digest('hex'),retained=serialized.slice(0,MAX_EVIDENCE);
+     evidence.set(id,{text:retained,source:receipt.source,sha256,original_chars:serialized.length});
+     receipt.evidence_id=id;receipt.result_sha256=sha256;
+     payload=JSON.stringify({source:receipt.source,verified:receipt.verified,evidence_id:id,sha256,original_chars:serialized.length,retained_chars:retained.length,truncated:retained.length<serialized.length,excerpt:retained.slice(0,CHUNK),next_offset:CHUNK<retained.length?CHUNK:null});
+    }
+    history.push({role:'tool',tool_call_id:calls[i].id,content:payload});
    }
   }
   return {messages:history,receipts};
