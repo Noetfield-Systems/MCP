@@ -84,6 +84,7 @@ function addMessageActions(node,m){
  const actions=document.createElement('div');actions.className='chat-message-actions';
  const add=(label,handler)=>{const b=document.createElement('button');b.type='button';b.dataset.messageAction=label;b.textContent=label;b.onclick=async()=>{if(controller||providerBusy)return;try{await handler()}catch{status('Action unavailable. Select and copy the text manually.')}};actions.append(b)};
  add('Copy',async()=>{await navigator.clipboard.writeText(m.content);status('Message copied.')});
+ if(m.role==='assistant'&&m.mode==='plan'&&current&&conversationSnapshot){const index=conversationSnapshot.messages.indexOf(m);if(index>=0)add('Open in Workflow Studio',()=>{location.assign('/workflows?'+new URLSearchParams({plan:current,message:String(index)}))});}
  if(m.role==='user')add('Reuse prompt',()=>{if($('prompt').value.trim()&&$('prompt').value!==m.content&&!confirm('Replace the current unsent draft?'))return;$('prompt').value=m.content;$('prompt').focus();status('Prompt copied into composer. Edit and send as a new turn; history is unchanged.')});
  node.parentElement.append(actions);
 }
