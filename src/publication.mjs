@@ -29,7 +29,7 @@ export async function publishDraftServer(serverId,visibility='public'){
   for(const t of tools){if(t.method!=='GET')writeDefinition(t);validatedTarget(t.url);}
   const oauth=(await c.query('SELECT provider FROM server_oauth_bindings WHERE server_id=$1',[serverId])).rows[0];
   const byok=(await c.query('SELECT hostname,auth_scheme FROM server_upstream_keys WHERE server_id=$1',[serverId])).rows[0];
-  if(tools.some(t=>t.method!=='GET')&&(visibility!=='private'||!byok||oauth||(byok.auth_scheme&&byok.auth_scheme!=='bearer')))throw Error('WRITE_REQUIRES_PRIVATE_BOUND_UPSTREAM_KEY');
+  if(tools.some(t=>t.method!=='GET')&&(visibility!=='private'||!byok||oauth||tools.some(t=>t.method!=='GET'&&(byok.auth_scheme||'bearer')!==(t.write_policy?.readback_mode==='n8n_workflow_state'?'n8n-api-key':'bearer'))))throw Error('WRITE_REQUIRES_PRIVATE_BOUND_UPSTREAM_KEY');
   if(oauth&&byok)throw Error('CONFLICTING_UPSTREAM_AUTH');
   if((oauth||byok)&&visibility!=='private')throw Error('UPSTREAM_AUTH_REQUIRES_PRIVATE');
   if(byok&&tools.some(t=>new URL(t.url).hostname.toLowerCase()!==byok.hostname))throw Error('UPSTREAM_KEY_HOST_MISMATCH');
