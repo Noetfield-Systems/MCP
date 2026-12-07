@@ -39,7 +39,8 @@ export function writeAllowed(server,tool,principal){return server.visibility==='
 export async function executeManagedWrite(server,tool,args,principal,{query=q,request=safeRequest}={}){
  if(!writeAllowed(server,tool,principal))throw Error('MCP_WRITE_SCOPE_REQUIRED');
  const data=writeInput(tool,args);
- const binding=(await query('SELECT hostname,token_cipher FROM server_upstream_keys WHERE server_id=$1',[server.id])).rows[0];
+ const binding=(await query('SELECT hostname,token_cipher,auth_scheme FROM server_upstream_keys WHERE server_id=$1',[server.id])).rows[0];
+ if(binding?.auth_scheme&&binding.auth_scheme!=='bearer')throw Error('WRITE_UPSTREAM_AUTH_SCHEME_NOT_SUPPORTED');
  if(!binding||new URL(data.target).hostname!==binding.hostname||new URL(data.readback).hostname!==binding.hostname)throw Error('WRITE_UPSTREAM_CREDENTIAL_REQUIRED');
  if((await query('SELECT 1 FROM server_oauth_bindings WHERE server_id=$1',[server.id])).rowCount)throw Error('WRITE_UPSTREAM_OAUTH_NOT_SUPPORTED');
  const auth={authorization:'Bearer '+decryptUpstreamKey(binding.token_cipher,server.id,binding.hostname),authorizedHost:binding.hostname};
