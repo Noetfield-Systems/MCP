@@ -6,6 +6,7 @@ import * as z from 'zod/v4';
 import {evidenceInput,callEvidenceCheck} from './agent-evidence-check.mjs';
 import {q} from './db.mjs';
 import {registerPlanningTools} from './planning-tools.mjs';
+import {registerStuckSignalTools} from './stuck-signal-tools.mjs';
 import {registerProviderGateway} from './provider-gateway.mjs';
 import {registerHeadAgentTools} from './head-agent-tools.mjs';
 import {assessCommerce} from '../public/commerce-readiness.mjs';
@@ -91,6 +92,7 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
       inputSchema:evidenceInput,annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}
     },async args=>{const receipt=await callEvidenceCheck(args);if(!directoryPlugin||receipt.isError)return receipt;const v=receipt.structuredContent;const data={operation:v.operation,execution:v.execution,independent_verification:v.independent_verification,coverage:v.result.coverage,missing:v.result.missing};return {content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data};});
     registerPlanningTools(mcp);
+    registerStuckSignalTools(mcp);
     if(!directoryPlugin){
       registerProviderGateway(mcp,principal);
       registerHeadAgentTools(mcp,principal);
