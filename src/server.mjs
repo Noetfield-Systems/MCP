@@ -16,6 +16,7 @@ import {inboundOAuthRouter,oauthResource,oauthChallenge,workspaceOAuthResource,w
 import {activeTools,markDraftChanged,publishDraftServer} from './publication.mjs';
 import {upstreamKeyRouter,upstreamEncryptionReady,allowedBearer,encryptUpstreamKey} from './upstream.mjs';
 import {providerCatalog,resolveProviderStarter} from './provider-starters.mjs';
+import {listOwnedSources} from './owned-read-source.mjs';
 import {publicTemplates,findTemplate} from './templates.mjs';
 import {recordActivation} from './activation.mjs';
 import {expansionRouter,attachReferral,snapshotServer,applyPilotWebhook} from './expansion.mjs';
@@ -365,6 +366,7 @@ app.get('/api/doctor/:slug',async(req,res)=>{
  res.json(integrationDoctor(value.server,value.metrics,value.errors));
 });
 
+app.get('/api/servers/read-sources',auth,async(req,res)=>{res.set('Cache-Control','no-store');res.json({sources:await listOwnedSources(req.user.id)});});
 app.get('/api/servers',auth,async(req,res)=>{
  const {rows}=await q('SELECT s.*,count(t.id)::int AS tool_count FROM servers s LEFT JOIN tools t ON t.server_id=s.id WHERE s.owner_id=$1 GROUP BY s.id ORDER BY s.created_at DESC',[req.user.id]);res.json({servers:rows});
 });
