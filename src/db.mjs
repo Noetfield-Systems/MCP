@@ -269,6 +269,7 @@ export async function initDb(){
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()
   );
+  ALTER TABLE server_upstream_keys ADD COLUMN IF NOT EXISTS auth_scheme text NOT NULL DEFAULT 'bearer';
   -- Operator-only researched B2B accounts: NOT consented inbound leads or customers.
   CREATE TABLE IF NOT EXISTS prospect_accounts (
     id text PRIMARY KEY,company text NOT NULL,segment text NOT NULL,
