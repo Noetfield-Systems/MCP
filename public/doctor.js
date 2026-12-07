@@ -1,10 +1,13 @@
+import {doctorReport,reportText} from './doctor-report.mjs';
+let activeReport=null,requestVersion=0;
 const $=id=>document.getElementById(id),el=(tag,text)=>{const x=document.createElement(tag);x.textContent=String(text??'');return x;};
 async function diagnose(slug){
+ const version=++requestVersion;activeReport=null;$('doctor-export-status').textContent='';
  $('doctor-result').hidden=true;$('doctor-status').textContent='Reading actual published metadata and invocation receipts…';
  if(!/^[a-z][a-z0-9-]{2,48}$/.test(slug)){$('doctor-status').textContent='Enter a valid server slug.';return;}
  try{
   const r=await fetch('/api/doctor/'+encodeURIComponent(slug),{cache:'no-store'});
-  const d=await r.json();
+  const d=await r.json();if(version!==requestVersion)return;
   if(!r.ok)throw Error(d.error||('HTTP '+r.status));
   $('doctor-outcome').textContent=d.assessment.replaceAll('_',' ').toUpperCase();
   $('doctor-observations').textContent='Past 30 days: '+d.observations.recorded_calls+' recorded calls; '+d.observations.recorded_successes+' successes; '+d.observations.recorded_failures+' failures; p95 '+(d.observations.p95_ms??'not available')+' ms. These may include test traffic.';
@@ -16,8 +19,13 @@ async function diagnose(slug){
   $('doctor-install').href='/connect?server='+encodeURIComponent(slug);
   $('doctor-passport').href='/passport?server='+encodeURIComponent(slug);
   $('doctor-status').textContent='Diagnosis generated from real published state and recorded events.';
+  activeReport=doctorReport(d);$('doctor-generated').textContent='Report generated: '+activeReport.generated_at+' · Live links refresh the observations.';
   $('doctor-result').hidden=false;
- }catch(e){$('doctor-status').textContent='Diagnostic unavailable: '+e.message;}
+ }catch(e){if(version!==requestVersion)return;$('doctor-status').textContent='Diagnostic unavailable: '+e.message;}
 }
 $('doctor-form').addEventListener('submit',e=>{e.preventDefault();const slug=$('doctor-slug').value.trim().toLowerCase();history.replaceState(null,'','?server='+encodeURIComponent(slug));diagnose(slug);});
 const slug=new URLSearchParams(location.search).get('server')||'';if(slug){$('doctor-slug').value=slug;diagnose(slug);}
+async function copyReportValue(value){try{await navigator.clipboard.writeText(value);$('doctor-export-status').textContent='Copied.';}catch{$('doctor-export-status').textContent='Clipboard unavailable. Use Download JSON report instead.';}}
+$('doctor-copy').addEventListener('click',()=>{if(activeReport)void copyReportValue(reportText(activeReport));});
+$('doctor-share').addEventListener('click',()=>{if(activeReport)void copyReportValue(activeReport.report_url);});
+$('doctor-download').addEventListener('click',()=>{if(!activeReport)return;const blob=new Blob([JSON.stringify(activeReport,null,2)+'\n'],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='mcp-doctor-'+activeReport.slug+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);$('doctor-export-status').textContent='Report download requested.';});
