@@ -2,6 +2,7 @@ import express from 'express';
 import {organizationRouter,initOrganizations} from './organizations.mjs';
 import {workflowRouter,initWorkflows,startWorkflowRecovery} from './native-workflows.mjs';
 import Stripe from 'stripe';
+import {agentCatalog,deriveAgentEntitlements,allCustomerSubscriptions,updateFoundrySubscription,agentCheckout} from './product-billing.mjs';
 import {randomUUID,timingSafeEqual} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
@@ -141,9 +142,7 @@ app.post('/api/stripe/webhook',express.raw({type:'application/json'}),async(req,
       }
     }
     if(['customer.subscription.created','customer.subscription.updated','customer.subscription.deleted'].includes(event.type)){
-      const s=event.data.object;
-      const active=event.type!=='customer.subscription.deleted'&&['active','trialing'].includes(s.status);
-      await client.query('UPDATE accounts SET plan=$1 WHERE stripe_customer_id=$2',[active?'pro':'free',s.customer]);
+      await updateFoundrySubscription(client,stripe,event,process.env.STRIPE_PRICE_ID);
     }
     await applyPilotWebhook(client,event);
     await client.query('COMMIT');return res.json({received:true});
@@ -567,6 +566,18 @@ app.post('/api/billing/checkout',auth,async(req,res)=>{
  const session=await stripe.checkout.sessions.create({...customer,mode:'subscription',line_items:[{price:process.env.STRIPE_PRICE_ID,quantity:1}],client_reference_id:req.user.id,success_url:base+'/?billing=success',cancel_url:base+'/?billing=cancel'});
  res.json({url:session.url,checkout_session_id:session.id});
  }catch(e){return j(res,502,'CHECKOUT_UNAVAILABLE');}
+});
+// Commercial agent checkout uses the existing account, Stripe and session authority.
+app.get('/api/billing/agents',auth,async(req,res)=>{
+ const catalog=agentCatalog();
+ if(!stripe||!catalog||!process.env.STRIPE_WEBHOOK_SECRET)return j(res,503,'AGENT_BILLING_NOT_CONFIGURED');
+ try{const subscriptions=req.user.stripe_customer_id?await allCustomerSubscriptions(stripe,req.user.stripe_customer_id):[];return res.json({available_plans:Object.keys(catalog),entitlements:deriveAgentEntitlements(subscriptions,catalog),source:'stripe_current_subscription_state'});}catch{return j(res,502,'AGENT_ENTITLEMENTS_UNAVAILABLE');}
+});
+app.post('/api/billing/agents/checkout',auth,async(req,res)=>{
+ const catalog=agentCatalog(),plan=req.body?.plan;
+ if(!stripe||!catalog||!process.env.STRIPE_WEBHOOK_SECRET||!process.env.PUBLIC_URL)return j(res,503,'AGENT_BILLING_NOT_CONFIGURED');
+ if(typeof plan!=='string'||!Object.hasOwn(catalog,plan))return j(res,400,'INVALID_AGENT_PLAN');
+ try{const base=new URL(process.env.PUBLIC_URL);if(base.protocol!=='https:')throw Error('Invalid public URL');return res.json(await agentCheckout(pool,stripe,req.user,plan,catalog,base.origin));}catch(e){return j(res,e.code==='EXISTING_SUBSCRIPTION'?409:502,e.code==='EXISTING_SUBSCRIPTION'?'MANAGE_EXISTING_SUBSCRIPTION':'CHECKOUT_UNAVAILABLE');}
 });
 // Serve the exact, versioned official Registry manifest from one SSOT file.
 const officialRegistryManifest=JSON.parse(readFileSync(new URL('../server.json',import.meta.url),'utf8'));

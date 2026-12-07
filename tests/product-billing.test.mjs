@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {agentCatalog,AGENT_PRICE_KEYS,deriveAgentEntitlements,affectsFoundry,foundryPlan,allCustomerSubscriptions,updateFoundrySubscription} from '../src/product-billing.mjs';
+const env=Object.fromEntries(Object.values(AGENT_PRICE_KEYS).map((k,i)=>[k,'price_'+i]));env.STRIPE_PRICE_ID='price_foundry';
+const cat=agentCatalog(env);
+const sub=(price,status='active',id='sub_1')=>({id,status,collection_method:'charge_automatically',items:{data:[{price:{id:price}}],has_more:false}});
+test('catalog requires seven unique IDs; no Foundry collision',()=>{assert.equal(Object.keys(cat).length,7);assert.equal(agentCatalog({}),null);assert.equal(agentCatalog({...env,STRIPE_LEAD_STARTER_PRICE_ID:env.STRIPE_PRICE_ID}),null);assert.equal(agentCatalog({...env,STRIPE_LEAD_STARTER_PRICE_ID:env.STRIPE_SALES_STARTER_PRICE_ID}),null)});
+test('Lead and Sales are independent; suite grants both; highest tier wins',()=>{assert.deepEqual(deriveAgentEntitlements([sub(cat['lead-starter'])],cat),{lead:'starter',sales:null});assert.deepEqual(deriveAgentEntitlements([sub(cat['combined-professional']),sub(cat['sales-business'])],cat),{lead:'professional',sales:'business'})});
+test('unknown, canceled, paused, trial and invoice-only never grant agent access',()=>{assert.deepEqual(deriveAgentEntitlements([sub('price_unknown'),sub(cat['lead-starter'],'canceled'),sub(cat['sales-starter'],'trialing'),{...sub(cat['sales-business']),pause_collection:{}},{...sub(cat['lead-business']),collection_method:'send_invoice'}],cat),{lead:null,sales:null})});
+test('agent subscription does not change Foundry plan',()=>{assert.equal(affectsFoundry({data:{object:sub(cat['lead-business'])}},env.STRIPE_PRICE_ID),false);assert.equal(foundryPlan([sub(cat['lead-business'])],env.STRIPE_PRICE_ID),'free');assert.equal(foundryPlan([sub(env.STRIPE_PRICE_ID,'canceled'),sub(env.STRIPE_PRICE_ID,'active','sub_2')],env.STRIPE_PRICE_ID),'pro')});
+test('price replacement can revoke prior Foundry entitlement',()=>assert.equal(affectsFoundry({data:{object:sub(cat['lead-business']),previous_attributes:{items:sub(env.STRIPE_PRICE_ID).items}}},env.STRIPE_PRICE_ID),true));
+test('paginate current subscription state',async()=>{const stripe={subscriptions:{list:async p=>p.starting_after?{data:[sub('price_second','active','sub_2')],has_more:false}:{data:[sub('price_first')],has_more:true}}};assert.equal((await allCustomerSubscriptions(stripe,'cus_1')).length,2)});
+test('unrelated subscription never writes account plan',async()=>{const client={query:async()=>{throw Error('unexpected write')}};assert.equal(await updateFoundrySubscription(client,{}, {data:{object:sub(cat['lead-starter'])}},env.STRIPE_PRICE_ID),false)});
