@@ -409,7 +409,7 @@ app.post('/api/servers/from-template',auth,async(req,res)=>{
 app.post('/api/servers/from-provider-template',auth,async(req,res)=>{
  res.set('Cache-Control','no-store');
  let template;
- try{template=resolveProviderStarter(req.body?.provider_id,req.body?.origin);}
+ try{template=resolveProviderStarter(req.body?.provider_id,req.body?.origin,req.body?.resources);}
  catch(e){return j(res,400,'INVALID_PROVIDER_STARTER_OR_ORIGIN');}
  const authenticated=template.auth!=='none',secret=req.body?.api_key;
  if(authenticated&&!upstreamEncryptionReady())return j(res,503,'UPSTREAM_ENCRYPTION_NOT_CONFIGURED');
