@@ -82,7 +82,7 @@ async function loadProviderCatalog(){
    const state=document.createElement('span');state.className='integration-state starter';state.textContent=p.auth==='none'?'Public API starter':'Connection starter';top.append(state);
    const category=document.createElement('span');category.className='integration-type';category.textContent=p.category;
    const heading=document.createElement('h3');heading.textContent=p.name;
-   const text=document.createElement('p');text.textContent=p.tool_count+' read-only tools. '+p.credential;
+   const text=document.createElement('p');text.textContent=(p.write_count?p.read_count+' reads · '+p.write_count+' authorized action(s). ':p.tool_count+' read-only tools. ')+p.credential;
    const connect=document.createElement('a');connect.href='/?provider='+encodeURIComponent(p.id)+'#studio';connect.textContent='Create integration ↗';
    const docs=document.createElement('a');docs.href=p.docs;docs.target='_blank';docs.rel='noopener noreferrer';docs.textContent='Official API docs ↗';
    card.append(top,category,heading,text,connect,docs);target.append(card);

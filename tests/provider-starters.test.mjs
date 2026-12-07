@@ -2,14 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {providerCatalog,resolveProviderStarter} from '../src/provider-starters.mjs';
 import {toolUrl,upstreamCredentialHeaders,redactUpstreamCredential} from '../src/security.mjs';
+import {writeDefinition,writeInput,resendReceiptReadback,verifyResendReceipt} from '../src/managed-write.mjs';
 
 test('five source-backed provider starters are honest and expose no secret or verified claim',()=>{
  const catalog=providerCatalog();
  assert.deepEqual(catalog.map(x=>x.id),['cloudflare','resend','meta_ads','hugging_face','n8n']);
- assert.equal(catalog.reduce((n,p)=>n+p.tool_count,0),11);
+ assert.equal(catalog.reduce((n,p)=>n+p.tool_count,0),13);
  for(const p of catalog){
   assert.equal(p.live_verified,false);
-  assert.equal(p.mode,'read-only');
+  assert.equal(p.mode,p.id==='resend'?'authorized-actions':'read-only');
   assert.ok(p.docs.startsWith('https://'));
   assert.ok(!('api_key' in p)&&!('token_cipher' in p));
  }
@@ -19,8 +20,8 @@ test('starter endpoints remain pinned, bounded and read-only',()=>{
  for(const p of providerCatalog()){
   const resolved=resolveProviderStarter(p.id,p.id==='n8n'?'https://automation.example.com':undefined);
   for(const tool of resolved.tools){
-   assert.equal(tool.method,'GET');
-   assert.equal(new URL(toolUrl(tool,inputs[p.id])).origin,resolved.origin);
+   if(tool.method!=='GET'){assert.equal(p.id,'resend');assert.equal(writeDefinition(tool).target,tool.url);continue;}
+   assert.equal(new URL(toolUrl(tool,{...inputs[p.id],email_id:'fixture-id'})).origin,resolved.origin);
   }
  }
  assert.equal(toolUrl(resolveProviderStarter('hugging_face').tools[0],{search:'Qwen'}),'https://huggingface.co/api/models?limit=10&search=Qwen');
@@ -43,4 +44,18 @@ test('provider credentials use only the declared header; n8n cannot dispatch wri
  assert.throws(()=>upstreamCredentialHeaders('Bearer invalid\r\nheader','bearer'));
  assert.deepEqual(upstreamCredentialHeaders(undefined),{});
  assert.equal(redactUpstreamCredential('{"next":"https://example.com/?access_token=test_credential_123456"}',value),'{"next":"https://example.com/?access_token=[REDACTED]"}');
+});
+
+test('Resend action pins generated email IDs to same host and independently verifies recipient and subject',()=>{
+ const tool=resolveProviderStarter('resend').tools.find(t=>t.name==='send_transactional_email');
+ const input=writeInput(tool,{from:'sender@example.com',to:'recipient@example.com',subject:'Receipt',text:'Fixture only',request_id:'test-request-123'});
+ assert.deepEqual(input.body.to,['recipient@example.com']);
+ const id='4ef9a417-02e9-4d39-ad75-9611e0fcc33c';
+ const observed=resendReceiptReadback(JSON.stringify({id}),input.body);
+ assert.equal(observed.url,'https://api.resend.com/emails/'+id);
+ assert.deepEqual(verifyResendReceipt(JSON.stringify({id,subject:'Receipt',to:['recipient@example.com'],last_event:'sent'}),observed,input.body),{id,last_event:'sent'});
+ assert.throws(()=>resendReceiptReadback(JSON.stringify({id:'https://evil.example'}),input.body));
+ assert.throws(()=>verifyResendReceipt(JSON.stringify({id,subject:'Receipt',to:['other@example.com']}),observed,input.body));
+ assert.throws(()=>writeDefinition({...tool,url:'https://elsewhere.example/emails'}));
+ assert.throws(()=>writeInput(tool,{...input.body,to:'a@example.com,b@example.com',request_id:'test-request-123'}));
 });

@@ -48,7 +48,7 @@ async function loadProviderTemplates(target){
    const button=document.createElement('button');button.type='button';button.className='template-choice'+(selected===p.id?' recommended':'');button.dataset.providerTemplate=p.id;
    const category=document.createElement('span');category.className='template-category';category.textContent=p.category;
    const name=document.createElement('b');name.textContent=p.name;
-   const desc=document.createElement('small');desc.textContent=p.tool_count+' read-only tools · '+(p.auth==='none'?'Public API':result.credential_encryption_ready?'Your own credential':'Credential encryption unavailable');
+   const desc=document.createElement('small');desc.textContent=(p.write_count?p.read_count+' reads · '+p.write_count+' authorized action(s)':p.tool_count+' read-only tools')+' · '+(p.auth==='none'?'Public API':result.credential_encryption_ready?'Your own credential':'Credential encryption unavailable');
    const action=document.createElement('span');action.className='template-action';action.textContent='Create integration →';button.append(category,name,desc,action);section.append(button);
   }
   target.append(section);
@@ -65,7 +65,7 @@ function openProviderStarter(p){
  let origin,key;
  if(!p.origin){const label=document.createElement('label');label.textContent='Your n8n instance HTTPS origin';origin=document.createElement('input');origin.type='url';origin.required=true;origin.placeholder='https://automation.example.com';label.append(origin);form.append(label)}
  if(p.auth!=='none'){const label=document.createElement('label');label.textContent='Provider API credential';key=document.createElement('input');key.type='password';key.autocomplete='off';key.required=true;label.append(key);form.append(label)}
- const status=document.createElement('p');status.setAttribute('role','status');status.textContent='Creates a draft. Test real upstream access before publishing.';
+ const status=document.createElement('p');status.setAttribute('role','status');status.textContent='Creates a draft. Test real upstream access before publishing. Authorized writes require an explicit operation grant.';
  const submit=document.createElement('button');submit.type='submit';submit.className='btn btn-primary';submit.textContent='Create integration';
  const cancel=document.createElement('button');cancel.type='button';cancel.className='btn btn-outline';cancel.textContent='Cancel';cancel.onclick=()=>dialog.close();
  form.append(status,submit,cancel);dialog.append(form);document.body.append(dialog);

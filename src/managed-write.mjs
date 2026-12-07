@@ -6,9 +6,24 @@ import {explicitScope,writeScope} from './agent-access.mjs';
 const primitive=v=>v===null||typeof v==='string'||typeof v==='boolean'||(typeof v==='number'&&Number.isFinite(v));
 const pointerOk=s=>typeof s==='string'&&/^\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+$/.test(s)&&s.length<=250;
 function pointer(data,path){return path.slice(1).split('/').reduce((v,k)=>v!==null&&typeof v==='object'&&Object.hasOwn(v,k)?v[k]:undefined,data);}
+const RESEND_SEND_URL='https://api.resend.com/emails';
+const emailId=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const resendParams=['from','to','subject','text'];
+export function resendReceiptReadback(writeBody,body){
+ const sent=JSON.parse(writeBody);
+ if(typeof sent.id!=='string'||!emailId.test(sent.id))throw Error('INVALID_RESEND_EMAIL_ID');
+ return {id:sent.id,url:RESEND_SEND_URL+'/'+sent.id,expected:body.subject};
+}
+export function verifyResendReceipt(readBody,expected,body){
+ const got=JSON.parse(readBody);
+ if(got.id!==expected.id||got.subject!==expected.expected||!Array.isArray(got.to)||got.to.length!==1||got.to[0].toLowerCase()!==body.to[0].toLowerCase())throw Error('READBACK_MISMATCH');
+ return {id:got.id,last_event:typeof got.last_event==='string'?got.last_event.slice(0,60):null};
+}
 export function writeDefinition(tool){
  const p=tool.write_policy,params=tool.params;
  if(!['POST','PATCH'].includes(tool.method)||!p||!['internal_write','external_write'].includes(p.side_effect)||p.idempotency!=='required'||!pointerOk(p.readback_pointer)||!Array.isArray(params)||params.length>18)throw Error('INVALID_WRITE_POLICY');
+ const resend=p.readback_mode==='resend_email';
+ if(resend&&(tool.method!=='POST'||tool.url!==RESEND_SEND_URL||p.readback_url!==RESEND_SEND_URL||p.readback_pointer!=='/subject'||p.expected_arg!=='subject'||p.side_effect!=='external_write'||params.length!==4||!resendParams.every(n=>params.some(x=>x.name===n&&x.type==='string'&&x.required))))throw Error('INVALID_RESEND_WRITE_POLICY');
  const target=validatedTarget(tool.url),read=validatedTarget(p.readback_url);
  if(target.hostname!==read.hostname||target.search||read.search||/%7b|%7d/i.test(target.pathname+read.pathname))throw Error('WRITE_TARGET_AND_READBACK_MUST_BE_FIXED_SAME_HOST');
  const names=new Set();
@@ -18,7 +33,7 @@ export function writeDefinition(tool){
  }
  const byArg=typeof p.expected_arg==='string';
  if(byArg===Object.hasOwn(p,'expected_value')||(byArg&&!params.some(x=>x.name===p.expected_arg&&x.required))||(!byArg&&!primitive(p.expected_value)))throw Error('INVALID_WRITE_READBACK_EXPECTATION');
- if(Object.keys(p).some(k=>!['side_effect','idempotency','readback_url','readback_pointer','expected_arg','expected_value'].includes(k)))throw Error('UNKNOWN_WRITE_POLICY_FIELD');
+ if(Object.keys(p).some(k=>!['side_effect','idempotency','readback_url','readback_pointer','expected_arg','expected_value',...(resend?['readback_mode']:[])].includes(k)))throw Error('UNKNOWN_WRITE_POLICY_FIELD');
  return {target:target.href,readback:read.href};
 }
 export function writeInput(tool,args){
@@ -31,6 +46,10 @@ export function writeInput(tool,args){
   if(v===undefined){if(p.required)throw Error('MISSING_WRITE_ARGUMENT');continue;}
   if(p.type==='string'?(typeof v!=='string'||v.length>500):p.type==='integer'?!Number.isSafeInteger(v):p.type==='number'?(typeof v!=='number'||!Number.isFinite(v)):typeof v!=='boolean')throw Error('INVALID_WRITE_ARGUMENT_TYPE');
   body[p.name]=v;
+ }
+ if(tool.write_policy.readback_mode==='resend_email'){
+  if(!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(body.to)||!body.from.trim()||/[\r\n]/.test(body.from)||!body.subject.trim()||/[\r\n]/.test(body.subject)||!body.text.trim())throw Error('INVALID_RESEND_EMAIL_INPUT');
+  body.to=[body.to];
  }
  const expected=tool.write_policy.expected_arg?body[tool.write_policy.expected_arg]:tool.write_policy.expected_value;
  return {target,readback,body,expected,requestId:args.request_id};
@@ -58,10 +77,17 @@ export async function executeManagedWrite(server,tool,args,principal,{query=q,re
  try{
   const write=await request(data.target,{...auth,method:tool.method,body:data.body,idempotencyKey});
   receipt.write_status=write.status;
-  const read=await request(data.readback,{...auth,method:'GET'});
-  receipt.readback_status=read.status;
-  const value=pointer(JSON.parse(read.body),tool.write_policy.readback_pointer);
-  if(!primitive(value)||typeof value!==typeof data.expected||value!==data.expected)throw Error('READBACK_MISMATCH');
+  let value;
+  if(tool.write_policy.readback_mode==='resend_email'){
+   const observed=resendReceiptReadback(write.body,data.body);receipt.provider_resource_id=observed.id;
+   await query("UPDATE managed_write_receipts SET receipt=$2,updated_at=now() WHERE receipt_id=$1",[receiptId,JSON.stringify(receipt)]);
+   const read=await request(observed.url,{...auth,method:'GET'});receipt.readback_status=read.status;
+   const verified=verifyResendReceipt(read.body,observed,data.body);receipt.provider_last_event=verified.last_event;receipt.delivery_confirmed=verified.last_event==='delivered';value=verified.id;
+  }else{
+   const read=await request(data.readback,{...auth,method:'GET'});receipt.readback_status=read.status;
+   value=pointer(JSON.parse(read.body),tool.write_policy.readback_pointer);
+   if(!primitive(value)||typeof value!==typeof data.expected||value!==data.expected)throw Error('READBACK_MISMATCH');
+  }
   receipt.state='verified';receipt.verified=true;receipt.readback_hash=sha(JSON.stringify(value));receipt.upstream_response_hash=sha(write.body);
   await query("UPDATE managed_write_receipts SET state='verified',receipt=$2,updated_at=now() WHERE receipt_id=$1",[receiptId,JSON.stringify(receipt)]);
   return receipt;

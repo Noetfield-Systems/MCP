@@ -7,9 +7,11 @@ const records=[
   get('list_zones','List authorized DNS zones, first page.','https://api.cloudflare.com/client/v4/zones?per_page=10'),
   get('list_worker_scripts','List Workers scripts for an authorized account.','https://api.cloudflare.com/client/v4/accounts/{account_id}/workers/scripts',[param('account_id')])
  ]},
- {id:'resend',name:'Resend',category:'Communication',origin:'https://api.resend.com',auth:'bearer',credential:'Resend API key with permission to list domains (sending-only keys may not suffice).',docs:'https://resend.com/docs/api-reference/domains/list-domains',mcp:'https://mcp.resend.com/mcp',tools:[
+ {id:'resend',name:'Resend',category:'Communication',origin:'https://api.resend.com',auth:'bearer',credential:'Resend API key with permission for domain reads, transactional sending and sent-email retrieval; sending-only keys may not suffice.',docs:'https://resend.com/docs/api-reference/domains/list-domains',mcp:'https://mcp.resend.com/mcp',tools:[
   get('list_domains','List authorized sending domains and verification status.','https://api.resend.com/domains?limit=10'),
-  get('get_domain','Read one authorized sending domain.','https://api.resend.com/domains/{domain_id}',[param('domain_id')])
+  get('get_domain','Read one authorized sending domain.','https://api.resend.com/domains/{domain_id}',[param('domain_id')]),
+  get('get_sent_email','Read a sent email and its latest delivery event.','https://api.resend.com/emails/{email_id}',[param('email_id')]),
+  {name:'send_transactional_email',description:'Send one authorized transactional message from a verified sender to one recipient. Returns a provider email ID and independent readback, not guaranteed delivery.',method:'POST',url:'https://api.resend.com/emails',params:['from','to','subject','text'].map(name=>({name,in:'body',type:'string',required:true})),write_policy:{side_effect:'external_write',idempotency:'required',readback_url:'https://api.resend.com/emails',readback_pointer:'/subject',expected_arg:'subject',readback_mode:'resend_email'}}
  ]},
  {id:'meta_ads',name:'Meta Ads',category:'Marketing',origin:'https://graph.facebook.com',auth:'bearer',credential:'Customer-owned Meta user access token with ads_read and access to the selected ad accounts. Provider app permissions still apply.',docs:'https://developers.facebook.com/docs/marketing-api/reference/ad-account/',mcp:'https://mcp.facebook.com/ads',tools:[
   get('list_ad_accounts','List ad accounts available to the authorized user.','https://graph.facebook.com/v26.0/me/adaccounts?fields=id,name,account_status,currency&limit=10'),
@@ -27,7 +29,7 @@ const records=[
 ];
 export const providerStarters=Object.freeze(records);
 export function providerCatalog(){
- return providerStarters.map(({id,name,category,origin,auth,credential,docs,mcp,tools})=>({id,name,category,origin,auth,credential,docs,mcp,tool_count:tools.length,tools:tools.map(t=>({name:t.name,description:t.description})),mode:'read-only',status:'starter',live_verified:false}));
+ return providerStarters.map(({id,name,category,origin,auth,credential,docs,mcp,tools})=>({id,name,category,origin,auth,credential,docs,mcp,tool_count:tools.length,read_count:tools.filter(t=>t.method==='GET').length,write_count:tools.filter(t=>t.method!=='GET').length,tools:tools.map(t=>({name:t.name,description:t.description,method:t.method})),mode:tools.some(t=>t.method!=='GET')?'authorized-actions':'read-only',status:'starter',live_verified:false}));
 }
 export function resolveProviderStarter(id,origin){
  const p=providerStarters.find(x=>x.id===id);

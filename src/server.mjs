@@ -425,8 +425,8 @@ app.post('/api/servers/from-provider-template',auth,async(req,res)=>{
   const count=await client.query('SELECT count(*)::int n FROM servers WHERE owner_id=$1',[req.user.id]);
   if(req.user.plan!=='pro'&&count.rows[0].n>=2){await client.query('ROLLBACK');return j(res,403,'FREE_SERVER_LIMIT_REACHED')}
   const created=await client.query("INSERT INTO servers(id,owner_id,slug,name,description,visibility) VALUES($1,$2,$3,$4,$5,$6) RETURNING *",
-   [id,req.user.id,slug,template.name+' Read-only Integration','Foundry starter for '+template.name+'; actual upstream access must be tested.',authenticated?'private':'public']);
-  for(const tool of template.tools)await client.query('INSERT INTO tools(id,server_id,name,description,url,params) VALUES($1,$2,$3,$4,$5,$6)',[randomUUID(),id,tool.name,tool.description,tool.url,JSON.stringify(tool.params)]);
+   [id,req.user.id,slug,template.name+' Integration','Foundry starter for '+template.name+'; actual upstream access must be tested.',authenticated?'private':'public']);
+  for(const tool of template.tools){if(tool.method!=='GET')writeDefinition(tool);await client.query('INSERT INTO tools(id,server_id,name,description,url,params,method,write_policy) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[randomUUID(),id,tool.name,tool.description,tool.url,JSON.stringify(tool.params),tool.method,tool.write_policy?JSON.stringify(tool.write_policy):null]);}
   if(authenticated)await client.query('INSERT INTO server_upstream_keys(server_id,hostname,token_cipher,auth_scheme) VALUES($1,$2,$3,$4)',[id,template.hostname,ciphertext,template.auth]);
   await client.query('COMMIT');
   await recordActivation('template_started',req.user.id,id);
