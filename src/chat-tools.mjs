@@ -123,8 +123,19 @@ export async function augmentChat({owner,source,messages,endpoint,key,model,sign
    const calls=answer.tool_calls;
    if(!Array.isArray(calls)||!calls.length)break;
    if(calls.length>3)throw Error('TOOL_CALL_LIMIT');
-   const parsed=calls.map(call=>parseToolCall(call,allowed));
-   if(new Set(calls.map(c=>c.id)).size!==calls.length)throw Error('INVALID_TOOL_CALL');
+   let parsed;
+   try{
+    parsed=calls.map(call=>parseToolCall(call,allowed));
+    if(new Set(calls.map(c=>c.id)).size!==calls.length)throw Error('INVALID_TOOL_CALL');
+   }catch(error){
+    // A malformed provider batch is not a source failure or authorization.
+    // Reject the entire batch before any read; use the remaining existing
+    // round budget for correction. Never replay invalid provider call objects.
+    const code=error.message==='INVALID_TOOL_ARGUMENTS'?'INVALID_TOOL_ARGUMENTS':'INVALID_TOOL_CALL';
+    receipts.push({tool:'tool_call_repair',source:'planning harness',verified:false,kind:'tool_call_rejected',error:code});
+    history.push({role:'system',content:'The previous tool call batch was rejected without execution ('+code+'). Use only an exact tool name from the currently supplied definitions, with a unique call ID and valid JSON object arguments. Do not claim a rejected read was performed. If no rounds remain, disclose the missing source evidence.'});
+    continue;
+   }
    history.push({role:'assistant',content:typeof answer.content==='string'?answer.content:null,tool_calls:calls});
    for(let i=0;i<calls.length;i++){
     checkSignal(signal);const {name,args}=parsed[i];let result,kind=null,reusedFrom=null;
