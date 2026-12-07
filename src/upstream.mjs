@@ -46,9 +46,9 @@ export function upstreamKeyRouter({auth}){
  router.get('/api/servers/:id/upstream-key',auth,async(req,res)=>{
   const server=await ownedServer(req.params.id,req.user.id);
   if(!server)return fail(res,404,'SERVER_NOT_FOUND');
-  const result=await q('SELECT hostname,created_at,updated_at FROM server_upstream_keys WHERE server_id=$1',[server.id]);
+  const result=await q('SELECT hostname,auth_scheme,created_at,updated_at FROM server_upstream_keys WHERE server_id=$1',[server.id]);
   res.json({configured:result.rows.length>0,hostname:result.rows[0]?.hostname||null,
-   encryption_ready:upstreamEncryptionReady(),requires_private_endpoint:true,
+   auth_scheme:result.rows[0]?.auth_scheme||'bearer',encryption_ready:upstreamEncryptionReady(),requires_private_endpoint:true,
    note:'A customer-owned upstream key is encrypted at rest and is never returned to the browser.'});
  });
  router.post('/api/servers/:id/upstream-key',auth,async(req,res)=>{
@@ -73,7 +73,7 @@ export function upstreamKeyRouter({auth}){
    }
    await c.query(`INSERT INTO server_upstream_keys(server_id,hostname,token_cipher)
      VALUES($1,$2,$3)
-     ON CONFLICT(server_id) DO UPDATE SET hostname=excluded.hostname,token_cipher=excluded.token_cipher,updated_at=now()`,
+     ON CONFLICT(server_id) DO UPDATE SET auth_scheme=CASE WHEN server_upstream_keys.hostname=excluded.hostname THEN server_upstream_keys.auth_scheme ELSE 'bearer' END,hostname=excluded.hostname,token_cipher=excluded.token_cipher,updated_at=now()`,
      [server.id,hostname,cipher]);
    // A credential change deliberately unpublishes: source authorization must be retested before a new live revision.
    await c.query("UPDATE servers SET status='draft',visibility='private',has_unpublished_changes=false,updated_at=now() WHERE id=$1",[server.id]);
