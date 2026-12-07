@@ -35,6 +35,7 @@ export function resolveProviderStarter(id,origin){
  let base=p.origin;
  if(p.id==='n8n'){
   if(typeof origin!=='string'||origin.length>250)throw Error('PROVIDER_ORIGIN_REQUIRED');
+  const supplied=new URL(origin);if(supplied.hash)throw Error('PROVIDER_ORIGIN_ONLY');
   const u=validatedTarget(origin);
   if(u.pathname!=='/'||u.search||u.hash||u.username||u.password)throw Error('PROVIDER_ORIGIN_ONLY');
   base=u.origin;
