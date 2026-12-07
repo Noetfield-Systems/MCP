@@ -2,7 +2,7 @@ import express from 'express';
 import {organizationRouter,initOrganizations} from './organizations.mjs';
 import {workflowRouter,initWorkflows,startWorkflowRecovery} from './native-workflows.mjs';
 import Stripe from 'stripe';
-import {AGENT_OPERATIONS,allowedAgentOperation,runAgentOperation} from './agent-product-workspace.mjs';
+import {AGENT_OPERATIONS,allowedAgentOperation,runAgentOperation,agentWorkspaceUsage,reserveAgentWorkspaceRun} from './agent-product-workspace.mjs';
 import {agentCatalog,deriveAgentEntitlements,allCustomerSubscriptions,updateFoundrySubscription,agentCheckout,agentPortal,reconcileCompletedCheckout} from './product-billing.mjs';
 import {randomUUID,timingSafeEqual} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
@@ -624,8 +624,8 @@ app.get('/api/billing/agents/workspace/:product',auth,async(req,res)=>{
  const catalog=agentCatalog();if(!stripe||!catalog)return j(res,503,'AGENT_BILLING_NOT_CONFIGURED');
  try{const access=deriveAgentEntitlements(req.user.stripe_customer_id?await allCustomerSubscriptions(stripe,req.user.stripe_customer_id):[],catalog);if(!access[product])return j(res,403,'PRODUCT_SUBSCRIPTION_REQUIRED');
  const {rows}=await q('SELECT id,operation,status,result,created_at,completed_at FROM agent_workspace_runs WHERE account_id=$1 AND product=$2 ORDER BY created_at DESC LIMIT 20',[req.user.id,product]);
- const usage=(await q("SELECT count(*)::int AS n FROM agent_workspace_runs WHERE account_id=$1 AND product=$2 AND status='completed' AND created_at>=date_trunc('month',now())",[req.user.id,product])).rows[0].n;
- return res.json({product,tier:access[product],operations:AGENT_OPERATIONS[product],runs:rows,successful_calls_this_month:usage});}catch{return j(res,502,'AGENT_WORKSPACE_UNAVAILABLE');}
+ const usage=await agentWorkspaceUsage(q,req.user.id,product,access[product]);
+ return res.json({product,tier:access[product],operations:AGENT_OPERATIONS[product],runs:rows,...usage});}catch{return j(res,502,'AGENT_WORKSPACE_UNAVAILABLE');}
 });
 app.post('/api/billing/agents/workspace/:product/run',auth,async(req,res)=>{
  const product=req.params.product,operation=req.body?.operation,args=req.body?.arguments;
@@ -633,10 +633,10 @@ app.post('/api/billing/agents/workspace/:product/run',auth,async(req,res)=>{
  if(!Object.hasOwn(AGENT_OPERATIONS,product)||!AGENT_OPERATIONS[product].includes(operation)||!args||typeof args!=='object'||Array.isArray(args)||JSON.stringify(args).length>16000)return j(res,400,'INVALID_AGENT_REQUEST');
  res.set('Cache-Control','no-store');let id;
  try{const access=deriveAgentEntitlements(req.user.stripe_customer_id?await allCustomerSubscriptions(stripe,req.user.stripe_customer_id):[],catalog);if(!allowedAgentOperation(access,product,operation))return j(res,403,'PRODUCT_SUBSCRIPTION_REQUIRED');
- id=(await q("INSERT INTO agent_workspace_runs(account_id,product,operation,status) VALUES($1,$2,$3,'running') RETURNING id",[req.user.id,product,operation])).rows[0].id;
+ id=await reserveAgentWorkspaceRun(pool,req.user.id,product,access[product],operation);
  const result=await runAgentOperation({product,operation,args});
- await q("UPDATE agent_workspace_runs SET status='completed',result=$1::jsonb,completed_at=now() WHERE id=$2 AND account_id=$3",[JSON.stringify(result),id,req.user.id]);
- return res.json({id,product,result});}catch(e){if(id)await q("UPDATE agent_workspace_runs SET status='failed',completed_at=now() WHERE id=$1 AND account_id=$2",[id,req.user.id]).catch(()=>{});return j(res,502,'AGENT_OPERATION_UNAVAILABLE');}
+ const completed=await q("UPDATE agent_workspace_runs SET status='completed',result=$1::jsonb,completed_at=now() WHERE id=$2 AND account_id=$3 AND status='running' AND created_at>now()-interval '5 minutes'",[JSON.stringify(result),id,req.user.id]);if(!completed.rowCount)throw Error('AGENT_RUN_LEASE_EXPIRED');
+ return res.json({id,product,result});}catch(e){if(e.code==='AGENT_MONTHLY_LIMIT')return res.status(429).json({error:e.code,usage:e.usage});if(id)await q("UPDATE agent_workspace_runs SET status='failed',completed_at=now() WHERE id=$1 AND account_id=$2 AND status='running'",[id,req.user.id]).catch(()=>{});return j(res,502,'AGENT_OPERATION_UNAVAILABLE');}
 });
 // Serve the exact, versioned official Registry manifest from one SSOT file.
 const officialRegistryManifest=JSON.parse(readFileSync(new URL('../server.json',import.meta.url),'utf8'));
