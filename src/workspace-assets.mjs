@@ -7,7 +7,7 @@ const text=(v,n,required=false)=>{if(typeof v!=='string'||v.length>n||(required&
 export function projectInput(b){return {name:text(b?.name,100,true),instructions:text(b?.instructions??'',6000)}}
 export function agentInput(b){
  const provider=b?.provider,model=b?.model,source=b?.source??'none';
- if(!['openai','deepseek','openrouter','managed'].includes(provider)||typeof model!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$/.test(model)||!validSource(source)||(provider==='managed'&&model!=='openrouter/free'))throw Error('INVALID_AGENT_CONFIGURATION');
+ if(!['openai','deepseek','openrouter','huggingface','managed'].includes(provider)||typeof model!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$/.test(model)||!validSource(source)||(provider==='managed'&&model!=='openrouter/free'))throw Error('INVALID_AGENT_CONFIGURATION');
  if(b.project_id!=null&&!validId(b.project_id))throw Error('INVALID_PROJECT');
  return {name:text(b.name,100,true),instructions:text(b.instructions,6000,true),provider,model,source,project_id:b.project_id??null};
 }

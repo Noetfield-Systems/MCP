@@ -2,10 +2,11 @@ import {createHash} from 'node:crypto';
 import {Client,StreamableHTTPClientTransport} from '@modelcontextprotocol/client';
 import {gatewayExecute} from './provider-gateway.mjs';
 import {services} from './google-agent.mjs';
+import {isOwnedSource,openOwnedSource} from './owned-read-source.mjs';
 
 const PUBLIC_TOOLS=new Set(['search_servers','get_server_tools']);
 export function validSource(value){
- return value===undefined||value==='none'||value==='public'||value==='judgeme'||(typeof value==='string'&&value.startsWith('google:')&&Object.hasOwn(services,value.slice(7)));
+ return value===undefined||value==='none'||value==='public'||value==='judgeme'||isOwnedSource(value)||(typeof value==='string'&&value.startsWith('google:')&&Object.hasOwn(services,value.slice(7)));
 }
 // Multiple sources require explicit caller selection; no implicit connector access.
 export function validChatSource(value){
@@ -68,6 +69,7 @@ async function boundedJson(response){
 }
 export async function openSource(owner,source,signal){
  checkSignal(signal);
+ if(isOwnedSource(source))return openOwnedSource(owner,source,signal);
  if(source==='public'){
   const client=new Client({name:'foundry-native-chat',version:'1.0.0'});
   const close=()=>{void client.close().catch(()=>{})};signal.addEventListener('abort',close,{once:true});
