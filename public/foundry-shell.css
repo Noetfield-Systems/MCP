@@ -132,40 +132,39 @@ html[data-foundry-style=carbon]{--fr-panel:#1b2636;--fr-deep:#111b29;--fr-line:#
 .fd-appearance{width:264px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow-y:auto}
 .fd-theme-swatch{display:block;width:19px;height:15px;flex:none;border:1px solid var(--fd-control);border-radius:4px}
 
-/* Account identity is always reachable from the top bar, including mobile. */
-.fd-account{position:relative;flex:0 0 auto;min-width:0;font:600 13px/1.25 system-ui,sans-serif;color:var(--fd-text,currentColor)}
+
+/* Identity controls are direct links and actions, never hidden in a drawer. */
+.fd-account{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-width:0;max-width:100%;flex-shrink:0;font:600 12px/1.25 system-ui,sans-serif;color:var(--fd-text,currentColor)}
 .fd-account [hidden]{display:none!important}
-.fd-account-menu>summary,.fd-account-signin{display:flex;align-items:center;gap:7px;min-height:40px;padding:4px 9px;border:1px solid var(--fd-border,light-dark(#d0c9bc,#343b47));border-radius:9px;color:inherit;text-decoration:none;cursor:pointer;white-space:nowrap;list-style:none}
-.fd-account-menu>summary::-webkit-details-marker{display:none}
-.fd-account-avatar{display:grid;place-items:center;width:28px;height:28px;flex:none;border-radius:50%;background:light-dark(#dcd4c4,#303c52);color:light-dark(#302c28,#e9edf8);font-weight:700}
-.fd-account-name{max-width:105px;overflow:hidden;text-overflow:ellipsis}
-.fd-account-panel{position:absolute;right:0;top:calc(100% + 8px);z-index:150;width:min(264px,calc(100vw - 24px));padding:13px;display:grid;gap:8px;background:light-dark(#fbfaf7,#151c29);color:light-dark(#302c28,#e9edf8);border:1px solid light-dark(#d0c9bc,#343b47);border-radius:12px;box-shadow:0 14px 34px #0003}
-.fd-account-panel small{font-size:11px;opacity:.8}.fd-account-email{overflow-wrap:anywhere;font-size:13px}
-.fd-account-panel a,.fd-account-panel button{display:block;text-align:left;width:100%;min-height:44px;padding:10px;border:0;background:transparent;color:inherit;border-radius:7px;text-decoration:none;font:inherit;cursor:pointer}
-.fd-account-panel a:hover,.fd-account-panel button:hover,.fd-account-panel a:focus-visible,.fd-account-panel button:focus-visible{background:light-dark(#ede9e0,#273348)}
-.fd-account-panel p{font-size:12px;white-space:normal}
-.foundry-nav:has(.fd-account[data-fd-account="signed-in"]) #nav-login,.foundry-nav:has(.fd-account[data-fd-account="guest"]) #nav-login{display:none!important}
-@media(max-width:700px){.fd-account-name{max-width:64px}.fd-account-menu>summary,.fd-account-signin{min-height:44px;padding:4px 8px}}
-@media(max-width:520px){.fd-account-name{display:none}.fd-account-menu>summary{width:44px;min-width:44px;justify-content:center;padding:4px}.fd-account-panel{position:fixed;right:12px;top:68px}.foundry-nav:has(.fd-account) .nav-actions>.foundry-launch{display:none!important}.foundry-nav .fd-mobile-tools .fd-mobile-workspace{min-height:44px;display:inline-flex;align-items:center;padding:0 8px;font-size:13px;white-space:normal}.chat-top-actions,.asset-top-actions,.wf-top-actions,.fw-top-actions,.gw-top-actions{min-width:0;gap:4px}}
-
-
-
-/* Chat identity is part of the actual header, not the sidebar or overflow menu. */
-.fd-chat-account{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;flex-shrink:0}
-.fd-chat-account .fd-signed-label{font-size:11px;color:var(--fd-muted,currentColor);white-space:nowrap}
-.fd-chat-account .fd-account-name{display:block;max-width:105px;min-width:0}
-.fd-chat-account .fd-account-menu{min-width:0}
-.fd-chat-account .fd-account-menu>summary{width:auto;min-width:0;max-width:100%;justify-content:flex-start}
-.fd-chat-account .fd-direct-logout{width:auto!important;min-width:64px;height:40px;min-height:40px;padding:5px 9px!important;white-space:nowrap;border:1px solid var(--fd-border);border-radius:8px;background:transparent;color:inherit;font:600 12px system-ui,sans-serif}
-.fd-chat-account .fd-account-panel button{width:100%!important;height:auto!important}
+.fd-account-signin,.fd-account-profile,.fd-direct-logout{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:40px;padding:5px 9px!important;border:1px solid var(--fd-border,light-dark(#d0c9bc,#343b47))!important;border-radius:8px;background:transparent!important;color:inherit!important;text-decoration:none;cursor:pointer;white-space:nowrap;font:inherit!important}
+.fd-account-profile{min-width:0}
+.fd-account-avatar{display:grid;place-items:center;width:26px;height:26px;flex:none;border-radius:50%;background:light-dark(#dcd4c4,#303c52);color:light-dark(#302c28,#e9edf8);font-weight:700}
+.fd-account-name{display:block;max-width:110px;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.fd-signed-label,.fd-account-status{font-size:11px;color:var(--fd-muted,currentColor)}
+.fd-account-status:empty{display:none}
+.fd-direct-logout{width:auto!important;height:auto!important;min-width:64px}
+.fd-account-fallback{display:flex;justify-content:flex-end;padding:8px 16px;border-bottom:1px solid var(--fd-border)}
+.foundry-nav:has(.fd-account) #nav-login{display:none!important}
+.foundry-nav .fd-mobile-tools .fd-mobile-workspace{min-height:44px;display:inline-flex;align-items:center;padding:0 8px;font-size:13px}
+@media(min-width:901px){.fd-account:not(.fd-primary-account) .fd-signed-label{display:none}}
+@media(max-width:1100px){
+ html[data-foundry-theme] body .foundry-nav.fd-identity-header{height:auto!important;min-height:64px;flex-wrap:wrap;gap:6px!important;padding-block:7px!important}
+ .foundry-nav>.fd-primary-account{flex:1 0 100%;width:100%;justify-content:flex-start;border-top:1px solid var(--fd-border);padding-top:5px}
+ .foundry-nav>.fd-primary-account .fd-direct-logout{margin-left:auto}
+ .foundry-nav.fd-identity-header #primary-nav{top:100%!important}
+}
 @media(max-width:900px){
- html[data-foundry-theme] body.foundry-chat .chat-top{height:auto!important;min-height:56px!important;flex-wrap:wrap;flex-shrink:0;gap:6px!important;padding:7px 12px!important}
- .chat-top>.fd-chat-account{flex:1 0 100%;width:100%;border-top:1px solid var(--fd-border);padding-top:5px;gap:7px}
- .chat-top>.fd-chat-account .fd-account-menu{flex:1;min-width:0}
- .chat-top>.fd-chat-account .fd-account-menu>summary{max-width:100%;width:max-content}
- .chat-top>.fd-chat-account .fd-account-name{display:block;max-width:min(30vw,160px);overflow:hidden;text-overflow:ellipsis}
- .chat-top>.fd-chat-account .fd-account-panel{position:absolute;top:calc(100% + 8px);right:0;width:min(264px,calc(100vw - 24px))}
+ html[data-foundry-theme] body.foundry-chat .chat-top.fd-identity-header{height:auto!important;min-height:56px!important;flex-wrap:wrap;flex-shrink:0;gap:6px!important;padding:7px 12px!important}
+ .chat-top>.fd-primary-account{flex:1 0 100%;width:100%;justify-content:flex-start;border-top:1px solid var(--fd-border);padding-top:5px}
+ .chat-top>.fd-primary-account .fd-direct-logout{margin-left:auto}
  .chat-top>.app-crumb{min-width:0;flex-shrink:1;overflow:hidden;text-overflow:ellipsis}
  .chat-top>.chat-top-actions{flex:0 0 auto;margin-left:auto}
+ .fd-account-name{max-width:min(30vw,160px)}
+ .fd-account:not(.fd-primary-account){flex-wrap:wrap;gap:4px}
+ .fd-account:not(.fd-primary-account) .fd-signed-label{display:none}
+ .fd-account:not(.fd-primary-account) .fd-account-name{max-width:70px}
+ .fd-account:not(.fd-primary-account) .fd-account-status{max-width:100%;overflow-wrap:anywhere}
+ .asset-top-actions,.wf-top-actions,.fw-top-actions,.gw-top-actions{min-width:0;flex-wrap:wrap;gap:4px}
 }
-@media(max-width:380px){.chat-top>.app-crumb>span{display:none}}
+@media(max-width:520px){.foundry-nav.fd-identity-header .nav-actions>.foundry-launch{display:none!important}.foundry-nav>.fd-primary-account .fd-account-status,.chat-top>.fd-primary-account .fd-account-status{font-size:10px}.fd-account-signin,.fd-account-profile,.fd-direct-logout{min-height:44px}}
+@media(max-width:380px){.chat-top>.app-crumb>span{display:none}.fd-account-name{max-width:92px}.fd-account-status{max-width:100px}}
