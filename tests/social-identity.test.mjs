@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import test from 'node:test';import assert from 'node:assert/strict';import {safeReturn,pkceChallenge,verifiedIdentity,providerConfig,legacyCallbackForward,destination,canUseExistingGoogleAccount,resolveAccount,providerFailure} from '../src/social-identity.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import {safeReturn,pkceChallenge,verifiedIdentity,providerConfig,legacyCallbackForward,destination,canUseExistingGoogleAccount,resolveAccount,providerFailure,recoverUnusedGoogleAccount} from '../src/social-identity.mjs';
 test('identity redirects stay within allowed product journeys',()=>{for(const v of ['//evil.example','https://evil.example','/\\evil.example','/api/keys','javascript:alert(1)'])assert.equal(safeReturn(v),'/#studio');assert.equal(safeReturn('/judgeme.html?x=1'),'/judgeme.html');assert.equal(safeReturn('/oauth/authorize?state=abc'),'/oauth/authorize?state=abc')});
 test('PKCE uses RFC 7636 S256 vector',()=>assert.equal(pkceChallenge('dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk'),'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM'));
 test('Google and GitHub require verified identity and stable subject',()=>{assert.deepEqual(verifiedIdentity('google',{sub:'123',email:'Person@example.com',email_verified:true}),{subject:'123',email:'person@example.com'});assert.throws(()=>verifiedIdentity('google',{sub:'123',email:'x@example.com',email_verified:false}));assert.deepEqual(verifiedIdentity('github',{id:123},[{email:'x@example.com',verified:true,primary:true}]),{subject:'123',email:'x@example.com'});assert.throws(()=>verifiedIdentity('github',{id:123},[{email:'x@example.com',verified:false,primary:true}]));assert.equal(providerConfig('constructor'),null)});
@@ -59,4 +59,35 @@ test('provider configuration errors are distinct from an expired authorization c
  assert.equal(providerFailure('invalid_grant'),'OAUTH_CODE_REJECTED');
  assert.equal(providerFailure('org_internal'),'OAUTH_ACCESS_RESTRICTED');
  assert.equal(providerFailure('__proto__'),'PROVIDER_REQUEST_FAILED');
+});
+
+test('authoritative Google proof recovers unused unverified signup, replaces stale password and creates session on same account',async()=>{
+ const identity=verifiedIdentity('google',{sub:'g-recovery-1',email:'abandoned@gmail.com',email_verified:true});
+ const existing={id:'recovered-account',email_verified_at:null,password_hash:'old-hash',plan:'free',stripe_customer_id:null};
+ let linked,session,recovered=false;const queries=[];
+ const db={async query(sql,args=[]){queries.push(sql);
+  if(sql.startsWith('SELECT account_id FROM account_identities'))return {rows:linked?[{account_id:linked}]:[]};
+  if(sql.startsWith('SELECT id,email_verified_at'))return {rows:[existing]};
+  if(sql.startsWith('SELECT subject FROM'))return {rows:[]};
+  if(sql.includes('FROM pg_constraint'))return {rows:[{schema_name:'public',table_name:'activation_events',column_name:'account_id'},{schema_name:'public',table_name:'growth_links',column_name:'owner_id'},{schema_name:'public',table_name:'account_passkeys',column_name:'account_id'},{schema_name:'public',table_name:'sessions',column_name:'account_id'}]};
+  if(sql.startsWith('SELECT 1 FROM'))return {rowCount:0,rows:[]};
+  if(sql.startsWith("UPDATE accounts SET password_hash='SOCIAL_ONLY'")){assert.deepEqual(args,[existing.id,'old-hash']);recovered=true;return {rowCount:1,rows:[]}}
+  if(sql.startsWith('INSERT INTO accounts'))assert.fail('must not create duplicate account');
+  if(sql.startsWith('INSERT INTO account_identities')){assert.equal(recovered,true);linked=args[2]}
+  if(sql.startsWith('INSERT INTO sessions')){assert.equal(args[1],existing.id);session=args[0]}
+  return {rows:[]}},release(){}};
+ const sid=await resolveAccount('google',identity,{},null,{connect:async()=>db,activation:async()=>{}});
+ assert.equal(linked,existing.id);assert.equal(session,createHash('sha256').update(sid).digest('hex'));assert.ok(recovered&&queries.includes('COMMIT'));
+});
+test('recovery never takes over an account with existing sessions, credentials, data, billing or a conflicting identity',async()=>{
+ const identity=verifiedIdentity('google',{sub:'g',email:'existing@gmail.com',email_verified:true});
+ const existing={id:'a',email_verified_at:null,password_hash:'old',plan:'free',stripe_customer_id:null};
+ for(const table of ['sessions','account_passkeys','account_identities','servers','foundry_organization_members','api_keys','identity_email_tokens','chat_projects']){
+  const db={async query(sql){if(sql.includes('FROM pg_constraint'))return {rows:[{schema_name:'public',table_name:table,column_name:'account_id'}]};if(sql.startsWith('SELECT 1 FROM'))return {rowCount:1};assert.fail('must not update existing account')}};
+  assert.equal(await recoverUnusedGoogleAccount(db,'google',identity,existing,null),false);
+ }
+ const untouched={async query(){assert.fail('must not modify protected account')}};
+ for(const change of [{plan:'paid'},{stripe_customer_id:'cus_test'},{email_verified_at:new Date()},{password_hash:'SOCIAL_ONLY'}])assert.equal(await recoverUnusedGoogleAccount(untouched,'google',identity,{...existing,...change},null),false);
+ assert.equal(await recoverUnusedGoogleAccount(untouched,'google',identity,existing,{subject:'other'}),false);
+ assert.equal(await recoverUnusedGoogleAccount(untouched,'google',{...identity,authoritativeEmail:false},existing,null),false);
 });
