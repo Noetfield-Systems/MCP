@@ -168,3 +168,9 @@ html[data-foundry-style=carbon]{--fr-panel:#1b2636;--fr-deep:#111b29;--fr-line:#
 }
 @media(max-width:520px){.foundry-nav.fd-identity-header .nav-actions>.foundry-launch{display:none!important}.foundry-nav>.fd-primary-account .fd-account-status,.chat-top>.fd-primary-account .fd-account-status{font-size:10px}.fd-account-signin,.fd-account-profile,.fd-direct-logout{min-height:44px}}
 @media(max-width:380px){.chat-top>.app-crumb>span{display:none}.fd-account-name{max-width:92px}.fd-account-status{max-width:100px}}
+
+@media(max-width:900px){
+ html[data-foundry-theme] body header.fd-identity-header:not(.foundry-nav):not(.chat-top){height:auto!important;flex-wrap:wrap;min-width:0;gap:7px}
+ header.fd-identity-header:not(.foundry-nav):not(.chat-top)>.fd-account{flex:1 0 100%;width:100%;justify-content:flex-start;flex-wrap:wrap}
+ header.fd-identity-header:not(.foundry-nav):not(.chat-top)>.fd-account .fd-direct-logout{margin-left:auto}
+}
