@@ -3,6 +3,10 @@
 const root='https://mcp.noetfield.com';
 export function commercialOffers(){
  return {schema:'foundry.agent-commerce.v1',merchant:'MCP Foundry',currency:'CAD',
+  service_categories:[
+   {id:'readiness-audit',name:'Readiness Audit',description:'Identify MCP, authentication, API, tool-schema and named-client launch blockers; paid general audits require an agreed scope.',offer_ids:['shopify-auth-assessment','gadget-assessment'],free_diagnostics:[root+'/readiness',root+'/doctor'],scope_url:root+'/#implementation'},
+   {id:'fix-and-ship',name:'Fix & Ship',description:'Repair or implement an eligible integration, test the agreed workflow, and deliver evidence and handoff. Private API, OAuth, write and submission work require a specific scope.',offer_ids:['public-api-quickstart','api-agent-launch','custom-mcp-integration','shopify-auth-migration','shopify-production-migration','shopify-multi-app-migration','gadget-implementation','white-label-sprint'],scope_url:root+'/#implementation'}
+  ],
   offers:[
    {id:'public-api-quickstart',name:'Public API Quickstart',price_minor:19900,price_type:'fixed_one_time',scope:{apis:1,max_readonly_get_tools:3,public_https:true},delivery:['live upstream source test','supported client connection guidance','hosted MCP where supported'],exclusions:['OAuth','private upstream credentials','write methods','enterprise SLA'],purchase:{kind:'buyer_completed_hosted_checkout',url:'https://buy.stripe.com/5kQ7sMaLm81SeWSfPu1Nu0j'},details:root+'/solutions'},
    {id:'api-agent-launch',name:'API Agent Launch',price_from_minor:79900,price_type:'indicative_scoped_quote',scope:{apis:1,max_readonly_get_tools:5,public_https:true},delivery:['two agreed real use cases','tested client connection','shareable installation page'],purchase:{kind:'request_scope',url:root+'/#agent-launch'}},
@@ -50,7 +54,7 @@ export function commercialDiscoveryText(){
  '- [Full technical discovery]('+root+'/llms-full.txt): detailed technical and commercial routes.',
  '- [MCP server metadata]('+root+'/server.json): official remote connection metadata.',
  '- [Service status]('+root+'/api/status): current capability and configuration signals.',
- '', '## Commercial offers'];
+ '', '## Service categories','- Readiness Audit: identify integration blockers; use free diagnostics or existing paid assessments; general audits are scoped.','- Fix & Ship: implement or repair, test and deliver; use eligible Quickstart checkout or request a written scope.','- [Engineering service paths]('+root+'/solutions#service-paths): existing purchase and proposal routes.','','## Commercial offers'];
  for(const offer of catalog.commerce_offers){
   out.push('- ['+offer.name+']('+offer.details+'): '+(offer.currency_options?offer.currency_options.map(o=>o.currency+' '+(o.price_minor/100).toFixed(2)+' — '+o.purchase.url).join('; '):(offer.price_from_minor?offer.currency+' '+(offer.price_from_minor/100).toFixed(2)+'+ — ':'')+'written scope and quote — '+offer.purchase.url));
  }
