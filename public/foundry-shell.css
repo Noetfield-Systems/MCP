@@ -131,3 +131,19 @@ html[data-foundry-style=carbon]{--fr-panel:#1b2636;--fr-deep:#111b29;--fr-line:#
 /* Atelier inherits exact historical materials and gradients. */
 .fd-appearance{width:264px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow-y:auto}
 .fd-theme-swatch{display:block;width:19px;height:15px;flex:none;border:1px solid var(--fd-control);border-radius:4px}
+
+/* Account identity is always reachable from the top bar, including mobile. */
+.fd-account{position:relative;flex:0 0 auto;min-width:0;font:600 13px/1.25 system-ui,sans-serif;color:var(--fd-text,currentColor)}
+.fd-account [hidden]{display:none!important}
+.fd-account-menu>summary,.fd-account-signin{display:flex;align-items:center;gap:7px;min-height:40px;padding:4px 9px;border:1px solid var(--fd-border,light-dark(#d0c9bc,#343b47));border-radius:9px;color:inherit;text-decoration:none;cursor:pointer;white-space:nowrap;list-style:none}
+.fd-account-menu>summary::-webkit-details-marker{display:none}
+.fd-account-avatar{display:grid;place-items:center;width:28px;height:28px;flex:none;border-radius:50%;background:light-dark(#dcd4c4,#303c52);color:light-dark(#302c28,#e9edf8);font-weight:700}
+.fd-account-name{max-width:105px;overflow:hidden;text-overflow:ellipsis}
+.fd-account-panel{position:absolute;right:0;top:calc(100% + 8px);z-index:150;width:min(264px,calc(100vw - 24px));padding:13px;display:grid;gap:8px;background:light-dark(#fbfaf7,#151c29);color:light-dark(#302c28,#e9edf8);border:1px solid light-dark(#d0c9bc,#343b47);border-radius:12px;box-shadow:0 14px 34px #0003}
+.fd-account-panel small{font-size:11px;opacity:.8}.fd-account-email{overflow-wrap:anywhere;font-size:13px}
+.fd-account-panel a,.fd-account-panel button{display:block;text-align:left;width:100%;min-height:44px;padding:10px;border:0;background:transparent;color:inherit;border-radius:7px;text-decoration:none;font:inherit;cursor:pointer}
+.fd-account-panel a:hover,.fd-account-panel button:hover,.fd-account-panel a:focus-visible,.fd-account-panel button:focus-visible{background:light-dark(#ede9e0,#273348)}
+.fd-account-panel p{font-size:12px;white-space:normal}
+.foundry-nav:has(.fd-account[data-fd-account="signed-in"]) #nav-login,.foundry-nav:has(.fd-account[data-fd-account="guest"]) #nav-login{display:none!important}
+@media(max-width:700px){.fd-account-name{max-width:64px}.fd-account-menu>summary,.fd-account-signin{min-height:44px;padding:4px 8px}.foundry-nav:has(.fd-account[data-fd-account="signed-in"]) .foundry-launch{display:none!important}}
+@media(max-width:520px){.fd-account-name{display:none}.fd-account-menu>summary{min-width:44px;justify-content:center}.fd-account-panel{position:fixed;right:12px;top:68px}.foundry-nav:has(.fd-account[data-fd-account="guest"]) .foundry-launch{display:none!important}}
