@@ -59,6 +59,30 @@
   function controls(includeTheme){const wrap=document.createElement('div');wrap.className='fd-controls';const search=document.createElement('button');search.type='button';search.className='fd-icon-button';search.setAttribute('aria-label','Find pages and integrations');search.title='Search (Ctrl/⌘ K)';search.innerHTML=searchIcon;search.onclick=open;wrap.append(search);if(includeTheme){const theme=document.createElement('button');theme.type='button';theme.className='fd-icon-button';theme.dataset.fdTheme='';bindAppearance(theme);wrap.append(theme)}return wrap}
   const target=workspace?document.querySelector('.gw-top-actions'):document.querySelector('.foundry-nav .nav-actions,.jm-header,.fw-top-actions,.ds-top-actions,.chat-top-actions,.asset-top-actions,.wf-top-actions,.signin-top-actions');
   const bar=controls(!workspace);if(target)target.prepend(bar);else{bar.classList.add('fd-controls-floating');body.append(bar)}
+  // Display only server-confirmed identity; no cached account or token in storage.
+  if(target&&!body.classList.contains('signin-page')){
+   const account=document.createElement('div');account.className='fd-account';account.dataset.fdAccount='loading';
+   const signin=document.createElement('a');signin.className='fd-account-signin';signin.href='/signin?next=%2Fchat';signin.textContent='Sign in';signin.hidden=true;
+   const details=document.createElement('details');details.className='fd-account-menu';details.hidden=true;
+   const summary=document.createElement('summary');summary.setAttribute('aria-label','Signed in — account menu');
+   const avatar=document.createElement('span');avatar.className='fd-account-avatar';avatar.setAttribute('aria-hidden','true');
+   const name=document.createElement('span');name.className='fd-account-name';summary.append(avatar,name);
+   const menu=document.createElement('div');menu.className='fd-account-panel';
+   const caption=document.createElement('small');caption.textContent='Signed in as';
+   const email=document.createElement('strong');email.className='fd-account-email';
+   const settings=document.createElement('a');settings.href='/account.html';settings.textContent='Account & sign-in methods';
+   const logout=document.createElement('button');logout.type='button';logout.textContent='Sign out';
+   const status=document.createElement('p');status.setAttribute('role','status');status.hidden=true;
+   menu.append(caption,email,settings,logout,status);details.append(summary,menu);account.append(signin,details);target.append(account);
+   let revision=0;
+   function render(user){account.dataset.fdAccount=user?'signed-in':'guest';signin.hidden=!!user;details.hidden=!user;if(!user){details.open=false;return}const address=user.email,short=address.split('@')[0];avatar.textContent=(short[0]||'A').toUpperCase();name.textContent=short;email.textContent=address;summary.title='Signed in as '+address;}
+   function unavailable(){account.dataset.fdAccount='unknown';signin.hidden=true;details.hidden=true}
+   async function refreshAccount(){const id=++revision;try{const r=await fetch('/api/me',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(10000)});if(id!==revision)return;if(r.status===401){render(null);return}if(!r.ok){unavailable();return}const d=await r.json();if(id===revision){if(typeof d.account?.email==='string'&&d.account.email)render(d.account);else unavailable()}}catch{if(id===revision)unavailable()}}
+   logout.onclick=async()=>{logout.disabled=true;status.hidden=true;try{const r=await fetch('/api/auth/logout',{method:'POST',credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error('LOGOUT_FAILED');location.assign('/signin?next=%2Fchat')}catch{status.textContent='Could not sign out. Please retry.';status.hidden=false;logout.disabled=false}};
+   document.addEventListener('pointerdown',e=>{if(details.open&&!details.contains(e.target))details.open=false});
+   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&details.open){details.open=false;summary.focus()}});
+   addEventListener('foundry:account-changed',refreshAccount);addEventListener('pageshow',e=>{if(e.persisted)refreshAccount()});refreshAccount();
+  }
   const nav=document.querySelector('.foundry-nav #primary-nav');if(nav){const mobile=controls(true);mobile.classList.add('fd-mobile-tools');mobile.style.display='none';nav.append(mobile)}
   if(workspace){const toggle=document.getElementById('theme-toggle');if(toggle)bindAppearance(toggle)}
   apply(preference);
