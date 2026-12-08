@@ -83,7 +83,7 @@
    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&details.open){details.open=false;summary.focus()}});
    addEventListener('foundry:account-changed',refreshAccount);addEventListener('pageshow',e=>{if(e.persisted)refreshAccount()});refreshAccount();
   }
-  const nav=document.querySelector('.foundry-nav #primary-nav');if(nav){const mobile=controls(true);mobile.classList.add('fd-mobile-tools');mobile.style.display='none';nav.append(mobile)}
+  const nav=document.querySelector('.foundry-nav #primary-nav');if(nav){const mobile=controls(true);mobile.classList.add('fd-mobile-tools');mobile.style.display='none';const workspaceLink=document.createElement('a');workspaceLink.href='/chat';workspaceLink.className='fd-mobile-workspace';workspaceLink.textContent='Open AI Workspace';mobile.append(workspaceLink);nav.append(mobile)}
   if(workspace){const toggle=document.getElementById('theme-toggle');if(toggle)bindAppearance(toggle)}
   apply(preference);
   addEventListener('storage',e=>{if(e.key===KEY||e.key===STYLE||e.key===null)apply(get())});
