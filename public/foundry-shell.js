@@ -78,7 +78,7 @@
    const logout=document.createElement('button');logout.type='button';logout.className='fd-direct-logout';logout.textContent='Sign out';logout.hidden=true;
    const status=document.createElement('span');status.className='fd-account-status';status.setAttribute('role','status');status.textContent='Checking account…';
    account.append(signin,signed,profile,logout,status);
-   if(publicHeader||chatHeader)header.append(account);else if(target)target.append(account);else{const fallback=document.createElement('header');fallback.className='fd-account-fallback';fallback.append(account);body.prepend(fallback)}
+   if(header)header.append(account);else if(target)target.append(account);else{const fallback=document.createElement('header');fallback.className='fd-account-fallback';fallback.append(account);body.prepend(fallback)}
    let revision=0;
    function render(user){
     account.dataset.fdAccount=user?'signed-in':'guest';signin.hidden=!!user;profile.hidden=!user;logout.hidden=!user;signed.hidden=!user;status.textContent='';
