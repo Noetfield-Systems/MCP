@@ -26,7 +26,27 @@ export const pkceChallenge=verifier=>createHash('sha256').update(verifier).diges
 function cookieValue(req,name){return req.headers.cookie?.split(';').map(x=>x.trim()).find(x=>x.startsWith(name+'='))?.slice(name.length+1)||''}
 const cookieOptions={httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'lax',path:'/',maxAge:600000};
 const identityCookie='mcpf_identity_flow';
-function destination(path,error){const u=new URL(safeReturn(path),'https://foundry.invalid');if(error)u.searchParams.set('auth_error',error);return u.pathname+u.search+u.hash}
+const canonicalIdentityOrigin='https://mcp.noetfield.com',legacyIdentityOrigin='https://mcp-foundry-web-production.up.railway.app';
+export function legacyCallbackForward(name,host,cfg,browser,query){
+ // Preserve the registered GitHub redirect_uri for token exchange. The canonical
+ // browser must still present its original cookie and consume its one-use state.
+ if(name!=='github'||host!==new URL(legacyIdentityOrigin).host||cfg?.origin!==legacyIdentityOrigin||browser)return null;
+ const {state,code,error}=query||{};
+ if(typeof state!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(state))return null;
+ if((typeof code!=='string'||!code||code.length>2048)&&(typeof error!=='string'||!/^[a-z_]{1,80}$/.test(error)))return null;
+ const target=new URL('/api/auth/social/github/callback',canonicalIdentityOrigin);
+ target.searchParams.set('state',state);
+ if(typeof error==='string'&&/^[a-z_]{1,80}$/.test(error))target.searchParams.set('error',error);
+ else target.searchParams.set('code',code);
+ return target.href
+}
+export function destination(path,error){
+ const u=new URL(safeReturn(path),'https://foundry.invalid');
+ if(error&&['/chat','/workspace','/workspace-assets','/workflows','/agent-billing'].includes(u.pathname)){
+  const signin=new URL('/signin',u.origin);signin.searchParams.set('next',u.pathname+u.search);signin.searchParams.set('auth_error',error);return signin.pathname+signin.search;
+ }
+ if(error)u.searchParams.set('auth_error',error);return u.pathname+u.search+u.hash
+}
 async function begin(req,res,name,intent,returnTo){
  const cfg=providerConfig(name);if(!cfg)return res.status(503).json({error:'IDENTITY_PROVIDER_UNAVAILABLE'});
  if(name==='google'&&process.env.FOUNDRY_GOOGLE_AUTH_ORIGIN&&req.get('host')!==new URL(cfg.origin).host){
@@ -78,14 +98,15 @@ export function socialIdentityRouter({passkey=()=>false,email=()=>false}={}){con
  router.post('/api/auth/social/:provider/link',requireAuth,(req,res)=>begin(req,res,req.params.provider,'link','/account.html'));
  router.get('/api/auth/social/:provider/callback',async(req,res)=>{
  res.set('Cache-Control','no-store');res.set('Referrer-Policy','no-referrer');
- let back='/#studio';try{const name=req.params.provider,cfg=providerConfig(name),state=req.query.state,browser=cookieValue(req,identityCookie);
+ const name=req.params.provider;let back='/chat',stage='state';try{const cfg=providerConfig(name),state=req.query.state,browser=cookieValue(req,identityCookie);
+ const forward=legacyCallbackForward(name,req.hostname,cfg,browser,req.query);if(forward)return res.redirect(303,forward);
  if(!cfg||typeof state!=='string'||state.length>128||!browser)throw Error('INVALID_STATE');
  const flow=(await q('DELETE FROM identity_flows WHERE state_hash=$1 AND browser_hash=$2 AND provider=$3 AND expires_at>now() RETURNING *',[sha(state),sha(browser),name])).rows[0];
  if(!flow)throw Error('INVALID_STATE');back=flow.return_to;res.clearCookie(identityCookie,{path:'/'});
  if(req.query.error||typeof req.query.code!=='string'||req.query.code.length>2048)throw Error('AUTH_CANCELLED');
- const identity=await identify(name,cfg,req.query.code,flow.verifier);
- const sid=await resolveAccount(name,identity,flow,req);res.cookie('mcpf_session',sid,{...cookieOptions,maxAge:14*86400000});return res.redirect(303,destination(back))
- }catch(e){const code=['INVALID_STATE','AUTH_CANCELLED','SIGN_IN_TO_LINK','IDENTITY_EMAIL_MISMATCH','IDENTITY_ALREADY_LINKED','LINK_SESSION_EXPIRED','VERIFIED_EMAIL_REQUIRED'].includes(e.message)?e.message:'SOCIAL_LOGIN_FAILED';return res.redirect(303,destination(back,code))}
+ stage='provider';const identity=await identify(name,cfg,req.query.code,flow.verifier);
+ stage='account';const sid=await resolveAccount(name,identity,flow,req);res.cookie('mcpf_session',sid,{...cookieOptions,maxAge:14*86400000});return res.redirect(303,destination(back))
+ }catch(e){const code=['INVALID_STATE','AUTH_CANCELLED','SIGN_IN_TO_LINK','IDENTITY_EMAIL_MISMATCH','IDENTITY_ALREADY_LINKED','LINK_SESSION_EXPIRED','VERIFIED_EMAIL_REQUIRED'].includes(e.message)?e.message:'SOCIAL_LOGIN_FAILED';console.warn('social_login_failed',{provider:Object.hasOwn(providers,name)?name:'unknown',stage,code});return res.redirect(303,destination(back,code))}
  });
  router.get('/api/auth/identities',requireAuth,async(req,res)=>{const rows=(await q('SELECT provider FROM account_identities WHERE account_id=$1 ORDER BY provider',[req.user.id])).rows;const a=(await q('SELECT password_hash,email_verified_at FROM accounts WHERE id=$1',[req.user.id])).rows[0];res.json({providers:rows.map(x=>x.provider),has_password:a?.password_hash!=='SOCIAL_ONLY',email_verified:!!a?.email_verified_at})});
  router.post('/api/auth/set-initial-password',requireAuth,async(req,res)=>{let hash;try{hash=passwordHash(req.body?.password)}catch{return res.status(400).json({error:'INVALID_PASSWORD'})}const result=await q("UPDATE accounts SET password_hash=$1 WHERE id=$2 AND password_hash='SOCIAL_ONLY'",[hash,req.user.id]);return result.rowCount?res.json({ok:true}):res.status(409).json({error:'PASSWORD_ALREADY_SET'})});
