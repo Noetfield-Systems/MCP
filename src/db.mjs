@@ -269,6 +269,7 @@ export async function initDb(){
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()
   );
+  ALTER TABLE server_upstream_keys ADD COLUMN IF NOT EXISTS auth_scheme text NOT NULL DEFAULT 'bearer';
   -- Operator-only researched B2B accounts: NOT consented inbound leads or customers.
   CREATE TABLE IF NOT EXISTS prospect_accounts (
     id text PRIMARY KEY,company text NOT NULL,segment text NOT NULL,
@@ -350,6 +351,18 @@ export async function initDb(){
   CREATE INDEX IF NOT EXISTS openapi_spec_baselines_owner ON openapi_spec_baselines(owner_id,checked_at DESC);
   ALTER TABLE servers ADD COLUMN IF NOT EXISTS agency_client_label text NOT NULL DEFAULT '';
   CREATE INDEX IF NOT EXISTS servers_owner_agency_client_idx ON servers(owner_id,agency_client_label);
+  CREATE TABLE IF NOT EXISTS agent_workspace_runs (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    product text NOT NULL CHECK(product IN ('lead','sales')), operation text NOT NULL, status text NOT NULL,
+    result jsonb, created_at timestamptz NOT NULL DEFAULT now(), completed_at timestamptz
+  );
+  CREATE INDEX IF NOT EXISTS agent_workspace_runs_account ON agent_workspace_runs(account_id,product,created_at DESC);
+  CREATE TABLE IF NOT EXISTS agent_checkout_attempts (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    plan text NOT NULL, session_id text UNIQUE, created_at timestamptz NOT NULL DEFAULT now()
+  );
+  ALTER TABLE agent_checkout_attempts ADD COLUMN IF NOT EXISTS resolved_at timestamptz;
+  CREATE INDEX IF NOT EXISTS agent_checkout_attempts_account ON agent_checkout_attempts(account_id,created_at DESC);
   CREATE TABLE IF NOT EXISTS billing_events (event_id text PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now());
   `);
 }

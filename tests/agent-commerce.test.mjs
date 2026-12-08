@@ -35,7 +35,7 @@ test('actual native HTTP and MCP surfaces register both functions',()=>{
  assert.ok(h.includes("app.post('/api/agent-commerce/recommend'"));
 });
 
-test('commerce recommendation resolves four exact live checkout choices without implying payment',()=>{
+test('commerce recommendation resolves published checkout and written-scope choices without implying payment',()=>{
  for(const [problem,id] of Object.entries(COMMERCE_PROBLEMS)){
   const offer=commercialOffers().commerce_offers.find(o=>o.id===id);
   for(const currency of ['USD','CAD']){
@@ -43,7 +43,7 @@ test('commerce recommendation resolves four exact live checkout choices without 
    assert.equal(result.route,id);assert.equal(result.payment_collected,false);assert.equal(result.booking_confirmed,false);
    if(offer.currency_options){
     const option=offer.currency_options.find(o=>o.currency===currency);
-    assert.equal(result.selected_currency,currency);assert.equal(result.price_minor,option.price_minor);assert.equal(result.next_url,option.purchase.url);assert.equal(result.requires_written_quote,false);
+    assert.equal(result.selected_currency,currency);assert.equal(result.price_minor,option.price_minor);assert.equal(result.next_url,option.purchase.url);assert.equal(result.requires_written_quote,option.purchase.kind==='request_scope');
    }else{assert.equal(result.selected_currency,null);assert.equal(result.price_minor,null);assert.equal(result.requires_written_quote,true);assert.equal(result.next_url,offer.purchase.url);}
   }
  }
@@ -58,10 +58,20 @@ test('public discovery text and human commerce structured data agree with native
   for(const option of offer.currency_options){
    const structured=service.offers.find(x=>x.priceCurrency===option.currency);
    assert.equal(structured.price,option.price_minor/100);assert.equal(structured.url,option.purchase.url);
-   assert.ok(html.includes('href="'+option.purchase.url+'"'));assert.ok(discovery.includes(option.purchase.url));
+   assert.ok(html.includes('href="'+option.purchase.url.replaceAll('&','&amp;')+'"'));assert.ok(discovery.includes(option.purchase.url));
   }
  }
  assert.ok(html.includes('id="commerce-offers"'));assert.ok(html.includes('href="/connect"'));
  const server=readFileSync(new URL('../src/server.mjs',import.meta.url),'utf8');
  assert.ok(server.includes("app.get('/llms.txt'"));
+});
+
+test('Shopify USD diagnostic never advertises the legacy USD 490 checkout',()=>{
+ const result=recommendOffer({commerce_problem:'shopify_token_review',currency:'USD'});
+ assert.equal(result.price_minor,29900);assert.equal(result.purchase_kind,'buyer_completed_hosted_checkout');assert.equal(result.requires_written_quote,false);
+ assert.equal(result.payment_collected,false);
+ assert.equal(result.next_url,'https://buy.stripe.com/9B63cwcTu6XObKG7iY1Nu0t');
+ const html=readFileSync(new URL('../public/commerce.html',import.meta.url),'utf8');
+ assert.ok(!html.includes('https://buy.stripe.com/28E9AU6v6ci84ie7iY1Nu0k'));
+ for(const [problem,amount] of [['shopify_token_migration',149500],['shopify_production_migration',299500],['shopify_multi_app_migration',750000]]){const r=recommendOffer({commerce_problem:problem,currency:'USD'});assert.equal(r.offer.price_from_minor,amount);assert.equal(r.purchase_kind,'request_scope');}
 });

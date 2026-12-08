@@ -17,7 +17,11 @@ export function managedRoutes(env=process.env){
 export function managedReady(env=process.env){return managedRoutes(env).length>0}
 export function managedCredential(env=process.env){const route=managedRoutes(env)[0];if(!route)throw Error('MANAGED_INFERENCE_NOT_CONFIGURED');return route.key}
 export function createManagedTransport(env=process.env,request=fetch,lane='customer'){
- const routes=managedRoutes(env);if(!routes.length)throw Error('MANAGED_INFERENCE_NOT_CONFIGURED');
+ const configured=managedRoutes(env);
+ // Expanded acceptance capacity is available exclusively on the existing
+ // budget-metered Fabric lane. Direct routes keep their original allowance.
+ const routes=lane==='acceptance'&&configured[0]?.provider==='fabric'?[configured[0]]:configured;
+ if(!routes.length)throw Error('MANAGED_INFERENCE_NOT_CONFIGURED');
  let index=0,locked=false,observedProvider=null,observedModel=null;
  return {get provider(){return observedProvider||routes[index].provider},get model(){return observedModel||routes[index].model},async request(_url,init){
   const body=JSON.parse(init.body);
@@ -26,7 +30,10 @@ export function createManagedTransport(env=process.env,request=fetch,lane='custo
    if(route.provider==='fabric')headers.set('X-Foundry-Workload',lane);
    const payload={...body,model:route.model};if(route.provider==='deepseek')payload.thinking={type:'disabled'};
    const response=await request(route.endpoint,{...init,headers,redirect:'error',body:JSON.stringify(payload)});
-   if(!locked&&[401,403,402].includes(response.status)&&index+1<routes.length){await response.body?.cancel();index++;continue}
+   // A direct provider's explicit 429 may use a separately configured route.
+   // Fabric 429 can be an internal quota or a downstream shared-provider limit;
+   // never evade it. An accepted/streaming request remains sticky.
+   if(!locked&&([401,403,402].includes(response.status)||(response.status===429&&route.provider!=='fabric'))&&index+1<routes.length){await response.body?.cancel();index++;continue}
    if(response.ok){locked=true;if(route.provider==='fabric'){const p=response.headers.get('X-Foundry-Actual-Provider'),m=response.headers.get('X-Foundry-Actual-Model');if(['cloudflare','deepseek'].includes(p))observedProvider=p;if(m&&m.length<=200)observedModel=m;}}
    return response;
   }
@@ -76,7 +83,7 @@ export async function initManagedInference(){
 }
 function quotaPolicy(lane,fabric){
  if(!['customer','acceptance'].includes(lane))throw Error('INVALID_MANAGED_LANE');
- return {table:lane==='acceptance'?'chat_managed_acceptance_daily':fabric?'chat_managed_fabric_daily':'chat_managed_daily',globalLimit:lane==='acceptance'?4:MANAGED_DAILY_TURNS,ownerLimit:lane==='acceptance'?1:MANAGED_ACCOUNT_DAILY_TURNS};
+ return {table:lane==='acceptance'?'chat_managed_acceptance_daily':fabric?'chat_managed_fabric_daily':'chat_managed_daily',globalLimit:lane==='acceptance'?(fabric?16:4):MANAGED_DAILY_TURNS,ownerLimit:lane==='acceptance'?1:MANAGED_ACCOUNT_DAILY_TURNS};
 }
 // Read-only advisory snapshot; admission remains atomic in reserveManagedTurn.
 export async function managedQuota(owner,query=q,lane='customer',fabric=false,now=Date.now()){

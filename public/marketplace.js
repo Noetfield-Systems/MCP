@@ -71,7 +71,25 @@ async function loadCurated(){
  try{const data=await api('/api/templates');target.innerHTML=data.templates.map(t=>'<article class="integration-card" data-curated-kind="starter"><div class="integration-card-top">'+(marks[t.id]?'<span class="pq-logo"><img src="/brand-icons/'+marks[t.id]+'.svg" width="30" height="30" alt="" loading="lazy"></span>':'<span class="pq-server-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m8 6-6 6 6 6m8-12 6 6-6 6M14 4l-4 16"/></svg></span>')+'<span class="integration-state starter">API starter</span></div><span class="integration-type">'+esc(t.category)+'</span><h3>'+esc(t.name)+'</h3><p>'+esc(t.description)+'</p><a href="/?starter='+encodeURIComponent(t.id)+'#studio">Build from starter ↗</a></article>').join('');}
  catch{target.innerHTML='<p role="status">Starter catalog is temporarily unavailable. <a href="/#studio">Open Studio</a> to try again.</p>';}
 }
-filterCurated();loadCurated().then(()=>{updateTopics(new URLSearchParams(location.search).get('topic'));filterCurated()});load();
+async function loadProviderCatalog(){
+ const target=$('#curated-starters');
+ if(!target)return;
+ try{
+  const result=await api('/api/provider-templates');
+  for(const p of result.providers){
+   const card=document.createElement('article');card.className='integration-card';card.dataset.curatedKind=p.auth==='none'?'starter':'connection';
+   const top=document.createElement('div');top.className='integration-card-top';
+   const state=document.createElement('span');state.className='integration-state starter';state.textContent=p.auth==='none'?'Public API starter':'Connection starter';top.append(state);
+   const category=document.createElement('span');category.className='integration-type';category.textContent=p.category;
+   const heading=document.createElement('h3');heading.textContent=p.name;
+   const text=document.createElement('p');text.textContent=(p.write_count?p.read_count+' reads · '+p.write_count+' authorized action(s). ':p.tool_count+' read-only tools. ') + p.credential + (p.optional_resource_actions?' Select a resource during setup to enable authorized actions.':'');
+   const connect=document.createElement('a');connect.href='/?provider='+encodeURIComponent(p.id)+'#studio';connect.textContent='Create integration ↗';
+   const docs=document.createElement('a');docs.href=p.docs;docs.target='_blank';docs.rel='noopener noreferrer';docs.textContent='Official API docs ↗';
+   card.append(top,category,heading,text,connect,docs);target.append(card);
+  }
+ }catch{const note=document.createElement('p');note.setAttribute('role','status');note.textContent='Provider connection starters are temporarily unavailable.';target.append(note)}
+}
+filterCurated();loadCurated().then(loadProviderCatalog).then(()=>{updateTopics(new URLSearchParams(location.search).get('topic'));filterCurated()});load();
 
 // Directory layout and review controls operate on the existing real listing collection.
 for(const b of document.querySelectorAll('[data-fr-view]'))b.addEventListener('click',()=>{const mode=b.dataset.frView;$('#market-list').classList.toggle('fr-list-view',mode==='list');document.querySelectorAll('[data-fr-view]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)))});

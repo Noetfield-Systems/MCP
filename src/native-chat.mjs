@@ -1,7 +1,8 @@
 import express from 'express';
 import {randomUUID} from 'node:crypto';
 import {q,requireAuth} from './db.mjs';
-import {augmentChat,validSource} from './chat-tools.mjs';
+import {planContract,reviewNativePlan} from './native-plan-review.mjs';
+import {augmentChat,validChatSource} from './chat-tools.mjs';
 import {MANAGED_MODEL,MANAGED_ENDPOINT,managedCredential,createManagedTransport,managedLane,managedRoutes,managedStatus,managedQuota,managedLimitResponse,reserveManagedTurn,managedContextAllowed,observeManagedProvider,classifyManagedProviderStatus} from './managed-inference.mjs';
 import {validId,workspaceContext} from './workspace-assets.mjs';
 import {upstreamEncryptionReady,encryptUpstreamKey,decryptUpstreamKey,allowedBearer} from './upstream.mjs';
@@ -9,9 +10,10 @@ import {upstreamEncryptionReady,encryptUpstreamKey,decryptUpstreamKey,allowedBea
 export const PROVIDERS=Object.freeze({
  openai:'https://api.openai.com/v1/chat/completions',
  deepseek:'https://api.deepseek.com/chat/completions',
- openrouter:'https://openrouter.ai/api/v1/chat/completions'
+ openrouter:'https://openrouter.ai/api/v1/chat/completions',
+ huggingface:'https://router.huggingface.co/v1/chat/completions'
 });
-const MODEL_URLS=Object.freeze({openai:'https://api.openai.com/v1/models',deepseek:'https://api.deepseek.com/models',openrouter:'https://openrouter.ai/api/v1/models'});
+const MODEL_URLS=Object.freeze({openai:'https://api.openai.com/v1/models',deepseek:'https://api.deepseek.com/models',openrouter:'https://openrouter.ai/api/v1/models',huggingface:'https://router.huggingface.co/v1/models'});
 const validProvider=p=>typeof p==='string'&&Object.hasOwn(PROVIDERS,p);
 const keyContext=owner=>'chat:'+owner;
 export function sealProviderKey(key,owner,provider){if(!validProvider(provider)||!allowedBearer(key)||key.length>512)throw Error('INVALID_PROVIDER_KEY');return encryptUpstreamKey(key,keyContext(owner),provider)}
@@ -37,10 +39,15 @@ async function fetchCatalog(provider,key){
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const fail=(res,status,error)=>res.status(status).json({error});
 export function validateTurn(body){
- const {provider,model,key,prompt,source}=body||{};
- if(!validSource(source))throw Error('INVALID_TOOL_SOURCE');
- if((provider!=='managed'&&!Object.hasOwn(PROVIDERS,provider))||(provider==='managed'&&(model!==MANAGED_MODEL||key!==undefined))||typeof model!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$/.test(model)||(key!==undefined&&(typeof key!=='string'||key.length<8||key.length>512||!/^[!-~]+$/.test(key)))||typeof prompt!=='string'||!prompt.trim()||prompt.length>12000)throw Error('INVALID_CHAT_INPUT');
- return {provider,model,key,prompt:prompt.trim(),source};
+ const {provider,model,key,prompt,source,mode='chat'}=body||{};
+ if(!['chat','plan'].includes(mode))throw Error('INVALID_CHAT_MODE');
+ if(!validChatSource(source))throw Error('INVALID_TOOL_SOURCE');
+ if((provider==='managed'&&Array.isArray(source))||(provider!=='managed'&&!Object.hasOwn(PROVIDERS,provider))||(provider==='managed'&&(model!==MANAGED_MODEL||key!==undefined))||typeof model!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$/.test(model)||(key!==undefined&&(typeof key!=='string'||key.length<8||key.length>512||!/^[!-~]+$/.test(key)))||typeof prompt!=='string'||!prompt.trim()||prompt.length>12000)throw Error('INVALID_CHAT_INPUT');
+ return {provider,model,key,prompt:prompt.trim(),source,...(mode==='plan'?{mode}:{})};
+}
+export function planningMessages(messages,mode){
+ if(mode!=='plan')return messages;
+ return [{role:'system',content:'PLAN MODE: Investigate selected authorized sources and existing project knowledge before proposing changes. Produce a concise reviewable Markdown plan: objective and measurable outcome; observed evidence and exact source references; missing facts or assumptions; ordered steps with dependencies, parallelizable work, implementation targets and verification criteria. Reuse existing systems and preserve completed work. If evidence is missing, label it; do not fabricate observations, claim execution, or issue permissions. Do not ask routine questions when a reasonable stated assumption suffices. This is a planning candidate, not an executed workflow. '+planContract},...messages];
 }
 export async function* providerEvents(stream){
  const reader=stream.getReader(),decoder=new TextDecoder();
@@ -66,16 +73,15 @@ export async function* providerEvents(stream){
   if(!done)throw Error('PROVIDER_STREAM_INTERRUPTED');
  }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
 }
-export async function initNativeChat(){
- await q(`CREATE TABLE IF NOT EXISTS chat_conversations (
+export const NATIVE_CHAT_SCHEMA_SQL=`CREATE TABLE IF NOT EXISTS chat_conversations (
  id uuid PRIMARY KEY, owner_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
  title text NOT NULL DEFAULT 'New conversation', messages jsonb NOT NULL DEFAULT '[]'::jsonb,
  updated_at timestamptz NOT NULL DEFAULT now(), run_id uuid, running_until timestamptz
  ); CREATE TABLE IF NOT EXISTS chat_provider_connections (
- owner_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,provider text NOT NULL CHECK(provider IN ('openai','deepseek','openrouter')),
+ owner_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,provider text NOT NULL CHECK(provider IN ('openai','deepseek','openrouter','huggingface')),
  token_cipher text NOT NULL,updated_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(owner_id,provider)
- ); CREATE INDEX IF NOT EXISTS chat_conversations_owner_idx ON chat_conversations(owner_id,updated_at DESC);`);
-}
+ ); DO $native_chat_migration$ BEGIN IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='chat_provider_connections'::regclass AND conname='chat_provider_connections_provider_check' AND pg_get_constraintdef(oid) NOT LIKE '%huggingface%') THEN ALTER TABLE chat_provider_connections DROP CONSTRAINT chat_provider_connections_provider_check; ALTER TABLE chat_provider_connections ADD CONSTRAINT chat_provider_connections_provider_check CHECK(provider IN ('openai','deepseek','openrouter','huggingface')); END IF; END; $native_chat_migration$; CREATE INDEX IF NOT EXISTS chat_conversations_owner_idx ON chat_conversations(owner_id,updated_at DESC);`;
+export async function initNativeChat(){await q(NATIVE_CHAT_SCHEMA_SQL);}
 export function nativeChatRouter(){
  const r=express.Router();
  r.use(requireAuth,(req,res,next)=>{res.set('Cache-Control','no-store');next();});
@@ -143,13 +149,13 @@ export function nativeChatRouter(){
    const history=locked.rows[0].messages;
    if(!Array.isArray(history)||history.length>=100)return fail(res,409,'CONVERSATION_LIMIT_START_NEW_CHAT');
    let context;try{context=await workspaceContext(owner,locked.rows[0].project_id,locked.rows[0].agent_id,input)}catch(e){return fail(res,409,/^(AGENT_NOT_FOUND|PROJECT_NOT_FOUND|AGENT_CONFIG_CHANGED|AGENT_PROJECT_MISMATCH|INVALID_CONTEXT)$/.test(e.message)?e.message:'CONTEXT_UNAVAILABLE')}
-   const messages=[...context.messages,...history.slice(-24).map(({role,content})=>({role,content})),{role:'user',content:input.prompt}];
+   const messages=planningMessages([...context.messages,...history.slice(-24).map(({role,content})=>({role,content})),{role:'user',content:input.prompt}],input.mode);
    const managed=input.provider==='managed';
    const endpoint=managed?MANAGED_ENDPOINT:PROVIDERS[input.provider];
    let lane='customer';if(managed){try{lane=await managedLane(req)}catch{return fail(res,401,'ACCEPTANCE_IDENTITY_INVALID')}}
    const transport=managed?createManagedTransport(process.env,fetch,lane):null;const request=transport?transport.request:fetch;
    if(managed){if(!managedContextAllowed(messages))return fail(res,413,'MANAGED_CONTEXT_LIMIT');try{await reserveManagedTurn(owner,undefined,lane,managedRoutes()[0]?.provider==='fabric')}catch(e){if(e.message==='MANAGED_DAILY_LIMIT')return managedLimitResponse(res,owner,lane,managedRoutes()[0]?.provider==='fabric');throw e;}}
-   const augmented=await augmentChat({owner,source:input.source,messages,endpoint,key:input.key,model:input.model,signal,request});
+   const augmented=await augmentChat({owner,source:input.source,messages,endpoint,key:input.key,model:input.model,signal,request,maxRounds:managed?2:4,planEvidence:input.mode==='plan'});
    const upstream=await request(endpoint,{method:'POST',redirect:'error',signal,headers:{'Authorization':'Bearer '+input.key,'Content-Type':'application/json'},body:JSON.stringify({model:input.model,messages:augmented.messages,stream:true,max_tokens:managed?1024:2048})});
    if(!upstream.ok){await upstream.body?.cancel();if(managed)observeManagedProvider(classifyManagedProviderStatus(upstream.status));console.warn(JSON.stringify({event:'chat_provider_failure',provider:input.provider,status:upstream.status}));return fail(res,502,'PROVIDER_HTTP_'+upstream.status);}
    if(!upstream.body||!upstream.headers.get('content-type')?.includes('text/event-stream')){await upstream.body?.cancel();return fail(res,502,'PROVIDER_STREAM_UNAVAILABLE');}
@@ -167,7 +173,8 @@ export function nativeChatRouter(){
    }
    if(!answer.trim())throw Error('EMPTY_PROVIDER_RESPONSE');
    if(signal.aborted)throw Error('CANCELLED');
-   const next=[...history,{role:'user',content:input.prompt},{role:'assistant',content:answer,provider:input.provider,model:input.model,observed_model:observedModel||transport?.model||null,actual_provider:transport?.provider||input.provider,usage,tools:augmented.receipts,context:{agent:context.agent,project:context.project,documents:context.documents,retrieval:context.retrieval}}];
+   const planningReview=input.mode==='plan'?reviewNativePlan({answer,objective:input.prompt,receipts:augmented.receipts,prior:history.filter(m=>m.role==='assistant'&&m.mode==='plan').at(-1)?.planning_review}):null;
+   const next=[...history,{role:'user',content:input.prompt,...(input.mode?{mode:input.mode}:{})},{role:'assistant',content:answer,...(input.mode?{mode:input.mode,planning_sources:input.source||'none',planning_review:planningReview}:{}),provider:input.provider,model:input.model,observed_model:observedModel||transport?.model||null,actual_provider:transport?.provider||input.provider,usage,tools:augmented.receipts,context:{agent:context.agent,project:context.project,documents:context.documents,retrieval:context.retrieval}}];
    const saved=await q("UPDATE chat_conversations SET messages=$4::jsonb,title=CASE WHEN title='New conversation' THEN $5 ELSE title END,updated_at=now(),run_id=NULL,running_until=NULL WHERE id=$1 AND owner_id=$2 AND run_id=$3 RETURNING id",[id,owner,run,JSON.stringify(next),input.prompt.slice(0,80)]);
    if(!saved.rowCount)throw Error('SAVE_FAILED');
    if(managed)observeManagedProvider('inference_succeeded');

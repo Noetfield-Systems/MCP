@@ -87,6 +87,26 @@ test('hosted assessment reconciliation admits only exact paid live payment links
  assert.equal(await applyHostedAssessmentWebhook(client,event(canadian)),true);
  assert.equal(statements[2].args[3],69000);assert.equal(statements[2].args[7],'cad');
 });
+test('new USD 299 assessment reconciles exact paid live payment links',async()=>{
+ const statements=[];const lead='6b5d8234-ea0d-474b-a154-b587bcae591b';
+ const client={query:async(sql,args)=>{statements.push({sql,args});return {rows:sql.startsWith('SELECT id FROM pilot_leads')?[{id:lead}]:[],rowCount:1};}};
+ const session={id:'cs_live_fixture',payment_link:'plink_1UjtSDJ03eJkL57JTh6wNCNT',livemode:true,mode:'payment',payment_status:'paid',currency:'usd',amount_total:29900,amount_subtotal:29900,payment_intent:'pi_fixture',metadata:{product:'mcp-foundry',offer:'shopify-auth-assessment',offer_version:'2'},customer_details:{email:'buyer@example.invalid',name:'Fixture'},custom_fields:[{key:'appurl',text:{value:'https://example.invalid'}}]};
+ const event=s=>({type:'checkout.session.completed',livemode:true,data:{object:s}});
+ assert.equal(await applyHostedAssessmentWebhook(client,event({...session,payment_link:'plink_other'})),false);
+ assert.equal(await applyHostedAssessmentWebhook(client,event({...session,payment_status:'unpaid'})),false);
+ assert.equal(await applyHostedAssessmentWebhook(client,event({...session,livemode:false})),false);
+ await assert.rejects(()=>applyHostedAssessmentWebhook(client,event({...session,amount_total:49001})),/PAYMENT_MISMATCH/);
+ assert.equal(statements.length,0);
+ assert.equal(await applyHostedAssessmentWebhook(client,event(session)),true);
+ assert.ok(statements[0].sql.includes('ON CONFLICT(email) DO NOTHING'));
+ assert.ok(statements[2].sql.includes('ON CONFLICT(stripe_checkout_session_id) DO NOTHING'));
+ assert.equal(statements[2].args[3],29900);assert.equal(statements[2].args[5],session.id);assert.equal(statements[2].args[7],'usd');
+ statements.length=0;
+ const canadian={...session,payment_link:'plink_1UipkkJ03eJkL57JfqBLOKmt',currency:'cad',amount_total:69000,amount_subtotal:69000};
+ await assert.rejects(()=>applyHostedAssessmentWebhook(client,event({...canadian,currency:'usd'})),/PAYMENT_MISMATCH/);
+ assert.equal(await applyHostedAssessmentWebhook(client,event(canadian)),true);
+ assert.equal(statements[2].args[3],69000);assert.equal(statements[2].args[7],'cad');
+});
 
 test('scoped checkout reuses open sessions, safely replaces expired sessions, and prevents a second payment',async()=>{
  const order={id:'6b5d8234-ea0d-474b-a154-b587bcae591b',amount_cents:149000,currency:'usd',status:'checkout_pending',stripe_checkout_session_id:'cs_live_existing',email:'buyer@example.invalid',description:'Authorized scoped migration',offer_type:'custom'};
