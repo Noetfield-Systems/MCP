@@ -62,7 +62,7 @@
   // Display only server-confirmed identity; no cached account or token in storage.
   if(target&&!body.classList.contains('signin-page')){
    const account=document.createElement('div');account.className='fd-account';account.dataset.fdAccount='loading';
-   const signin=document.createElement('a');signin.className='fd-account-signin';signin.href='/signin?next=%2Fchat';signin.textContent='Sign in';signin.hidden=true;
+   const signin=document.createElement('a');signin.className='fd-account-signin';signin.href='/account.html';signin.textContent='Account';signin.hidden=false;
    const details=document.createElement('details');details.className='fd-account-menu';details.hidden=true;
    const summary=document.createElement('summary');summary.setAttribute('aria-label','Signed in — account menu');
    const avatar=document.createElement('span');avatar.className='fd-account-avatar';avatar.setAttribute('aria-hidden','true');
@@ -75,8 +75,8 @@
    const status=document.createElement('p');status.setAttribute('role','status');status.hidden=true;
    menu.append(caption,email,settings,logout,status);details.append(summary,menu);account.append(signin,details);target.append(account);
    let revision=0;
-   function render(user){account.dataset.fdAccount=user?'signed-in':'guest';signin.hidden=!!user;details.hidden=!user;if(!user){details.open=false;return}const address=user.email,short=address.split('@')[0];avatar.textContent=(short[0]||'A').toUpperCase();name.textContent=short;email.textContent=address;summary.title='Signed in as '+address;}
-   function unavailable(){account.dataset.fdAccount='unknown';signin.hidden=true;details.hidden=true}
+   function render(user){account.dataset.fdAccount=user?'signed-in':'guest';signin.hidden=!!user;signin.href='/signin?next=%2Fchat';signin.textContent='Sign in';details.hidden=!user;if(!user){details.open=false;return}const address=user.email,short=address.split('@')[0];avatar.textContent=(short[0]||'A').toUpperCase();name.textContent=short;email.textContent=address;summary.title='Signed in as '+address;}
+   function unavailable(){account.dataset.fdAccount='unknown';signin.href='/account.html';signin.textContent='Account';signin.hidden=false;details.hidden=true}
    async function refreshAccount(){const id=++revision;try{const r=await fetch('/api/me',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(10000)});if(id!==revision)return;if(r.status===401){render(null);return}if(!r.ok){unavailable();return}const d=await r.json();if(id===revision){if(typeof d.account?.email==='string'&&d.account.email)render(d.account);else unavailable()}}catch{if(id===revision)unavailable()}}
    logout.onclick=async()=>{logout.disabled=true;status.hidden=true;try{const r=await fetch('/api/auth/logout',{method:'POST',credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error('LOGOUT_FAILED');location.assign('/signin?next=%2Fchat')}catch{status.textContent='Could not sign out. Please retry.';status.hidden=false;logout.disabled=false}};
    document.addEventListener('pointerdown',e=>{if(details.open&&!details.contains(e.target))details.open=false});
