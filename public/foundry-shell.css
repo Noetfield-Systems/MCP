@@ -149,3 +149,23 @@ html[data-foundry-style=carbon]{--fr-panel:#1b2636;--fr-deep:#111b29;--fr-line:#
 @media(max-width:520px){.fd-account-name{display:none}.fd-account-menu>summary{width:44px;min-width:44px;justify-content:center;padding:4px}.fd-account-panel{position:fixed;right:12px;top:68px}.foundry-nav:has(.fd-account) .nav-actions>.foundry-launch{display:none!important}.foundry-nav .fd-mobile-tools .fd-mobile-workspace{min-height:44px;display:inline-flex;align-items:center;padding:0 8px;font-size:13px;white-space:normal}.chat-top-actions,.asset-top-actions,.wf-top-actions,.fw-top-actions,.gw-top-actions{min-width:0;gap:4px}}
 
 
+
+/* Chat identity is part of the actual header, not the sidebar or overflow menu. */
+.fd-chat-account{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;flex-shrink:0}
+.fd-chat-account .fd-signed-label{font-size:11px;color:var(--fd-muted,currentColor);white-space:nowrap}
+.fd-chat-account .fd-account-name{display:block;max-width:105px;min-width:0}
+.fd-chat-account .fd-account-menu{min-width:0}
+.fd-chat-account .fd-account-menu>summary{width:auto;min-width:0;max-width:100%;justify-content:flex-start}
+.fd-chat-account .fd-direct-logout{width:auto!important;min-width:64px;height:40px;min-height:40px;padding:5px 9px!important;white-space:nowrap;border:1px solid var(--fd-border);border-radius:8px;background:transparent;color:inherit;font:600 12px system-ui,sans-serif}
+.fd-chat-account .fd-account-panel button{width:100%!important;height:auto!important}
+@media(max-width:900px){
+ html[data-foundry-theme] body.foundry-chat .chat-top{height:auto!important;min-height:56px!important;flex-wrap:wrap;flex-shrink:0;gap:6px!important;padding:7px 12px!important}
+ .chat-top>.fd-chat-account{flex:1 0 100%;width:100%;border-top:1px solid var(--fd-border);padding-top:5px;gap:7px}
+ .chat-top>.fd-chat-account .fd-account-menu{flex:1;min-width:0}
+ .chat-top>.fd-chat-account .fd-account-menu>summary{max-width:100%;width:max-content}
+ .chat-top>.fd-chat-account .fd-account-name{display:block;max-width:min(30vw,160px);overflow:hidden;text-overflow:ellipsis}
+ .chat-top>.fd-chat-account .fd-account-panel{position:absolute;top:calc(100% + 8px);right:0;width:min(264px,calc(100vw - 24px))}
+ .chat-top>.app-crumb{min-width:0;flex-shrink:1;overflow:hidden;text-overflow:ellipsis}
+ .chat-top>.chat-top-actions{flex:0 0 auto;margin-left:auto}
+}
+@media(max-width:380px){.chat-top>.app-crumb>span{display:none}}
