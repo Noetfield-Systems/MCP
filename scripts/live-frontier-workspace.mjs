@@ -29,5 +29,18 @@ try{
    }
   }
  }
+ // Real session, not a mocked /api/me result; check header without opening sidebar.
+ await page.setViewportSize({width:390,height:844});
+ for(const route of ['/','/chat','/workspace']){
+  await page.goto(base+route);const header=page.locator('header .fd-account[data-fd-account="signed-in"]');
+  await header.waitFor({state:'visible'});const trigger=header.locator('summary');assert.ok(await trigger.isVisible(),route+' account in header');
+  const bounds=await trigger.boundingBox();assert.ok(bounds&&bounds.x>=0&&bounds.x+bounds.width<=393,route+' account within viewport');
+  await trigger.click();assert.equal(await header.locator('.fd-account-email').innerText(),email);
+  assert.ok(await header.getByRole('button',{name:'Sign out',exact:true}).isVisible());await trigger.click();
+ }
+ await page.locator('header .fd-account summary').click();await page.locator('header .fd-account').getByRole('button',{name:'Sign out',exact:true}).click();
+ await page.waitForURL('**/signin?next=%2Fchat');assert.equal((await context.request.get(base+'/api/me')).status(),401);
+ assert.equal((await context.request.post(base+'/api/auth/login',{data:{email,password}})).status(),200);
+ console.log('MOBILE_HEADER_ACCOUNT_AND_SIGNOUT_PASS_SYNTHETIC_ACCOUNT_ONLY');
  assert.deepEqual(errors,[]);console.log('FRONTIER_AUTHENTICATED_DRAFT_REVOKE_READBACK_RESPONSIVE_PASS_SYNTHETIC_ACCOUNT_ONLY');
 }finally{if(registered){assert.equal((await context.request.delete(base+'/api/account',{data:{password}})).status(),200);console.log('FRONTIER_TEMPORARY_ACCOUNT_DELETED')}await browser.close()}
