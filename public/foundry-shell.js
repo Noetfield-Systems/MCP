@@ -1,6 +1,10 @@
 /* Shared Foundry navigation and theme preferences. No external scripts or private data. */
 (()=>{
  'use strict';
+ // One in-flight session lookup shared by the header and Chat startup.
+ let sessionRequest;
+ function readSession(){if(!sessionRequest)sessionRequest=fetch('/api/me',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(10000)}).then(async r=>{if(r.status===401)return null;if(!r.ok)throw Error(r.status===429?'RATE_LIMIT':'SESSION_CHECK_FAILED');const d=await r.json();if(typeof d.account?.email!=='string'||!d.account.email)throw Error('SESSION_CHECK_FAILED');return d.account}).finally(()=>{sessionRequest=null});return sessionRequest}
+ window.FoundryAccount=Object.freeze({read:readSession});
  const root=document.documentElement,KEY='foundry-theme-v4',legacy='foundry-workspace-theme';
  const media=matchMedia('(prefers-color-scheme: light)');
  const get=()=>{try{if(localStorage.getItem(STYLE)==='nocturne'){localStorage.setItem(KEY,'light');localStorage.setItem(legacy,'light');localStorage.setItem(STYLE,'atelier');return 'light'}const t=localStorage.getItem(KEY)||localStorage.getItem(legacy);return ['light','dark','system','auto'].includes(t)?t:'light'}catch{return 'light'}};
@@ -61,8 +65,8 @@
   const bar=controls(!workspace);if(target)target.prepend(bar);else{bar.classList.add('fd-controls-floating');body.append(bar)}
   // Display only server-confirmed identity; no cached account or token in storage.
   if(target&&!body.classList.contains('signin-page')){
-   const account=document.createElement('div');account.className='fd-account';account.dataset.fdAccount='loading';
-   const signin=document.createElement('a');signin.className='fd-account-signin';signin.href='/account.html';signin.textContent='Account';signin.hidden=false;
+   const account=document.createElement('div');account.className='fd-account';account.dataset.fdAccount='loading';const chatHeader=target.closest('.chat-top');if(chatHeader)account.classList.add('fd-chat-account');
+   const signin=document.createElement('a');signin.className='fd-account-signin';signin.href='/account.html';signin.textContent='Checking account…';signin.hidden=false;
    const details=document.createElement('details');details.className='fd-account-menu';details.hidden=true;
    const summary=document.createElement('summary');summary.setAttribute('aria-label','Signed in — account menu');
    const avatar=document.createElement('span');avatar.className='fd-account-avatar';avatar.setAttribute('aria-hidden','true');
@@ -73,12 +77,14 @@
    const settings=document.createElement('a');settings.href='/account.html';settings.textContent='Account & sign-in methods';
    const logout=document.createElement('button');logout.type='button';logout.textContent='Sign out';
    const status=document.createElement('p');status.setAttribute('role','status');status.hidden=true;
-   menu.append(caption,email,settings,logout,status);details.append(summary,menu);account.append(signin,details);target.append(account);
+   menu.append(caption,email,settings,logout,status);details.append(summary,menu);const direct=document.createElement('button');direct.type='button';direct.className='fd-direct-logout';direct.textContent='Sign out';direct.hidden=true;const signed=document.createElement('span');signed.className='fd-signed-label';signed.textContent='Signed in';signed.hidden=true;account.append(signin,signed,details,direct);(chatHeader||target).append(account);
    let revision=0;
-   function render(user){account.dataset.fdAccount=user?'signed-in':'guest';signin.hidden=!!user;signin.href='/signin?next=%2Fchat';signin.textContent='Sign in';details.hidden=!user;if(!user){details.open=false;return}const address=user.email,short=address.split('@')[0];avatar.textContent=(short[0]||'A').toUpperCase();name.textContent=short;email.textContent=address;summary.title='Signed in as '+address;}
-   function unavailable(){account.dataset.fdAccount='unknown';signin.href='/account.html';signin.textContent='Account';signin.hidden=false;details.hidden=true}
-   async function refreshAccount(){const id=++revision;try{const r=await fetch('/api/me',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(10000)});if(id!==revision)return;if(r.status===401){render(null);return}if(!r.ok){unavailable();return}const d=await r.json();if(id===revision){if(typeof d.account?.email==='string'&&d.account.email)render(d.account);else unavailable()}}catch{if(id===revision)unavailable()}}
-   logout.onclick=async()=>{logout.disabled=true;status.hidden=true;try{const r=await fetch('/api/auth/logout',{method:'POST',credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error('LOGOUT_FAILED');location.assign('/signin?next=%2Fchat')}catch{status.textContent='Could not sign out. Please retry.';status.hidden=false;logout.disabled=false}};
+   function render(user){account.dataset.fdAccount=user?'signed-in':'guest';signin.hidden=!!user;signin.href='/signin?next=%2Fchat';signin.textContent='Sign in';details.hidden=!user;direct.hidden=!user||!chatHeader;signed.hidden=!user||!chatHeader;if(!user){details.open=false;return}const address=user.email,short=address.split('@')[0];avatar.textContent=(short[0]||'A').toUpperCase();name.textContent=short;email.textContent=address;summary.title='Signed in as '+address;}
+   function unavailable(){account.dataset.fdAccount='unknown';signin.href='#';signin.textContent='Retry account check';signin.hidden=false;details.hidden=true;direct.hidden=true;signed.hidden=true}
+   async function refreshAccount(){const id=++revision;try{const user=await readSession();if(id===revision)render(user)}catch{if(id===revision)unavailable()}}
+   signin.addEventListener('click',e=>{if(account.dataset.fdAccount==='unknown'){e.preventDefault();signin.textContent='Checking account…';refreshAccount()}});
+   const signOut=async()=>{logout.disabled=true;direct.disabled=true;status.hidden=true;try{const r=await fetch('/api/auth/logout',{method:'POST',credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('LOGOUT_FAILED');location.assign('/signin?next=%2Fchat')}catch{status.textContent='Could not sign out. Please retry.';status.hidden=false;details.open=true;logout.disabled=false;direct.disabled=false}};
+   logout.onclick=signOut;direct.onclick=signOut;
    document.addEventListener('pointerdown',e=>{if(details.open&&!details.contains(e.target))details.open=false});
    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&details.open){details.open=false;summary.focus()}});
    addEventListener('foundry:account-changed',refreshAccount);addEventListener('pageshow',e=>{if(e.persisted)refreshAccount()});refreshAccount();
