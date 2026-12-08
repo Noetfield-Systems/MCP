@@ -61,12 +61,15 @@ async function begin(req,res,name,intent,returnTo){
  const u=new URL(cfg.authorize);for(const [k,v] of Object.entries({client_id:cfg.id,redirect_uri:cfg.callback,response_type:'code',scope:cfg.scope,state,code_challenge:pkceChallenge(verifier),code_challenge_method:'S256'}))u.searchParams.set(k,v);if(name==='google')u.searchParams.set('prompt','select_account');
  res.set('Cache-Control','no-store');return intent==='link'?res.json({authorize_url:u.href}):res.redirect(303,u.href)
 }
-async function requestJson(url,options={}){const response=await fetch(url,{...options,redirect:'error',signal:AbortSignal.timeout(12000)});if(!response.ok)throw Error('PROVIDER_REQUEST_FAILED');return response.json()}
+export function providerFailure(code){
+ return ({invalid_client:'OAUTH_CLIENT_CONFIGURATION',unauthorized_client:'OAUTH_CLIENT_CONFIGURATION',redirect_uri_mismatch:'OAUTH_CALLBACK_CONFIGURATION',invalid_grant:'OAUTH_CODE_REJECTED',access_denied:'AUTH_CANCELLED',org_internal:'OAUTH_ACCESS_RESTRICTED',admin_policy_enforced:'OAUTH_ACCESS_RESTRICTED'})[code]||'PROVIDER_REQUEST_FAILED';
+}
+async function requestJson(url,options={}){const response=await fetch(url,{...options,redirect:'error',signal:AbortSignal.timeout(12000)});let data;try{data=await response.json()}catch{throw Error('PROVIDER_REQUEST_FAILED')}if(!response.ok||data?.error)throw Error(providerFailure(data?.error));return data}
 export function verifiedIdentity(name,profile,emails=[]){
  const email=name==='google'?(profile.email_verified===true?profile.email:null):emails.find(x=>x.primary===true&&x.verified===true)?.email;
  const subject=name==='google'?profile.sub:profile.id;
  if(typeof email!=='string'||email.length>180||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!subject||String(subject).length>200)throw Error('VERIFIED_EMAIL_REQUIRED');
- return {subject:String(subject),email:email.toLowerCase()}
+ return {subject:String(subject),email:email.toLowerCase(),...(name==='google'&&profile.email_verified===true&&(email.toLowerCase().endsWith('@gmail.com')||(typeof profile.hd==='string'&&profile.hd.length>0))?{authoritativeEmail:true}:{})}
 }
 async function identify(name,cfg,code,verifier){
  const data=await requestJson(cfg.exchange,{method:'POST',headers:{Accept:'application/json','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:cfg.id,client_secret:cfg.secret,code,code_verifier:verifier,redirect_uri:cfg.callback,grant_type:'authorization_code'})});
@@ -75,21 +78,37 @@ async function identify(name,cfg,code,verifier){
  if(name==='google')return verifiedIdentity(name,await requestJson('https://openidconnect.googleapis.com/v1/userinfo',{headers}));
  const [profile,emails]=await Promise.all([requestJson('https://api.github.com/user',{headers}),requestJson('https://api.github.com/user/emails',{headers})]);return verifiedIdentity(name,profile,emails)
 }
-async function resolveAccount(name,identity,flow,req){
+export function canUseExistingGoogleAccount(name,identity,existing,prior){
+ // Restrict automatic matching to consumer Gmail, whose addresses Google does
+ // not reassign; Workspace/third-party addresses may change owners.
+ return name==='google'&&identity.authoritativeEmail===true&&identity.email.endsWith('@gmail.com')&&!!existing?.email_verified_at&&!prior;
+}
+export async function resolveAccount(name,identity,flow,req,{connect=()=>pool.connect(),activation=recordActivation}={}){
+
  const current=flow.account_id?await sessionAccount(req):null;
  if(flow.account_id&&(!current||current.account.id!==flow.account_id||current.sessionHash!==flow.session_hash))throw Error('LINK_SESSION_EXPIRED');
- const db=await pool.connect();try{await db.query('BEGIN');
+ const db=await connect();try{await db.query('BEGIN');
  const linked=(await db.query('SELECT account_id FROM account_identities WHERE provider=$1 AND subject=$2',[name,identity.subject])).rows[0];
  let accountId,created=false;
  if(flow.account_id){if(linked&&linked.account_id!==flow.account_id)throw Error('IDENTITY_ALREADY_LINKED');accountId=flow.account_id;
  if(!linked){if(current.account.email!==identity.email)throw Error('IDENTITY_EMAIL_MISMATCH');await db.query('INSERT INTO account_identities(provider,subject,account_id) VALUES($1,$2,$3)',[name,identity.subject,accountId])}}
  else if(linked)accountId=linked.account_id;
  else{
- // Existing email/password accounts are not auto-linked: they were not email-verified.
- if((await db.query('SELECT 1 FROM accounts WHERE email=$1',[identity.email])).rowCount)throw Error('SIGN_IN_TO_LINK');
- accountId=randomUUID();await db.query('INSERT INTO accounts(id,email,password_hash,email_verified_at) VALUES($1,$2,$3,now())',[accountId,identity.email,'SOCIAL_ONLY']);await db.query('INSERT INTO account_identities(provider,subject,account_id) VALUES($1,$2,$3)',[name,identity.subject,accountId]);created=true}
+ // An authoritative Google identity can enter a previously verified account
+ // without a GitHub or password prerequisite. Never attach to unverified accounts
+ // or replace an existing Google subject (including recycled Workspace addresses).
+ const existing=(await db.query('SELECT id,email_verified_at FROM accounts WHERE email=$1 FOR UPDATE',[identity.email])).rows[0];
+ if(existing){
+  const prior=(await db.query('SELECT subject FROM account_identities WHERE provider=$1 AND account_id=$2',[name,existing.id])).rows[0];
+  if(!canUseExistingGoogleAccount(name,identity,existing,prior))throw Error('SIGN_IN_TO_LINK');
+  accountId=existing.id;
+ }else{accountId=randomUUID();await db.query('INSERT INTO accounts(id,email,password_hash,email_verified_at) VALUES($1,$2,$3,now())',[accountId,identity.email,'SOCIAL_ONLY']);created=true}
+ await db.query('INSERT INTO account_identities(provider,subject,account_id) VALUES($1,$2,$3) ON CONFLICT(provider,subject) DO NOTHING',[name,identity.subject,accountId]);
+ const bound=(await db.query('SELECT account_id FROM account_identities WHERE provider=$1 AND subject=$2',[name,identity.subject])).rows[0];
+ if(bound?.account_id!==accountId)throw Error('IDENTITY_ALREADY_LINKED');
+ }
  if(flow.account_id)await db.query('UPDATE accounts SET email_verified_at=COALESCE(email_verified_at,now()) WHERE id=$1',[accountId]);
- const sid=token();await db.query("INSERT INTO sessions(token_hash,account_id,expires_at) VALUES($1,$2,now()+interval '14 days')",[sha(sid),accountId]);await db.query('COMMIT');if(created)await recordActivation('account_created',accountId).catch(()=>{});return sid
+ const sid=token();await db.query("INSERT INTO sessions(token_hash,account_id,expires_at) VALUES($1,$2,now()+interval '14 days')",[sha(sid),accountId]);await db.query('COMMIT');if(created)await activation('account_created',accountId).catch(()=>{});return sid
  }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e}finally{db.release()}
 }
 export function socialIdentityRouter({passkey=()=>false,email=()=>false}={}){const router=Router();
@@ -103,10 +122,11 @@ export function socialIdentityRouter({passkey=()=>false,email=()=>false}={}){con
  if(!cfg||typeof state!=='string'||state.length>128||!browser)throw Error('INVALID_STATE');
  const flow=(await q('DELETE FROM identity_flows WHERE state_hash=$1 AND browser_hash=$2 AND provider=$3 AND expires_at>now() RETURNING *',[sha(state),sha(browser),name])).rows[0];
  if(!flow)throw Error('INVALID_STATE');back=flow.return_to;res.clearCookie(identityCookie,{path:'/'});
- if(req.query.error||typeof req.query.code!=='string'||req.query.code.length>2048)throw Error('AUTH_CANCELLED');
+ if(req.query.error)throw Error(providerFailure(req.query.error));
+ if(typeof req.query.code!=='string'||req.query.code.length>2048)throw Error('AUTH_CANCELLED');
  stage='provider';const identity=await identify(name,cfg,req.query.code,flow.verifier);
  stage='account';const sid=await resolveAccount(name,identity,flow,req);res.cookie('mcpf_session',sid,{...cookieOptions,maxAge:14*86400000});return res.redirect(303,destination(back))
- }catch(e){const code=['INVALID_STATE','AUTH_CANCELLED','SIGN_IN_TO_LINK','IDENTITY_EMAIL_MISMATCH','IDENTITY_ALREADY_LINKED','LINK_SESSION_EXPIRED','VERIFIED_EMAIL_REQUIRED'].includes(e.message)?e.message:'SOCIAL_LOGIN_FAILED';console.warn('social_login_failed',{provider:Object.hasOwn(providers,name)?name:'unknown',stage,code});return res.redirect(303,destination(back,code))}
+ }catch(e){const code=['INVALID_STATE','AUTH_CANCELLED','SIGN_IN_TO_LINK','IDENTITY_EMAIL_MISMATCH','IDENTITY_ALREADY_LINKED','LINK_SESSION_EXPIRED','VERIFIED_EMAIL_REQUIRED','OAUTH_CLIENT_CONFIGURATION','OAUTH_CALLBACK_CONFIGURATION','OAUTH_CODE_REJECTED','OAUTH_ACCESS_RESTRICTED'].includes(e.message)?e.message:'SOCIAL_LOGIN_FAILED';console.warn('social_login_failed',{provider:Object.hasOwn(providers,name)?name:'unknown',stage,code});return res.redirect(303,destination(back,code))}
  });
  router.get('/api/auth/identities',requireAuth,async(req,res)=>{const rows=(await q('SELECT provider FROM account_identities WHERE account_id=$1 ORDER BY provider',[req.user.id])).rows;const a=(await q('SELECT password_hash,email_verified_at FROM accounts WHERE id=$1',[req.user.id])).rows[0];res.json({providers:rows.map(x=>x.provider),has_password:a?.password_hash!=='SOCIAL_ONLY',email_verified:!!a?.email_verified_at})});
  router.post('/api/auth/set-initial-password',requireAuth,async(req,res)=>{let hash;try{hash=passwordHash(req.body?.password)}catch{return res.status(400).json({error:'INVALID_PASSWORD'})}const result=await q("UPDATE accounts SET password_hash=$1 WHERE id=$2 AND password_hash='SOCIAL_ONLY'",[hash,req.user.id]);return result.rowCount?res.json({ok:true}):res.status(409).json({error:'PASSWORD_ALREADY_SET'})});
