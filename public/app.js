@@ -22,7 +22,7 @@ function authMode(login){state.login=login;$('#auth-form').action='/api/auth/'+(
 function updateWorkspace(){
  const logged=!!state.user;$('#studio-auth').classList.toggle('hidden',logged);$('#studio-app').classList.toggle('hidden',!logged);
  $('#sidebar-account').textContent=logged?state.user.email:'Guest access';$('#sidebar-plan').textContent=logged?state.user.plan.toUpperCase()+' PLAN':'Sign in to create servers';
- $('#nav-login').textContent=logged?'Sign out':'Sign in';if(logged){loadServers().catch(e=>feedback(e.message));loadTemplates().catch(e=>feedback(e.message));loadActivation().catch(e=>feedback(e.message));loadGrowth().catch(e=>feedback(e.message));}else{state.growth=null;clearKeyReveal();}
+ $('#nav-login').textContent=logged?'Sign out':'Sign in';window.dispatchEvent(new Event('foundry:account-changed'));if(logged){loadServers().catch(e=>feedback(e.message));loadTemplates().catch(e=>feedback(e.message));loadActivation().catch(e=>feedback(e.message));loadGrowth().catch(e=>feedback(e.message));}else{state.growth=null;clearKeyReveal();}
 }
 async function loadGrowth(){
  if(!state.user)return;
