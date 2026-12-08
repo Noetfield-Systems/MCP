@@ -42,8 +42,8 @@ export function legacyCallbackForward(name,host,cfg,browser,query){
 }
 export function destination(path,error){
  const u=new URL(safeReturn(path),'https://foundry.invalid');
- if(error&&['/chat','/workspace','/workspace-assets','/workflows','/agent-billing'].includes(u.pathname)){
-  const signin=new URL('/signin',u.origin);signin.searchParams.set('next',u.pathname+u.search);signin.searchParams.set('auth_error',error);return signin.pathname+signin.search;
+ if(error&&['/','/chat','/workspace','/workspace-assets','/workflows','/agent-billing'].includes(u.pathname)){
+  const signin=new URL('/signin',u.origin);signin.searchParams.set('next',u.pathname==='/'?'/chat':u.pathname+u.search);signin.searchParams.set('auth_error',error);return signin.pathname+signin.search;
  }
  if(error)u.searchParams.set('auth_error',error);return u.pathname+u.search+u.hash
 }
