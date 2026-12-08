@@ -23,6 +23,8 @@ test('failed social login keeps workspace continuation and visible error on sign
  const path='/chat?project=12345678-1234-1234-1234-123456789abc';
  const u=new URL(destination(path,'SIGN_IN_TO_LINK'),'https://mcp.noetfield.com');
  assert.equal(u.pathname,'/signin');assert.equal(u.searchParams.get('next'),path);assert.equal(u.searchParams.get('auth_error'),'SIGN_IN_TO_LINK');
- assert.equal(destination(path),path);assert.equal(destination('/#studio','INVALID_STATE'),'/?auth_error=INVALID_STATE#studio');
+ assert.equal(destination(path),path);assert.equal(destination('/#studio','INVALID_STATE'),'/signin?next=%2Fchat&auth_error=INVALID_STATE');
+ assert.equal(destination('/#studio','SIGN_IN_TO_LINK'),'/signin?next=%2Fchat&auth_error=SIGN_IN_TO_LINK');
+ assert.equal(destination('/#studio'),'/#studio');
  assert.equal(destination('/account.html','IDENTITY_ALREADY_LINKED'),'/account.html?auth_error=IDENTITY_ALREADY_LINKED');
 });
