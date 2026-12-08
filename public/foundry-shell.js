@@ -63,30 +63,29 @@
   function controls(includeTheme){const wrap=document.createElement('div');wrap.className='fd-controls';const search=document.createElement('button');search.type='button';search.className='fd-icon-button';search.setAttribute('aria-label','Find pages and integrations');search.title='Search (Ctrl/⌘ K)';search.innerHTML=searchIcon;search.onclick=open;wrap.append(search);if(includeTheme){const theme=document.createElement('button');theme.type='button';theme.className='fd-icon-button';theme.dataset.fdTheme='';bindAppearance(theme);wrap.append(theme)}return wrap}
   const target=workspace?document.querySelector('.gw-top-actions'):document.querySelector('.foundry-nav .nav-actions,.jm-header,.fw-top-actions,.ds-top-actions,.chat-top-actions,.asset-top-actions,.wf-top-actions,.signin-top-actions');
   const bar=controls(!workspace);if(target)target.prepend(bar);else{bar.classList.add('fd-controls-floating');body.append(bar)}
-  // Display only server-confirmed identity; no cached account or token in storage.
-  if(target&&!body.classList.contains('signin-page')){
-   const account=document.createElement('div');account.className='fd-account';account.dataset.fdAccount='loading';const chatHeader=target.closest('.chat-top');if(chatHeader)account.classList.add('fd-chat-account');
-   const signin=document.createElement('a');signin.className='fd-account-signin';signin.href='/account.html';signin.textContent='Checking account…';signin.hidden=false;
-   const details=document.createElement('details');details.className='fd-account-menu';details.hidden=true;
-   const summary=document.createElement('summary');summary.setAttribute('aria-label','Signed in — account menu');
+  // Every shared page gets an explicit account control, including pages with
+  // no existing header. Account state comes exclusively from the session API.
+  if(location.pathname!=='/signin'&&location.pathname!=='/signin.html'){
+   const publicHeader=target?.closest('.foundry-nav'),chatHeader=target?.closest('.chat-top'),header=publicHeader||chatHeader||target?.closest('header');
+   const account=document.createElement('div');account.className='fd-account';account.dataset.fdAccount='loading';
+   if(header)header.classList.add('fd-identity-header');
+   if(publicHeader||chatHeader)account.classList.add('fd-primary-account');
+   const signin=document.createElement('a');signin.className='fd-account-signin';signin.href='/signin?next=%2Fchat';signin.textContent='Sign in';
+   const signed=document.createElement('span');signed.className='fd-signed-label';signed.textContent='Signed in';signed.hidden=true;
+   const profile=document.createElement('a');profile.className='fd-account-profile';profile.href='/account.html';profile.hidden=true;
    const avatar=document.createElement('span');avatar.className='fd-account-avatar';avatar.setAttribute('aria-hidden','true');
-   const name=document.createElement('span');name.className='fd-account-name';summary.append(avatar,name);
-   const menu=document.createElement('div');menu.className='fd-account-panel';
-   const caption=document.createElement('small');caption.textContent='Signed in as';
-   const email=document.createElement('strong');email.className='fd-account-email';
-   const settings=document.createElement('a');settings.href='/account.html';settings.textContent='Account & sign-in methods';
-   const logout=document.createElement('button');logout.type='button';logout.textContent='Sign out';
-   const status=document.createElement('p');status.setAttribute('role','status');status.hidden=true;
-   menu.append(caption,email,settings,logout,status);details.append(summary,menu);const direct=document.createElement('button');direct.type='button';direct.className='fd-direct-logout';direct.textContent='Sign out';direct.hidden=true;const signed=document.createElement('span');signed.className='fd-signed-label';signed.textContent='Signed in';signed.hidden=true;account.append(signin,signed,details,direct);(chatHeader||target).append(account);
+   const name=document.createElement('span');name.className='fd-account-name';profile.append(avatar,name);
+   const logout=document.createElement('button');logout.type='button';logout.className='fd-direct-logout';logout.textContent='Sign out';logout.hidden=true;
+   const status=document.createElement('span');status.className='fd-account-status';status.setAttribute('role','status');status.textContent='Checking account…';
+   account.append(signin,signed,profile,logout,status);
+   if(publicHeader||chatHeader)header.append(account);else if(target)target.append(account);else{const fallback=document.createElement('header');fallback.className='fd-account-fallback';fallback.append(account);body.prepend(fallback)}
    let revision=0;
-   function render(user){account.dataset.fdAccount=user?'signed-in':'guest';signin.hidden=!!user;signin.href='/signin?next=%2Fchat';signin.textContent='Sign in';details.hidden=!user;direct.hidden=!user||!chatHeader;signed.hidden=!user||!chatHeader;if(!user){details.open=false;return}const address=user.email,short=address.split('@')[0];avatar.textContent=(short[0]||'A').toUpperCase();name.textContent=short;email.textContent=address;summary.title='Signed in as '+address;}
-   function unavailable(){account.dataset.fdAccount='unknown';signin.href='#';signin.textContent='Retry account check';signin.hidden=false;details.hidden=true;direct.hidden=true;signed.hidden=true}
-   async function refreshAccount(){const id=++revision;try{const user=await readSession();if(id===revision)render(user)}catch{if(id===revision)unavailable()}}
-   signin.addEventListener('click',e=>{if(account.dataset.fdAccount==='unknown'){e.preventDefault();signin.textContent='Checking account…';refreshAccount()}});
-   const signOut=async()=>{logout.disabled=true;direct.disabled=true;status.hidden=true;try{const r=await fetch('/api/auth/logout',{method:'POST',credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('LOGOUT_FAILED');location.assign('/signin?next=%2Fchat')}catch{status.textContent='Could not sign out. Please retry.';status.hidden=false;details.open=true;logout.disabled=false;direct.disabled=false}};
-   logout.onclick=signOut;direct.onclick=signOut;
-   document.addEventListener('pointerdown',e=>{if(details.open&&!details.contains(e.target))details.open=false});
-   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&details.open){details.open=false;summary.focus()}});
+   function render(user){
+    account.dataset.fdAccount=user?'signed-in':'guest';signin.hidden=!!user;profile.hidden=!user;logout.hidden=!user;signed.hidden=!user;status.textContent='';
+    if(!user)return;const address=user.email,short=address.split('@')[0];avatar.textContent=(short[0]||'A').toUpperCase();name.textContent=short;profile.title='Signed in as '+address;profile.setAttribute('aria-label','Open profile for '+address);
+   }
+   async function refreshAccount(){const id=++revision;try{const user=await readSession();if(id===revision)render(user)}catch{if(id===revision){account.dataset.fdAccount='unknown';status.textContent='Account check unavailable';if(profile.hidden)signin.hidden=false}}}
+   logout.onclick=async()=>{logout.disabled=true;status.textContent='Signing out…';try{const r=await fetch('/api/auth/logout',{method:'POST',credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('LOGOUT_FAILED');location.assign('/signin?next=%2Fchat')}catch{status.textContent='Sign out failed. Retry.';logout.disabled=false}};
    addEventListener('foundry:account-changed',refreshAccount);addEventListener('pageshow',e=>{if(e.persisted)refreshAccount()});refreshAccount();
   }
   const nav=document.querySelector('.foundry-nav #primary-nav');if(nav){const mobile=controls(true);mobile.classList.add('fd-mobile-tools');mobile.style.display='none';const workspaceLink=document.createElement('a');workspaceLink.href='/chat';workspaceLink.className='fd-mobile-workspace';workspaceLink.textContent='Open AI Workspace';mobile.append(workspaceLink);nav.append(mobile)}
