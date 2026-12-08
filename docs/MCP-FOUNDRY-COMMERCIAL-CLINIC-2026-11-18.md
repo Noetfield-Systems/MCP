@@ -122,3 +122,8 @@ At most 3 active loops: (1) sale/delivery, (2) customer activation and defects, 
 - This document refines GTM, buyer discovery, ICP and defensibility; it does **not** supersede the existing 100-action backlog or silently replace platform requirements.
 - MCP 2026-07-28: https://blog.modelcontextprotocol.io/posts/2026-07-28/
 - Official security reference: https://modelcontextprotocol.io/docs/learn/security
+
+
+## Founder acquisition amendment — 2026-12-07
+
+Lead with Readiness Audit and Fix & Ship using the existing offer catalog and processor. Direct SaaS/AI outreach, engineering subcontracting, developer communities, GitHub/MCP, professional relationships and owned organic distribution first. Upwork is secondary, highly qualified only, existing/free Connects only. No additional Connects, memberships, boosts, advertising or other paid acquisition without explicit Founder authority. Continue platform engineering, independent brand and global distribution in parallel; preserve existing offers and customer IP obligations. Measure actual contracts, cleared cash, acquisition cost, delivery margin and recurring revenue. No duplicate CRM, platform, billing or fabricated outcome. This amends the existing operating mandate, not an external action or spending permit.
