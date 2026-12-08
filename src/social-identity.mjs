@@ -62,7 +62,8 @@ async function begin(req,res,name,intent,returnTo){
  res.set('Cache-Control','no-store');return intent==='link'?res.json({authorize_url:u.href}):res.redirect(303,u.href)
 }
 export function providerFailure(code){
- return ({invalid_client:'OAUTH_CLIENT_CONFIGURATION',unauthorized_client:'OAUTH_CLIENT_CONFIGURATION',redirect_uri_mismatch:'OAUTH_CALLBACK_CONFIGURATION',invalid_grant:'OAUTH_CODE_REJECTED',access_denied:'AUTH_CANCELLED',org_internal:'OAUTH_ACCESS_RESTRICTED',admin_policy_enforced:'OAUTH_ACCESS_RESTRICTED'})[code]||'PROVIDER_REQUEST_FAILED';
+ const codes={invalid_client:'OAUTH_CLIENT_CONFIGURATION',unauthorized_client:'OAUTH_CLIENT_CONFIGURATION',redirect_uri_mismatch:'OAUTH_CALLBACK_CONFIGURATION',invalid_grant:'OAUTH_CODE_REJECTED',access_denied:'AUTH_CANCELLED',org_internal:'OAUTH_ACCESS_RESTRICTED',admin_policy_enforced:'OAUTH_ACCESS_RESTRICTED'};
+ return typeof code==='string'&&Object.hasOwn(codes,code)?codes[code]:'PROVIDER_REQUEST_FAILED';
 }
 async function requestJson(url,options={}){const response=await fetch(url,{...options,redirect:'error',signal:AbortSignal.timeout(12000)});let data;try{data=await response.json()}catch{throw Error('PROVIDER_REQUEST_FAILED')}if(!response.ok||data?.error)throw Error(providerFailure(data?.error));return data}
 export function verifiedIdentity(name,profile,emails=[]){
@@ -81,7 +82,7 @@ async function identify(name,cfg,code,verifier){
 export function canUseExistingGoogleAccount(name,identity,existing,prior){
  // Restrict automatic matching to consumer Gmail, whose addresses Google does
  // not reassign; Workspace/third-party addresses may change owners.
- return name==='google'&&identity.authoritativeEmail===true&&identity.email.endsWith('@gmail.com')&&!!existing?.email_verified_at&&!prior;
+ return name==='google'&&identity.authoritativeEmail===true&&identity.email.endsWith('@gmail.com')&&!!existing?.email_verified_at&&(!prior||prior.subject===identity.subject);
 }
 export async function resolveAccount(name,identity,flow,req,{connect=()=>pool.connect(),activation=recordActivation}={}){
 
