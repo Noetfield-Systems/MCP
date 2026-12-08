@@ -1,5 +1,6 @@
 // Provider-owned API contracts; these are Foundry starters, not official partner listings.
 import {validatedTarget} from './security.mjs';
+import {resourceFields,resourceActions} from './provider-actions.mjs';
 const param=(name,location='path',required=true)=>({name,in:location,type:'string',required});
 const get=(name,description,url,params=[])=>({name,description,method:'GET',url,params});
 const records=[
@@ -29,9 +30,9 @@ const records=[
 ];
 export const providerStarters=Object.freeze(records);
 export function providerCatalog(){
- return providerStarters.map(({id,name,category,origin,auth,credential,docs,mcp,tools})=>({id,name,category,origin,auth,credential,docs,mcp,tool_count:tools.length,read_count:tools.filter(t=>t.method==='GET').length,write_count:tools.filter(t=>t.method!=='GET').length,tools:tools.map(t=>({name:t.name,description:t.description,method:t.method})),mode:tools.some(t=>t.method!=='GET')?'authorized-actions':'read-only',status:'starter',live_verified:false}));
+ return providerStarters.map(({id,name,category,origin,auth,credential,docs,mcp,tools})=>({id,name,category,origin,auth,credential,docs,mcp,resource_fields:resourceFields[id]||[],optional_resource_actions:!!resourceFields[id],tool_count:tools.length,read_count:tools.filter(t=>t.method==='GET').length,write_count:tools.filter(t=>t.method!=='GET').length,tools:tools.map(t=>({name:t.name,description:t.description,method:t.method})),mode:tools.some(t=>t.method!=='GET')?'authorized-actions':'read-only',status:'starter',live_verified:false}));
 }
-export function resolveProviderStarter(id,origin){
+export function resolveProviderStarter(id,origin,resources){
  const p=providerStarters.find(x=>x.id===id);
  if(!p)throw Error('PROVIDER_STARTER_NOT_FOUND');
  let base=p.origin;
@@ -42,7 +43,7 @@ export function resolveProviderStarter(id,origin){
   if(u.pathname!=='/'||u.search||u.hash||u.username||u.password)throw Error('PROVIDER_ORIGIN_ONLY');
   base=u.origin;
  }else if(origin!==undefined&&origin!==null&&origin!==''&&origin!==base)throw Error('PROVIDER_ORIGIN_MISMATCH');
- const tools=p.tools.map(t=>{
+ const tools=[...p.tools,...resourceActions(id,base,resources)].map(t=>{
   const url=t.url.startsWith('/')?base+t.url:t.url;
   const u=validatedTarget(url);
   if(u.origin!==base)throw Error('PROVIDER_ORIGIN_MISMATCH');

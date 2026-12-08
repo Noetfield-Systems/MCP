@@ -62,9 +62,10 @@ function openProviderStarter(p){
  const intro=document.createElement('p');intro.textContent=p.credential;
  const docs=document.createElement('a');docs.href=p.docs;docs.target='_blank';docs.rel='noopener noreferrer';docs.textContent='Provider API documentation ↗';
  form.append(title,intro,docs);
- let origin,key;
+ let origin,key;const resourceInputs=[];
  if(!p.origin){const label=document.createElement('label');label.textContent='Your n8n instance HTTPS origin';origin=document.createElement('input');origin.type='url';origin.required=true;origin.placeholder='https://automation.example.com';label.append(origin);form.append(label)}
  if(p.auth!=='none'){const label=document.createElement('label');label.textContent='Provider API credential';key=document.createElement('input');key.type='password';key.autocomplete='off';key.required=true;label.append(key);form.append(label)}
+ if(p.resource_fields?.length){const hint=document.createElement('p');hint.textContent='Optional: fill all resource fields to enable specific authorized actions. Leave all empty for read-only setup.';form.append(hint);for(const field of p.resource_fields){const label=document.createElement('label');label.textContent=field.label;const input=document.createElement('input');input.type='text';input.maxLength=100;label.append(input);form.append(label);resourceInputs.push([field.name,input])}}
  const status=document.createElement('p');status.setAttribute('role','status');status.textContent='Creates a draft. Test real upstream access before publishing. Authorized writes require an explicit operation grant.';
  const submit=document.createElement('button');submit.type='submit';submit.className='btn btn-primary';submit.textContent='Create integration';
  const cancel=document.createElement('button');cancel.type='button';cancel.className='btn btn-outline';cancel.textContent='Cancel';cancel.onclick=()=>dialog.close();
@@ -72,7 +73,8 @@ function openProviderStarter(p){
  dialog.addEventListener('close',()=>{if(key)key.value='';dialog.remove()},{once:true});
  form.addEventListener('submit',async event=>{
   event.preventDefault();submit.disabled=true;
-  const payload={provider_id:p.id,...(origin?{origin:origin.value.trim()}:{}),...(key?{api_key:key.value}:{})};
+  const resources=Object.fromEntries(resourceInputs.map(([n,input])=>[n,input.value.trim()]).filter(([,v])=>v));
+  const payload={provider_id:p.id,...(origin?{origin:origin.value.trim()}:{}),...(key?{api_key:key.value}:{}),...(Object.keys(resources).length?{resources}:{})};
   try{
    const x=await request('POST','/api/servers/from-provider-template',payload);
    if(key)key.value='';dialog.close();
