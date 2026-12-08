@@ -35,10 +35,11 @@ try{
   await page.goto(base+route);const header=page.locator('header .fd-account[data-fd-account="signed-in"]');
   await header.waitFor({state:'visible'});const trigger=header.locator('summary');assert.ok(await trigger.isVisible(),route+' account in header');
   const bounds=await trigger.boundingBox();assert.ok(bounds&&bounds.x>=0&&bounds.x+bounds.width<=393,route+' account within viewport');
+  if(route==='/chat'){assert.ok(await header.locator('.fd-account-name').isVisible());assert.equal(await header.locator('.fd-signed-label').innerText(),'Signed in');assert.ok(await header.locator('.fd-direct-logout').isVisible());assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+3),'Chat mobile header overflow');}
   await trigger.click();assert.equal(await header.locator('.fd-account-email').innerText(),email);
-  assert.ok(await header.getByRole('button',{name:'Sign out',exact:true}).isVisible());await trigger.click();
+  assert.ok(await header.locator('.fd-account-panel').getByRole('button',{name:'Sign out',exact:true}).isVisible());await trigger.click();
  }
- await page.locator('header .fd-account summary').click();await page.locator('header .fd-account').getByRole('button',{name:'Sign out',exact:true}).click();
+ await page.goto(base+'/chat');await page.locator('.fd-direct-logout').waitFor({state:'visible'});await page.locator('.fd-direct-logout').click();
  await page.waitForURL('**/signin?next=%2Fchat');assert.equal((await context.request.get(base+'/api/me')).status(),401);
  assert.equal((await context.request.post(base+'/api/auth/login',{data:{email,password}})).status(),200);
  console.log('MOBILE_HEADER_ACCOUNT_AND_SIGNOUT_PASS_SYNTHETIC_ACCOUNT_ONLY');
