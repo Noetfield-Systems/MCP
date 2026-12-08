@@ -1,6 +1,6 @@
 import express from 'express';
 import {organizationRouter,initOrganizations} from './organizations.mjs';
-import {workflowRouter,initWorkflows,startWorkflowRecovery} from './native-workflows.mjs';
+import {workflowRouter,initWorkflows,startWorkflowRecovery,recoverExpiredWorkflow} from './native-workflows.mjs';
 import Stripe from 'stripe';
 import {AGENT_OPERATIONS,allowedAgentOperation,runAgentOperation,agentWorkspaceUsage,reserveAgentWorkspaceRun} from './agent-product-workspace.mjs';
 import {agentCatalog,deriveAgentEntitlements,allCustomerSubscriptions,updateFoundrySubscription,agentCheckout,agentPortal,reconcileCompletedCheckout} from './product-billing.mjs';
@@ -51,6 +51,25 @@ const app=express(),port=Number(process.env.PORT||3000);
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../public');
 const stripe=process.env.STRIPE_SECRET_KEY?new Stripe(process.env.STRIPE_SECRET_KEY,{apiVersion:'2026-10-28.endive'}):null;
 app.disable('x-powered-by');app.set('trust proxy',1);
+const edgeKey=process.env.FOUNDRY_EDGE_INTERNAL_KEY;
+if(edgeKey){
+ if(edgeKey.length<40)throw Error('Invalid edge runtime configuration');
+ const canonical=new URL(process.env.PUBLIC_URL);
+ app.use((req,res,next)=>{
+  const supplied=Buffer.from(req.get('x-foundry-edge-key')||''),expected=Buffer.from(edgeKey);
+  if(supplied.length!==expected.length||!timingSafeEqual(supplied,expected))return res.status(404).end();
+  req.headers.host=canonical.host;req.headers['x-forwarded-host']=canonical.host;req.headers['x-forwarded-proto']='https';
+  delete req.headers['x-foundry-edge-key'];next();
+ });
+ // This endpoint is reachable only through the internal container binding.
+ app.post('/__edge/recovery',async(req,res)=>{
+  try{
+   await recoverExpiredWorkflow();
+   const pending=(await q("SELECT EXISTS (SELECT 1 FROM native_workflow_runs WHERE status='running') AS running,(SELECT min(next_at) FROM native_workflow_triggers WHERE enabled AND kind='schedule') AS next_at")).rows[0];
+   res.set('Cache-Control','no-store').json(pending);
+  }catch{res.status(503).json({error:'RECOVERY_UNAVAILABLE'});}
+ });
+}
 app.use((req,res,next)=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('X-Frame-Options','DENY');res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'");next();});
 // Match actual static files and Express HTML aliases, not arbitrary URL suffixes.
 const publicFiles=new Map();
@@ -669,7 +688,7 @@ await initNativeChat();
 await initManagedInference();
 await initWorkspaceAssets();
 await initWorkflows();
-startWorkflowRecovery();
+if(!edgeKey)startWorkflowRecovery();
 await initOrganizations();
 // Prospect research is a commercial convenience, never a blocker for existing
 // customer MCP endpoints, payments, or the public site. Retry seeding after the

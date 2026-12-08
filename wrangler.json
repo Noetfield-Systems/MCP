@@ -1,0 +1,32 @@
+{
+  "name": "mcp-foundry",
+  "main": "cloudflare-runtime.mjs",
+  "compatibility_date": "2026-12-05",
+  "workers_dev": false,
+  "preview_urls": false,
+  "containers": [
+    {
+      "class_name": "FoundryRuntime",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "base": {
+          "dockerfile": "./Dockerfile"
+        }
+      }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "FOUNDRY",
+        "class_name": "FoundryRuntime"
+      }
+    ]
+  },
+  "exports": {
+    "FoundryRuntime": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  }
+}
