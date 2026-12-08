@@ -20,6 +20,24 @@ page.on('pageerror',error=>errors.push(error.message));
 page.on('response',response=>{if(response.url().endsWith('/api/auth/register')&&response.status()===201)registered=true;});
 async function click(selector){await page.locator(selector).click({timeout:15000});}
 try{
+ // Probe the real Google token endpoint through the branded production callback
+ // with a deliberately invalid code. No account consent or token is fabricated.
+ // A valid client configuration must reject the code, not reject the client.
+ const canonical='https://mcp.noetfield.com';
+ const start=await fetch(canonical+'/api/auth/social/google/start?return_to=%2Fchat',{redirect:'manual',signal:AbortSignal.timeout(20000)});
+ assert.equal(start.status,303,'Google authorization start');
+ const authorization=new URL(start.headers.get('location'));
+ assert.equal(authorization.origin,'https://accounts.google.com');
+ assert.equal(authorization.searchParams.get('redirect_uri'),canonical+'/api/auth/social/google/callback');
+ assert.equal(authorization.searchParams.get('code_challenge_method'),'S256');
+ const state=authorization.searchParams.get('state');
+ const cookie=start.headers.getSetCookie().find(c=>c.startsWith('mcpf_identity_flow='))?.split(';')[0];
+ assert.ok(state&&cookie,'Google state and browser binding');
+ const callback=await fetch(canonical+'/api/auth/social/google/callback?'+new URLSearchParams({state,code:'invalid-diagnostic-'+randomUUID()}),{redirect:'manual',headers:{cookie},signal:AbortSignal.timeout(20000)});
+ assert.equal(callback.status,303,'Google token exchange diagnostic response');
+ const failure=new URL(callback.headers.get('location'),canonical).searchParams.get('auth_error');
+ assert.equal(failure,'OAUTH_CODE_REJECTED','Google token exchange diagnostic: '+String(failure));
+ console.log('GOOGLE_REAL_PROVIDER_INVALID_CODE_REJECTED_CLIENT_CONFIGURATION_PROBE_PASS_NOT_HUMAN_LOGIN');
  const opened=await page.goto(base+'/',{waitUntil:'domcontentloaded',timeout:30000});
  assert.equal(opened.status(),200);
  await mkdir('artifacts',{recursive:true});
