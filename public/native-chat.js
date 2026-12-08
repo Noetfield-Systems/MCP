@@ -2,7 +2,7 @@ const $=id=>document.getElementById(id),base='/api/chat';
 let managedAvailable=false;
 let assetProjects=[],assetAgents=[],selectedProject=null,selectedAgent=null;
 const query=new URLSearchParams(location.search);
-async function assets(){const get=async p=>{const r=await fetch('/api/workspace-assets/'+p,{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error('WORKSPACE_ASSETS_UNAVAILABLE');return r.json()};const [p,a]=await Promise.all([get('projects'),get('agents')]);assetProjects=p.projects.filter(x=>!x.archived_at);assetAgents=a.agents.filter(x=>!x.archived_at);refreshContextOptions();}
+async function assets(){const get=async p=>{const r=await fetch('/api/workspace-assets/'+p,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('WORKSPACE_ASSETS_UNAVAILABLE');return r.json()};const [p,a]=await Promise.all([get('projects'),get('agents')]);assetProjects=p.projects.filter(x=>!x.archived_at);assetAgents=a.agents.filter(x=>!x.archived_at);refreshContextOptions();}
 function refreshContextOptions(){for(const [id,items,label] of [['chat-project',assetProjects,'No project'],['chat-agent',assetAgents,'General assistant']]){$(id).replaceChildren(new Option(label,''),...items.map(x=>new Option(x.name,x.id)))}syncContextOptions()}
 function syncContextOptions(){$('chat-project').value=selectedProject?.id||'';$('chat-agent').value=selectedAgent?.id||'';}
 function changeContext(){if(!account||controller)return;const a=assetAgents.find(x=>x.id===$('chat-agent').value),pid=a?.project_id||$('chat-project').value;const p=new URLSearchParams();if(pid)p.set('project',pid);if(a)p.set('agent',a.id);location.assign('/chat'+(p.size?'?'+p:''))}
@@ -25,7 +25,7 @@ function managedLimitMessage(quota){const reset=quota?.resets_at?new Date(quota.
 function addMultiSource(o){const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.value=o.value;input.addEventListener('change',controls);label.append(input,document.createTextNode(' '+o.textContent));$('multi-source-options').append(label);}
 const sourceOptions=[...$('tool-source').options].filter(o=>!['none','multi'].includes(o.value));
 for(const o of sourceOptions)addMultiSource(o);
-async function loadOwnedSources(){const r=await fetch('/api/servers/read-sources',{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error('OWNED_SOURCES_UNAVAILABLE');const data=await r.json();for(const s of data.sources){if([...$('tool-source').options].some(o=>o.value===s.source))continue;const o=new Option('My MCP · '+s.name,s.source);$('tool-source').append(o);addMultiSource(o)}}
+async function loadOwnedSources(){const r=await fetch('/api/servers/read-sources',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('OWNED_SOURCES_UNAVAILABLE');const data=await r.json();for(const s of data.sources){if([...$('tool-source').options].some(o=>o.value===s.source))continue;const o=new Option('My MCP · '+s.name,s.source);$('tool-source').append(o);addMultiSource(o)}}
 const selectedSources=()=>[...$('multi-source-options').querySelectorAll('input:checked')].map(i=>i.value);
 function sourceControls(){
  const managed=$('provider').value==='managed',busy=!!controller||providerBusy,option=$('tool-source').querySelector('option[value=multi]');
@@ -48,7 +48,7 @@ $('provider').onchange=()=>{ $('model').value='';$('key').value='';controls();pr
 $('connect-provider').onclick=()=>providerAction('connect');$('discover-models').onclick=()=>providerAction('discover');$('revoke-provider').onclick=()=>providerAction('revoke');
 const status=message=>$('status').textContent=message;
 async function api(path='',method='GET',body){
- const res=await fetch(base+path,{method,credentials:'same-origin',cache:'no-store',...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});
+ const res=await fetch(base+path,{method,credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(20000),...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});
  const json=await res.json().catch(()=>({}));
  if(!res.ok)throw Error(json.error||'REQUEST_FAILED');
  return json;
@@ -94,8 +94,8 @@ function renderTool(r){const node=document.createElement('small');node.textConte
 function renderPlanReview(node,review){if(!review)return;const details=document.createElement('details'),summary=document.createElement('summary'),body=document.createElement('p');details.className='chat-note';summary.textContent=review.status==='CANONICAL_CANDIDATE'?'Plan structure reviewed · '+(review.actions?.length||0)+' proposed actions':'Plan review · '+review.status.replaceAll('_',' ').toLowerCase();body.textContent=(review.source_records?.length||0)+' host-observed source reads. Structural review only; not execution or independent outcome verification.';details.append(summary,body);for(const issue of (review.issues||[]).slice(0,12)){const line=document.createElement('p');line.textContent=String(issue.code||'PLAN_REPAIR')+(issue.detail?' · '+issue.detail:'');details.append(line)}node.append(details);}
 function render(c){if(c)bindContext(c.project_id,c.agent_id);else bindContext(null,null);conversationSnapshot=c||null;current=c?.id||null;$('title').textContent=c?.title||'New conversation';$('messages').replaceChildren();if(!c?.messages?.length)$('messages').append($('chat-welcome-template').content.cloneNode(true));for(const m of c?.messages||[]){for(const r of m.tools||[])renderTool(r);if(m.context?.retrieval?.references?.length){const n=document.createElement('small');n.textContent=(m.context.retrieval.mode==='keyword_ranked'?'Retrieved project references: ':'Recent project references: ')+m.context.retrieval.references.map(x=>x.name+' (offset '+x.offset+')').join('; ');$('messages').append(n);}const node=append(m.role,m.content,[m.mode==='plan'?'Plan':null,m.model].filter(Boolean).join(' · '));if(m.role==='assistant'){renderMessageText(node,m.content);renderPlanReview(node,m.planning_review);}addMessageActions(node,m);}controls();$('messages').scrollTop=$('messages').scrollHeight}
 async function list(){const serial=++loadSerial;const r=await api('?'+new URLSearchParams({q:$('search').value}));if(serial!==loadSerial)return;$('history').replaceChildren();for(const c of r.conversations){const b=document.createElement('button');b.type='button';b.textContent=c.title;b.setAttribute('aria-current',String(c.id===current));b.onclick=()=>open(c.id).catch(e=>status(e.message));$('history').append(b)}controls()}
-async function open(id){if(controller)return;const {conversation}=await api('/'+id);render(conversation);await list();if(compactScreen.matches)setSidebar(false);await providerState(true).catch(e=>providerStatus(e.message));status('Conversation loaded.')}
-async function create(){const {conversation}=await api('','POST',{project_id:selectedProject?.id||null,agent_id:selectedAgent?.id||null});render(conversation);await list();return conversation.id}
+async function open(id){if(controller)return;const {conversation}=await api('/'+id);render(conversation);if(compactScreen.matches)setSidebar(false);status('Conversation loaded.');void list().catch(()=>{});void providerState(true).catch(e=>providerStatus(e.message))}
+async function create(){const {conversation}=await api('','POST',{project_id:selectedProject?.id||null,agent_id:selectedAgent?.id||null});render(conversation);void list().catch(()=>{});return conversation.id}
 $('new').onclick=()=>create().then(()=>{if(compactScreen.matches)setSidebar(false);$('prompt').focus();status('New conversation.');}).catch(e=>status(e.message));
 let searchTimer;$('search').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>list().catch(e=>status(e.message)),250)};
 $('rename').onclick=async()=>{const title=window.prompt('Rename conversation',$('title').textContent);if(!title)return;try{await api('/'+current,'PATCH',{title});await open(current)}catch(e){status(e.message)}};
@@ -115,7 +115,7 @@ $('composer').onsubmit=async e=>{
  controller=new AbortController();controls();let saved=false,answer=null;
  try{
   if(!current)await create();$('messages').querySelector('.chat-welcome')?.remove();controls();append('user',prompt);answer=append('assistant','',mode==='plan'?'Plan · '+model:model);status(mode==='plan'?'Inspecting selected context…':'Connecting to provider…');
-  const response=await fetch(base+'/'+current+'/turn',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({provider,model,...(key?{key}:{}),prompt,source,mode})});
+  const response=await fetch(base+'/'+current+'/turn',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},signal:AbortSignal.any([controller.signal,AbortSignal.timeout(100000)]),body:JSON.stringify({provider,model,...(key?{key}:{}),prompt,source,mode})});
   if(!response.ok){const j=await response.json().catch(()=>({}));if(provider==='managed'&&j.error==='MANAGED_DAILY_LIMIT'){const message=managedLimitMessage(j.quota);providerStatus(message);throw Error(message)}throw Error(provider==='managed'&&['PROVIDER_HTTP_401','PROVIDER_HTTP_403','TOOL_MODEL_HTTP_401','TOOL_MODEL_HTTP_403'].includes(j.error)?'Foundry AI authorization rejected by provider. Choose a connected provider or retry after operator recovery.':j.error||'REQUEST_FAILED')}
   const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
   try{
@@ -126,4 +126,24 @@ $('composer').onsubmit=async e=>{
  }catch(error){status(error.name==='AbortError'?'Stopped. Unfinished response was not saved.':error.message+' · Retry using the retained prompt.');if(answer&&!saved)answer.textContent+='\n\n[Incomplete — not confirmed saved]'}
  finally{$('key').value='';controller=null;controls();if(provider==='managed')providerState().catch(()=>{});if(saved&&current){try{const {conversation}=await api('/'+current);render(conversation);await list()}catch{status('Saved; refresh to reopen conversation.')}}}
 };
-(async()=>{try{await list();account=true;await loadOwnedSources().catch(()=>{});const aid=query.get('agent'),pid=query.get('project');await assets().catch(e=>{if(aid||pid)throw e;});if(aid||pid){const agent=assetAgents.find(a=>a.id===aid);if(aid&&!agent)throw Error('AGENT_NOT_FOUND');bindContext(agent?.project_id||pid,aid);status('Context selected. Send a message to start a new conversation.')}else status('Ready. Choose your provider and model.');controls();await providerState(true).catch(e=>providerStatus(e.message))}catch(e){$('signin').hidden=false;status(e.message==='LOGIN_REQUIRED'||e.message==='SESSION_EXPIRED'?'Sign in to use AI Chat.':'Chat unavailable: '+e.message)}})();
+// Authenticate first, then load independent workspace resources concurrently.
+// Optional history/tool failures must not make a valid account appear signed out.
+(async()=>{
+ try{
+  const user=await window.FoundryAccount.read();
+  if(!user){$('signin').hidden=false;status('Sign in to use AI Chat.');return}
+  account=true;$('signin').hidden=true;controls();status('Signed in. Loading workspace…');
+  const aid=query.get('agent'),pid=query.get('project');
+  void list().catch(()=>status('Signed in. Conversation history unavailable; refresh to retry.'));
+  void loadOwnedSources().catch(()=>{});
+  const context=assets();
+  if(aid||pid){await context;const agent=assetAgents.find(a=>a.id===aid);if(aid&&!agent)throw Error('AGENT_NOT_FOUND');bindContext(agent?.project_id||pid,aid);status('Context selected. Send a message to start a new conversation.')}
+  else{void context.catch(()=>{});status('Signed in. Choose your provider and model.')}
+  controls();
+  await providerState(true).catch(e=>providerStatus(e.name==='TimeoutError'?'Provider check timed out. Retry in model settings.':e.message));
+ }catch(e){
+  if(!account){$('signin').hidden=false;status(e.message==='RATE_LIMIT'?'Account check rate limited. Refresh to retry.':'Could not verify your account. Refresh to retry.')}
+  else status('Signed in. '+(e.name==='TimeoutError'?'Workspace context timed out. Refresh to retry.':e.message));
+  if(account)controls();
+ }
+})();

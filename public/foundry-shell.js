@@ -1,6 +1,10 @@
 /* Shared Foundry navigation and theme preferences. No external scripts or private data. */
 (()=>{
  'use strict';
+ // One in-flight session lookup shared by the header and Chat startup.
+ let sessionRequest;
+ function readSession(){if(!sessionRequest)sessionRequest=fetch('/api/me',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(10000)}).then(async r=>{if(r.status===401)return null;if(!r.ok)throw Error(r.status===429?'RATE_LIMIT':'SESSION_CHECK_FAILED');const d=await r.json();if(typeof d.account?.email!=='string'||!d.account.email)throw Error('SESSION_CHECK_FAILED');return d.account}).finally(()=>{sessionRequest=null});return sessionRequest}
+ window.FoundryAccount=Object.freeze({read:readSession});
  const root=document.documentElement,KEY='foundry-theme-v4',legacy='foundry-workspace-theme';
  const media=matchMedia('(prefers-color-scheme: light)');
  const get=()=>{try{if(localStorage.getItem(STYLE)==='nocturne'){localStorage.setItem(KEY,'light');localStorage.setItem(legacy,'light');localStorage.setItem(STYLE,'atelier');return 'light'}const t=localStorage.getItem(KEY)||localStorage.getItem(legacy);return ['light','dark','system','auto'].includes(t)?t:'light'}catch{return 'light'}};
@@ -59,7 +63,32 @@
   function controls(includeTheme){const wrap=document.createElement('div');wrap.className='fd-controls';const search=document.createElement('button');search.type='button';search.className='fd-icon-button';search.setAttribute('aria-label','Find pages and integrations');search.title='Search (Ctrl/⌘ K)';search.innerHTML=searchIcon;search.onclick=open;wrap.append(search);if(includeTheme){const theme=document.createElement('button');theme.type='button';theme.className='fd-icon-button';theme.dataset.fdTheme='';bindAppearance(theme);wrap.append(theme)}return wrap}
   const target=workspace?document.querySelector('.gw-top-actions'):document.querySelector('.foundry-nav .nav-actions,.jm-header,.fw-top-actions,.ds-top-actions,.chat-top-actions,.asset-top-actions,.wf-top-actions,.signin-top-actions');
   const bar=controls(!workspace);if(target)target.prepend(bar);else{bar.classList.add('fd-controls-floating');body.append(bar)}
-  const nav=document.querySelector('.foundry-nav #primary-nav');if(nav){const mobile=controls(true);mobile.classList.add('fd-mobile-tools');mobile.style.display='none';nav.append(mobile)}
+  // Every shared page gets an explicit account control, including pages with
+  // no existing header. Account state comes exclusively from the session API.
+  if(location.pathname!=='/signin'&&location.pathname!=='/signin.html'){
+   const publicHeader=target?.closest('.foundry-nav'),chatHeader=target?.closest('.chat-top'),header=publicHeader||chatHeader||target?.closest('header');
+   const account=document.createElement('div');account.className='fd-account';account.dataset.fdAccount='loading';
+   if(header)header.classList.add('fd-identity-header');
+   if(publicHeader||chatHeader)account.classList.add('fd-primary-account');
+   const signin=document.createElement('a');signin.className='fd-account-signin';signin.href='/signin?next=%2Fchat';signin.textContent='Sign in';
+   const signed=document.createElement('span');signed.className='fd-signed-label';signed.textContent='Signed in';signed.hidden=true;
+   const profile=document.createElement('a');profile.className='fd-account-profile';profile.href='/account.html';profile.hidden=true;
+   const avatar=document.createElement('span');avatar.className='fd-account-avatar';avatar.setAttribute('aria-hidden','true');
+   const name=document.createElement('span');name.className='fd-account-name';profile.append(avatar,name);
+   const logout=document.createElement('button');logout.type='button';logout.className='fd-direct-logout';logout.textContent='Sign out';logout.hidden=true;
+   const status=document.createElement('span');status.className='fd-account-status';status.setAttribute('role','status');status.textContent='Checking account…';
+   account.append(signin,signed,profile,logout,status);
+   if(header)header.append(account);else if(target)target.append(account);else{const fallback=document.createElement('header');fallback.className='fd-account-fallback';fallback.append(account);body.prepend(fallback)}
+   let revision=0;
+   function render(user){
+    account.dataset.fdAccount=user?'signed-in':'guest';signin.hidden=!!user;profile.hidden=!user;logout.hidden=!user;signed.hidden=!user;status.textContent='';
+    if(!user)return;const address=user.email,short=address.split('@')[0];avatar.textContent=(short[0]||'A').toUpperCase();name.textContent=short;profile.title='Signed in as '+address;profile.setAttribute('aria-label','Open profile for '+address);
+   }
+   async function refreshAccount(){const id=++revision;try{const user=await readSession();if(id===revision)render(user)}catch{if(id===revision){account.dataset.fdAccount='unknown';status.textContent='Account check unavailable';if(profile.hidden)signin.hidden=false}}}
+   logout.onclick=async()=>{logout.disabled=true;status.textContent='Signing out…';try{const r=await fetch('/api/auth/logout',{method:'POST',credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('LOGOUT_FAILED');location.assign('/signin?next=%2Fchat')}catch{status.textContent='Sign out failed. Retry.';logout.disabled=false}};
+   addEventListener('foundry:account-changed',refreshAccount);addEventListener('pageshow',e=>{if(e.persisted)refreshAccount()});refreshAccount();
+  }
+  const nav=document.querySelector('.foundry-nav #primary-nav');if(nav){const mobile=controls(true);mobile.classList.add('fd-mobile-tools');mobile.style.display='none';const workspaceLink=document.createElement('a');workspaceLink.href='/chat';workspaceLink.className='fd-mobile-workspace';workspaceLink.textContent='Open AI Workspace';mobile.append(workspaceLink);nav.append(mobile)}
   if(workspace){const toggle=document.getElementById('theme-toggle');if(toggle)bindAppearance(toggle)}
   apply(preference);
   addEventListener('storage',e=>{if(e.key===KEY||e.key===STYLE||e.key===null)apply(get())});

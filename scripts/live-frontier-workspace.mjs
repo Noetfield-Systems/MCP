@@ -29,5 +29,19 @@ try{
    }
   }
  }
+ // Real session, not a mocked /api/me result; check header without opening sidebar.
+ await page.setViewportSize({width:390,height:844});
+ for(const route of ['/','/chat','/workspace']){
+  await page.goto(base+route);const header=page.locator('header .fd-account[data-fd-account="signed-in"]');
+  await header.waitFor({state:'visible'});const trigger=header.locator('.fd-account-profile');assert.ok(await trigger.isVisible(),route+' account in header');
+  const bounds=await trigger.boundingBox();assert.ok(bounds&&bounds.x>=0&&bounds.x+bounds.width<=393,route+' account within viewport');
+  if(route==='/chat'){assert.ok(await header.locator('.fd-account-name').isVisible());assert.equal(await header.locator('.fd-signed-label').innerText(),'Signed in');assert.ok(await header.locator('.fd-direct-logout').isVisible());assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+3),'Chat mobile header overflow');}
+  assert.ok(await header.locator('.fd-account-name').isVisible());assert.ok(await header.locator('.fd-direct-logout').isVisible());
+  assert.equal(await trigger.getAttribute('href'),'/account.html');await trigger.click();await page.waitForURL('**/account.html');await page.locator('#account-content').waitFor({state:'visible'});
+ }
+ await page.goto(base+'/chat');await page.locator('.fd-direct-logout').waitFor({state:'visible'});await page.locator('.fd-direct-logout').click();
+ await page.waitForURL('**/signin?next=%2Fchat');assert.equal((await context.request.get(base+'/api/me')).status(),401);
+ assert.equal((await context.request.post(base+'/api/auth/login',{data:{email,password}})).status(),200);
+ console.log('MOBILE_HEADER_ACCOUNT_AND_SIGNOUT_PASS_SYNTHETIC_ACCOUNT_ONLY');
  assert.deepEqual(errors,[]);console.log('FRONTIER_AUTHENTICATED_DRAFT_REVOKE_READBACK_RESPONSIVE_PASS_SYNTHETIC_ACCOUNT_ONLY');
 }finally{if(registered){assert.equal((await context.request.delete(base+'/api/account',{data:{password}})).status(),200);console.log('FRONTIER_TEMPORARY_ACCOUNT_DELETED')}await browser.close()}
