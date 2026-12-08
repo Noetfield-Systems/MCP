@@ -95,7 +95,7 @@ function renderPlanReview(node,review){if(!review)return;const details=document.
 function render(c){if(c)bindContext(c.project_id,c.agent_id);else bindContext(null,null);conversationSnapshot=c||null;current=c?.id||null;$('title').textContent=c?.title||'New conversation';$('messages').replaceChildren();if(!c?.messages?.length)$('messages').append($('chat-welcome-template').content.cloneNode(true));for(const m of c?.messages||[]){for(const r of m.tools||[])renderTool(r);if(m.context?.retrieval?.references?.length){const n=document.createElement('small');n.textContent=(m.context.retrieval.mode==='keyword_ranked'?'Retrieved project references: ':'Recent project references: ')+m.context.retrieval.references.map(x=>x.name+' (offset '+x.offset+')').join('; ');$('messages').append(n);}const node=append(m.role,m.content,[m.mode==='plan'?'Plan':null,m.model].filter(Boolean).join(' · '));if(m.role==='assistant'){renderMessageText(node,m.content);renderPlanReview(node,m.planning_review);}addMessageActions(node,m);}controls();$('messages').scrollTop=$('messages').scrollHeight}
 async function list(){const serial=++loadSerial;const r=await api('?'+new URLSearchParams({q:$('search').value}));if(serial!==loadSerial)return;$('history').replaceChildren();for(const c of r.conversations){const b=document.createElement('button');b.type='button';b.textContent=c.title;b.setAttribute('aria-current',String(c.id===current));b.onclick=()=>open(c.id).catch(e=>status(e.message));$('history').append(b)}controls()}
 async function open(id){if(controller)return;const {conversation}=await api('/'+id);render(conversation);if(compactScreen.matches)setSidebar(false);status('Conversation loaded.');void list().catch(()=>{});void providerState(true).catch(e=>providerStatus(e.message))}
-async function create(){const {conversation}=await api('','POST',{project_id:selectedProject?.id||null,agent_id:selectedAgent?.id||null});render(conversation);await list();return conversation.id}
+async function create(){const {conversation}=await api('','POST',{project_id:selectedProject?.id||null,agent_id:selectedAgent?.id||null});render(conversation);void list().catch(()=>{});return conversation.id}
 $('new').onclick=()=>create().then(()=>{if(compactScreen.matches)setSidebar(false);$('prompt').focus();status('New conversation.');}).catch(e=>status(e.message));
 let searchTimer;$('search').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>list().catch(e=>status(e.message)),250)};
 $('rename').onclick=async()=>{const title=window.prompt('Rename conversation',$('title').textContent);if(!title)return;try{await api('/'+current,'PATCH',{title});await open(current)}catch(e){status(e.message)}};
@@ -115,7 +115,7 @@ $('composer').onsubmit=async e=>{
  controller=new AbortController();controls();let saved=false,answer=null;
  try{
   if(!current)await create();$('messages').querySelector('.chat-welcome')?.remove();controls();append('user',prompt);answer=append('assistant','',mode==='plan'?'Plan · '+model:model);status(mode==='plan'?'Inspecting selected context…':'Connecting to provider…');
-  const response=await fetch(base+'/'+current+'/turn',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({provider,model,...(key?{key}:{}),prompt,source,mode})});
+  const response=await fetch(base+'/'+current+'/turn',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},signal:AbortSignal.any([controller.signal,AbortSignal.timeout(100000)]),body:JSON.stringify({provider,model,...(key?{key}:{}),prompt,source,mode})});
   if(!response.ok){const j=await response.json().catch(()=>({}));if(provider==='managed'&&j.error==='MANAGED_DAILY_LIMIT'){const message=managedLimitMessage(j.quota);providerStatus(message);throw Error(message)}throw Error(provider==='managed'&&['PROVIDER_HTTP_401','PROVIDER_HTTP_403','TOOL_MODEL_HTTP_401','TOOL_MODEL_HTTP_403'].includes(j.error)?'Foundry AI authorization rejected by provider. Choose a connected provider or retry after operator recovery.':j.error||'REQUEST_FAILED')}
   const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
   try{
@@ -144,6 +144,6 @@ $('composer').onsubmit=async e=>{
  }catch(e){
   if(!account){$('signin').hidden=false;status(e.message==='RATE_LIMIT'?'Account check rate limited. Refresh to retry.':'Could not verify your account. Refresh to retry.')}
   else status('Signed in. '+(e.name==='TimeoutError'?'Workspace context timed out. Refresh to retry.':e.message));
-  controls();
+  if(account)controls();
  }
 })();
