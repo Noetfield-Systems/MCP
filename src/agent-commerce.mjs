@@ -47,6 +47,9 @@ export function commercialDiscoveryText(){
  '- [Connect]('+root+'/connect): client setup.',
  '- [Commercial catalog]('+root+'/api/agent-commerce): current machine-readable offers.',
  '- [Privacy]('+root+'/privacy): privacy information.',
+ '- [Full technical discovery]('+root+'/llms-full.txt): detailed technical and commercial routes.',
+ '- [MCP server metadata]('+root+'/server.json): official remote connection metadata.',
+ '- [Service status]('+root+'/api/status): current capability and configuration signals.',
  '', '## Commercial offers'];
  for(const offer of catalog.commerce_offers){
   out.push('- ['+offer.name+']('+offer.details+'): '+(offer.currency_options?offer.currency_options.map(o=>o.currency+' '+(o.price_minor/100).toFixed(2)+' — '+o.purchase.url).join('; '):(offer.price_from_minor?offer.currency+' '+(offer.price_from_minor/100).toFixed(2)+'+ — ':'')+'written scope and quote — '+offer.purchase.url));
