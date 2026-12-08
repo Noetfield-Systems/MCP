@@ -75,3 +75,21 @@ test('Shopify USD diagnostic never advertises the legacy USD 490 checkout',()=>{
  assert.ok(!html.includes('https://buy.stripe.com/28E9AU6v6ci84ie7iY1Nu0k'));
  for(const [problem,amount] of [['shopify_token_migration',149500],['shopify_production_migration',299500],['shopify_multi_app_migration',750000]]){const r=recommendOffer({commerce_problem:problem,currency:'USD'});assert.equal(r.offer.price_from_minor,amount);assert.equal(r.purchase_kind,'request_scope');}
 });
+
+
+test('commercial service categories reuse existing offers and public routes',()=>{
+ const catalog=commercialOffers();
+ const ids=new Set([...catalog.offers,...catalog.commerce_offers].map(o=>o.id));
+ assert.deepEqual(catalog.service_categories.map(x=>x.id),['readiness-audit','fix-and-ship']);
+ const html=readFileSync(new URL('../public/solutions.html',import.meta.url),'utf8');
+ for(const category of catalog.service_categories){
+  assert.ok(category.offer_ids.length>0);
+  for(const id of category.offer_ids)assert.ok(ids.has(id),id);
+  assert.match(category.scope_url,/^https:\/\/mcp\.noetfield\.com\//);
+  assert.ok(commercialDiscoveryText().includes(category.name));
+ }
+ assert.ok(html.includes('id="service-paths"'));
+ assert.ok(html.includes('READINESS AUDIT'));
+ assert.ok(html.includes('FIX &amp; SHIP'));
+ assert.equal(catalog.payment_collected,false);
+});
