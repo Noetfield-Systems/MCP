@@ -209,7 +209,10 @@ app.post('/api/auth/login',async(req,res)=>{
  if(typeof password!=='string')return authResult(req,res,400,{error:'INVALID_LOGIN'});
  const {rows}=await q('SELECT * FROM accounts WHERE email=$1',[email]);
  if(!rows.length||!passwordMatches(password,rows[0].password_hash))return authResult(req,res,401,{error:'INVALID_LOGIN'});
- const sid=token();await q("INSERT INTO sessions(token_hash,account_id,expires_at) VALUES($1,$2,now()+interval '14 days')",[sha(sid),rows[0].id]);
+ // Serialize password login with Google recovery; an old password must
+ // never create a new session after the account's credential is replaced.
+ const sid=token();const session=await q("INSERT INTO sessions(token_hash,account_id,expires_at) SELECT $1,id,now()+interval '14 days' FROM accounts WHERE id=$2 AND password_hash=$3 FOR UPDATE",[sha(sid),rows[0].id,rows[0].password_hash]);
+ if(!session.rowCount)return authResult(req,res,401,{error:'INVALID_LOGIN'});
  cookie(res,sid);authResult(req,res,200,{account:{id:rows[0].id,email,plan:rows[0].plan}});
 });
 app.post('/api/auth/logout',async(req,res)=>{

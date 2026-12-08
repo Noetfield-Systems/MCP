@@ -84,6 +84,29 @@ export function canUseExistingGoogleAccount(name,identity,existing,prior){
  // not reassign; Workspace/third-party addresses may change owners.
  return name==='google'&&identity.authoritativeEmail===true&&identity.email.endsWith('@gmail.com')&&!!existing?.email_verified_at&&(!prior||prior.subject===identity.subject);
 }
+// A trusted Google identity may reclaim a previously unverified, unused
+// signup. Never inherit another person's credentials, resources or memberships.
+// The caller holds the account row FOR UPDATE, blocking FK-backed inserts.
+export async function recoverUnusedGoogleAccount(db,name,identity,existing,prior){
+ if(name!=='google'||identity.authoritativeEmail!==true||existing.email_verified_at||prior||existing.plan!=='free'||existing.stripe_customer_id||typeof existing.password_hash!=='string'||existing.password_hash==='SOCIAL_ONLY')return false;
+ // Check every account foreign key, including future tables. Signup telemetry
+ // and an unused referral link are not credentials or customer resources.
+ const refs=(await db.query(`SELECT n.nspname AS schema_name,t.relname AS table_name,a.attname AS column_name
+  FROM pg_constraint c JOIN pg_class t ON t.oid=c.conrelid JOIN pg_namespace n ON n.oid=t.relnamespace
+  JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=ANY(c.conkey)
+  WHERE c.contype='f' AND c.confrelid='public.accounts'::regclass`)).rows;
+ const excluded=new Set(['public.activation_events.account_id','public.growth_links.owner_id']);
+ const identifiers=x=>'"'+String(x).replaceAll('"','""')+'"';
+ const guarded=refs.filter(r=>!excluded.has(r.schema_name+'.'+r.table_name+'.'+r.column_name));
+ if(!guarded.length)return false; // missing schema evidence is not an empty account
+ const predicates=guarded.map(r=>'SELECT 1 FROM '+identifiers(r.schema_name)+'.'+identifiers(r.table_name)+' WHERE '+identifiers(r.column_name)+'=$1');
+ const result=await db.query('SELECT 1 FROM ('+predicates.join(' UNION ALL ')+') AS account_resources LIMIT 1',[existing.id]);
+ if(result.rowCount)return false;
+ // No prior login method/session/entitlement/resource remains. Disable the
+ // unverified password atomically, before linking Google or issuing a session.
+ const updated=await db.query("UPDATE accounts SET password_hash='SOCIAL_ONLY',email_verified_at=now() WHERE id=$1 AND email_verified_at IS NULL AND password_hash=$2",[existing.id,existing.password_hash]);
+ return updated.rowCount===1;
+}
 export async function resolveAccount(name,identity,flow,req,{connect=()=>pool.connect(),activation=recordActivation}={}){
 
  const current=flow.account_id?await sessionAccount(req):null;
@@ -98,10 +121,10 @@ export async function resolveAccount(name,identity,flow,req,{connect=()=>pool.co
  // An authoritative Google identity can enter a previously verified account
  // without a GitHub or password prerequisite. Never attach to unverified accounts
  // or replace an existing Google subject (including recycled Workspace addresses).
- const existing=(await db.query('SELECT id,email_verified_at FROM accounts WHERE email=$1 FOR UPDATE',[identity.email])).rows[0];
+ const existing=(await db.query('SELECT id,email_verified_at,password_hash,plan,stripe_customer_id FROM accounts WHERE email=$1 FOR UPDATE',[identity.email])).rows[0];
  if(existing){
   const prior=(await db.query('SELECT subject FROM account_identities WHERE provider=$1 AND account_id=$2',[name,existing.id])).rows[0];
-  if(!canUseExistingGoogleAccount(name,identity,existing,prior))throw Error('SIGN_IN_TO_LINK');
+  if(!canUseExistingGoogleAccount(name,identity,existing,prior)&&!await recoverUnusedGoogleAccount(db,name,identity,existing,prior))throw Error('SIGN_IN_TO_LINK');
   accountId=existing.id;
  }else{accountId=randomUUID();await db.query('INSERT INTO accounts(id,email,password_hash,email_verified_at) VALUES($1,$2,$3,now())',[accountId,identity.email,'SOCIAL_ONLY']);created=true}
  await db.query('INSERT INTO account_identities(provider,subject,account_id) VALUES($1,$2,$3) ON CONFLICT(provider,subject) DO NOTHING',[name,identity.subject,accountId]);
