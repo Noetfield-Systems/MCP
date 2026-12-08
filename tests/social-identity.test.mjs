@@ -1,4 +1,5 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {safeReturn,pkceChallenge,verifiedIdentity,providerConfig,legacyCallbackForward,destination} from '../src/social-identity.mjs';
+import {createHash} from 'node:crypto';
+import test from 'node:test';import assert from 'node:assert/strict';import {safeReturn,pkceChallenge,verifiedIdentity,providerConfig,legacyCallbackForward,destination,canUseExistingGoogleAccount,resolveAccount,providerFailure} from '../src/social-identity.mjs';
 test('identity redirects stay within allowed product journeys',()=>{for(const v of ['//evil.example','https://evil.example','/\\evil.example','/api/keys','javascript:alert(1)'])assert.equal(safeReturn(v),'/#studio');assert.equal(safeReturn('/judgeme.html?x=1'),'/judgeme.html');assert.equal(safeReturn('/oauth/authorize?state=abc'),'/oauth/authorize?state=abc')});
 test('PKCE uses RFC 7636 S256 vector',()=>assert.equal(pkceChallenge('dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk'),'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM'));
 test('Google and GitHub require verified identity and stable subject',()=>{assert.deepEqual(verifiedIdentity('google',{sub:'123',email:'Person@example.com',email_verified:true}),{subject:'123',email:'person@example.com'});assert.throws(()=>verifiedIdentity('google',{sub:'123',email:'x@example.com',email_verified:false}));assert.deepEqual(verifiedIdentity('github',{id:123},[{email:'x@example.com',verified:true,primary:true}]),{subject:'123',email:'x@example.com'});assert.throws(()=>verifiedIdentity('github',{id:123},[{email:'x@example.com',verified:false,primary:true}]));assert.equal(providerConfig('constructor'),null)});
@@ -27,4 +28,35 @@ test('failed social login keeps workspace continuation and visible error on sign
  assert.equal(destination('/#studio','SIGN_IN_TO_LINK'),'/signin?next=%2Fchat&auth_error=SIGN_IN_TO_LINK');
  assert.equal(destination('/#studio'),'/#studio');
  assert.equal(destination('/account.html','IDENTITY_ALREADY_LINKED'),'/account.html?auth_error=IDENTITY_ALREADY_LINKED');
+});
+
+test('standalone Google login creates a new account and persists its session without GitHub or a password',async()=>{
+ const identity=verifiedIdentity('google',{sub:'google-123',email:'new-user@gmail.com',email_verified:true});
+ let id,session,linked;const queries=[];
+ const db={async query(sql,args=[]){queries.push(sql);
+  if(sql.startsWith('SELECT account_id FROM account_identities'))return {rows:linked?[{account_id:linked}]:[]};
+  if(sql.startsWith('SELECT id,email_verified_at'))return {rows:[]};
+  if(sql.startsWith('INSERT INTO accounts')){id=args[0];assert.equal(args[1],identity.email);assert.equal(args[2],'SOCIAL_ONLY');}
+  if(sql.startsWith('INSERT INTO account_identities')){assert.equal(args[0],'google');assert.equal(args[1],identity.subject);linked=args[2];}
+  if(sql.startsWith('INSERT INTO sessions')){assert.equal(args[1],id);session=args[0];}
+  return {rows:[]};},release(){}};
+ const sid=await resolveAccount('google',identity,{},null,{connect:async()=>db,activation:async()=>{}});
+ assert.ok(sid&&session&&id&&linked===id);assert.ok(queries.includes('COMMIT'));assert.equal(session,createHash('sha256').update(sid).digest('hex'));
+});
+test('Google-only login safely reuses a verified Gmail account but never overwrites another Google subject',()=>{
+ const identity=verifiedIdentity('google',{sub:'123',email:'existing@gmail.com',email_verified:true});
+ const existing={id:'a',email_verified_at:new Date()};
+ assert.equal(canUseExistingGoogleAccount('google',identity,existing,null),true);
+ assert.equal(canUseExistingGoogleAccount('google',identity,existing,{subject:'123'}),true);
+ assert.equal(canUseExistingGoogleAccount('google',identity,existing,{subject:'other'}),false);
+ assert.equal(canUseExistingGoogleAccount('google',identity,{id:'a',email_verified_at:null},null),false);
+ assert.equal(canUseExistingGoogleAccount('github',identity,existing,null),false);
+ for(const profile of [{sub:'123',email:'a@example.com',email_verified:true},{sub:'123',email:'a@example.com',email_verified:true,hd:'example.com'}])assert.equal(canUseExistingGoogleAccount('google',verifiedIdentity('google',profile),existing,null),false);
+});
+test('provider configuration errors are distinct from an expired authorization code',()=>{
+ assert.equal(providerFailure('invalid_client'),'OAUTH_CLIENT_CONFIGURATION');
+ assert.equal(providerFailure('redirect_uri_mismatch'),'OAUTH_CALLBACK_CONFIGURATION');
+ assert.equal(providerFailure('invalid_grant'),'OAUTH_CODE_REJECTED');
+ assert.equal(providerFailure('org_internal'),'OAUTH_ACCESS_RESTRICTED');
+ assert.equal(providerFailure('__proto__'),'PROVIDER_REQUEST_FAILED');
 });
