@@ -97,11 +97,11 @@ export async function recoverUnusedGoogleAccount(db,name,identity,existing,prior
   WHERE c.contype='f' AND c.confrelid='public.accounts'::regclass`)).rows;
  const excluded=new Set(['public.activation_events.account_id','public.growth_links.owner_id']);
  const identifiers=x=>'"'+String(x).replaceAll('"','""')+'"';
- for(const r of refs){
-  if(excluded.has(r.schema_name+'.'+r.table_name+'.'+r.column_name))continue;
-  const result=await db.query('SELECT 1 FROM '+identifiers(r.schema_name)+'.'+identifiers(r.table_name)+' WHERE '+identifiers(r.column_name)+'=$1 LIMIT 1',[existing.id]);
-  if(result.rowCount)return false;
- }
+ const guarded=refs.filter(r=>!excluded.has(r.schema_name+'.'+r.table_name+'.'+r.column_name));
+ if(!guarded.length)return false; // missing schema evidence is not an empty account
+ const predicates=guarded.map(r=>'SELECT 1 FROM '+identifiers(r.schema_name)+'.'+identifiers(r.table_name)+' WHERE '+identifiers(r.column_name)+'=$1');
+ const result=await db.query('SELECT 1 FROM ('+predicates.join(' UNION ALL ')+') AS account_resources LIMIT 1',[existing.id]);
+ if(result.rowCount)return false;
  // No prior login method/session/entitlement/resource remains. Disable the
  // unverified password atomically, before linking Google or issuing a session.
  const updated=await db.query("UPDATE accounts SET password_hash='SOCIAL_ONLY',email_verified_at=now() WHERE id=$1 AND email_verified_at IS NULL AND password_hash=$2",[existing.id,existing.password_hash]);
