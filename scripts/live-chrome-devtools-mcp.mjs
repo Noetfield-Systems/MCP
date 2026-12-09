@@ -9,10 +9,7 @@ const packageArgs = ['--yes', '--package=chrome-devtools-mcp@1.15.0', 'chrome-de
 
 function run(args, label) {
   const result = spawnSync('npx', [...packageArgs, ...args], {
-    encoding: 'utf8',
-    env,
-    timeout: 150_000,
-    maxBuffer: 8 * 1024 * 1024
+    encoding: 'utf8', env, timeout: 150_000, maxBuffer: 8 * 1024 * 1024
   });
   const output = `${result.stdout || ''}\n${result.stderr || ''}`;
   if (result.error) throw result.error;
@@ -20,11 +17,12 @@ function run(args, label) {
   return output;
 }
 
-function findPageId(output) {
+export function findPageId(output) {
   const patterns = [
     /"pageId"\s*:\s*(\d+)/i,
     /"page_id"\s*:\s*(\d+)/i,
     /page\s*id\s*[:#]?\s*(\d+)/i,
+    /\bID\s*[:=]\s*(\d+)/i,
     /(?:^|[|\s])(\d+)\s+https?:\/\/example\.com(?:\/|\b)/im
   ];
   for (const pattern of patterns) {
@@ -32,7 +30,10 @@ function findPageId(output) {
     if (match) return Number(match[1]);
   }
   try {
-    const value = JSON.parse(output);
+    const first = output.indexOf('{');
+    const last = output.lastIndexOf('}');
+    if (first < 0 || last <= first) return null;
+    const value = JSON.parse(output.slice(first, last + 1));
     const visit = node => {
       if (!node || typeof node !== 'object') return null;
       if (!Array.isArray(node) && typeof node.url === 'string' &&
@@ -55,9 +56,9 @@ try {
   run(['start', '--headless', '--isolated', '--no-usage-statistics',
     '--no-performance-crux', '--redact-network-headers'], 'Chrome DevTools daemon start');
   started = true;
-  run(['new_page', 'https://example.com', '--output-format=json'], 'open fixture page');
+  const opened = run(['new_page', 'https://example.com', '--output-format=json'], 'open fixture page');
   const pages = run(['list_pages', '--output-format=json'], 'list pages');
-  const pageId = findPageId(pages);
+  const pageId = findPageId(opened) ?? findPageId(pages);
   assert.ok(Number.isInteger(pageId), `Could not identify example.com page ID:\n${pages.slice(-5000)}`);
 
   const snapshot = run(['take_snapshot', String(pageId), '--output-format=json'], 'DOM snapshot');
@@ -67,10 +68,8 @@ try {
   assert.match(network, /example\.com/i, 'network inspection contains the fixture origin');
 
   process.stdout.write(JSON.stringify({
-    status: 'PASS',
-    server: 'chrome-devtools-mcp@1.15.0',
-    session: 'isolated-ci-session',
-    page: 'https://example.com',
+    status: 'PASS', server: 'chrome-devtools-mcp@1.15.0',
+    session: 'isolated-ci-session', page: 'https://example.com',
     checks: ['daemon_start', 'new_page', 'list_pages', 'take_snapshot', 'list_network_requests']
   }, null, 2) + '\n');
 } finally {
