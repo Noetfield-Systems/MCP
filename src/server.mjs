@@ -186,7 +186,7 @@ app.use('/api',enforceOrigin);
 app.use('/api/chat',nativeChatRouter());
 app.use('/api/workspace-assets',workspaceAssetsRouter());
 app.use('/api/auth',express.urlencoded({extended:false,limit:'8kb'}));
-app.use(socialIdentityRouter({passkey:()=>!!passkeyOrigin(),email:()=>!!emailConfig()}));
+app.use(socialIdentityRouter({passkey:req=>!!passkeyOrigin(req.hostname),email:()=>!!emailConfig()}));
 app.use(passkeyRouter());
 app.use(emailIdentityRouter());
 const nativeForm=req=>!!req.is('application/x-www-form-urlencoded');
