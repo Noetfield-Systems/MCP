@@ -90,6 +90,7 @@ Both existing artifacts are preserved. Updating application code or website copy
 - [System architecture](docs/ARCHITECTURE.md)
 - [OAuth connections](docs/OAUTH-CONNECTIONS.md)
 - [MCP Apps](docs/MCP-APPS.md)
+- [Chrome DevTools MCP — local live browser-session debugging](docs/CHROME-DEVTOOLS-MCP.md)
 - [Official MCP provider compatibility](docs/OFFICIAL-MCP-CONNECTIVITY.md)
 - [Public catalog and TDQS reconciliation](docs/TDQS-CATALOG-RECONCILIATION.md)
 - [Host compatibility and acceptance](docs/HOST-COMPATIBILITY-ACCEPTANCE.md)
@@ -104,8 +105,12 @@ Requirements: Node.js 22 or newer and the environment variables required by the 
 npm install
 npm test
 npm run check
+npm run chrome:devtools-config
+npm run chrome:devtools-e2e
 npm run dev
 ```
+
+`npm run chrome:devtools-config` prints a local coding-agent configuration for Chrome DevTools MCP (Chrome 144+ auto-connect by default). `npm run chrome:devtools-e2e` exercises the pinned upstream server against an isolated browser. The live-session consent flow is deliberately manual; see [the Chrome DevTools MCP guide](docs/CHROME-DEVTOOLS-MCP.md).
 
 `npm run dev` starts the application server in watch mode. Production data migrations and deployment are separate operator actions; do not run production cutover scripts against a live database as a local development shortcut.
 

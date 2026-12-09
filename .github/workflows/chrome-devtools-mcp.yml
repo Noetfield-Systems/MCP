@@ -1,0 +1,46 @@
+name: Chrome DevTools MCP Integration
+on:
+  pull_request:
+    paths:
+      - "scripts/chrome-devtools-mcp-config.mjs"
+      - "scripts/live-chrome-devtools-mcp.mjs"
+      - "tests/chrome-devtools-mcp.test.mjs"
+      - "examples/chrome-devtools-mcp.json"
+      - "docs/CHROME-DEVTOOLS-MCP.md"
+      - ".github/workflows/chrome-devtools-mcp.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/chrome-devtools-mcp-config.mjs"
+      - "scripts/live-chrome-devtools-mcp.mjs"
+      - "tests/chrome-devtools-mcp.test.mjs"
+      - "examples/chrome-devtools-mcp.json"
+      - "docs/CHROME-DEVTOOLS-MCP.md"
+      - ".github/workflows/chrome-devtools-mcp.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  config-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test configuration and loopback security policy
+        run: node --test tests/chrome-devtools-mcp.test.mjs
+      - name: Verify generated JSON
+        run: |
+          node scripts/chrome-devtools-mcp-config.mjs > /tmp/chrome-devtools-mcp.json
+          node -e "const c=require('/tmp/chrome-devtools-mcp.json');const s=c.mcpServers['chrome-devtools'];if(!s.args.includes('--autoConnect')||!s.args.includes('--no-usage-statistics')||!s.args.includes('--no-performance-crux'))process.exit(1)"
+  isolated-browser-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Exercise official Chrome DevTools MCP server against a real isolated browser
+        run: node scripts/live-chrome-devtools-mcp.mjs
