@@ -99,9 +99,10 @@ async function openapiPayload(form){
 }
 function renderOpenapiPreview(x){
  const box=$('#openapi-preview');if(!box)return;
- if(!x.tools?.length){box.textContent='No supported GET operations. Write methods are not imported.';return;}
- box.innerHTML='<div class="openapi-preview-heading"><strong>'+x.found+' supported GET operation(s)</strong><small>'+x.available+' tool slots available · preview only</small></div><div class="openapi-preview-list">'+
- x.tools.map(t=>'<div class="openapi-preview-row"><div><b>'+esc(t.name)+'</b><small>'+esc(t.description)+'</small><code>'+esc(t.url)+'</code></div><span>GET</span></div>').join('')+'</div>';
+ const tools=[...(x.tools||[]).map(t=>({...t,method:'GET'})),...(x.write_candidates||[])];
+ if(!tools.length){box.textContent='No supported operations found.';return;}
+ box.innerHTML='<div class="openapi-preview-heading"><strong>'+x.found+' GET operations · '+(x.write_candidates||[]).length+' write candidates</strong><small>'+x.available+' tool slots available · preview only</small></div><div class="openapi-preview-list">'+
+ tools.map(t=>'<div class="openapi-preview-row"><div><b>'+esc(t.name)+'</b><small>'+esc(t.description)+'</small><code>'+esc(t.url)+'</code><small>'+esc(t.method==='GET'?'Read operation':'Write: explicit selection and readback policy required')+'</small></div><span>'+esc(t.method)+'</span></div>').join('')+'</div>';
 }
 async function loadActivation(){
  if(!state.user)return;
@@ -147,14 +148,14 @@ function renderDetail(){
    </form>`);
  }
  if(state.tab==='add tool')pane.innerHTML=`<div class="inner-title"><h4>Register an operation</h4><p>GET supports declared path/query parameters. Private POST, PUT, PATCH and DELETE support declared primitive JSON body parameters and a separate readback policy. Use the existing upstream credential and explicit operation grant before execution.</p></div><form id="tool-form" class="tool-form"><label>Tool name<input required name="name" placeholder="get_products" pattern="[a-z][a-z0-9_]{1,59}"></label><label>What does the tool do?<input required name="description" placeholder="List products from the inventory API"></label><label>HTTP method<select class="input" name="method"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option></select></label><label>HTTPS URL<input required name="url" type="url" placeholder="https://api.example.com/products"></label><label>Parameters JSON<textarea name="params" spellcheck="false" placeholder='[{"name":"category","in":"query","type":"string","required":false}]'>[]</textarea></label><label>Write policy JSON (required for write operations)<textarea name="write_policy" spellcheck="false" placeholder='{"side_effect":"internal_write","idempotency":"required","readback_url":"https://api.example.com/products/1/status","readback_pointer":"/updated","expected_value":true}'></textarea><small>Use a fixed same-host readback URL and either an expected value or required body argument. DELETE needs a distinct readback URL.</small></label><button class="btn btn-primary btn-small">Save tool</button></form>`;
- if(state.tab==='import openapi')pane.innerHTML=`<div class="inner-title"><h4>OpenAPI Import Studio</h4><p>Import read-only GET operations from OpenAPI 3.x or Swagger 2. Preview the exact tool names and endpoints before changing your server.</p></div>
+ if(state.tab==='import openapi')pane.innerHTML=`<div class="inner-title"><h4>OpenAPI Import Studio</h4><p>Import GET operations from OpenAPI 3.x or Swagger 2. Preview compatible fixed-target POST, PUT, PATCH and DELETE candidates. Select writes explicitly and provide their readback policies.</p></div>
 <form id="import-form" class="tool-form openapi-wizard">
 <label>Public upstream API base URL<input required type="url" name="baseUrl" placeholder="https://api.example.com"></label>
 <div class="import-source-grid">
 <label>Paste JSON or YAML<textarea name="document" style="min-height:175px" spellcheck="false" placeholder="openapi: 3.1.0&#10;info:&#10;  title: My API&#10;  version: 1.0.0&#10;paths:&#10;  /items:&#10;    get:&#10;      operationId: list_items"></textarea><button type="button" class="btn btn-outline btn-small import-sample-btn" id="load-openapi-example">Load a real YAML example</button></label>
 <label>Upload specification file<input type="file" name="spec_file" accept=".json,.yaml,.yml,application/json,text/yaml"><small>Max 256 KiB. Uploaded file takes priority over pasted text.</small></label>
 <label>Or fetch public HTTPS spec URL<input type="url" name="spec_url" placeholder="https://example.com/openapi.yaml"><small>Used if no file or pasted text. Private hosts and redirects are blocked.</small></label>
-</div><div class="import-actions"><button type="button" class="btn btn-outline btn-small" id="preview-openapi">Preview tools</button><button type="submit" class="btn btn-primary btn-small">Import GET operations</button></div>
+</div><label>Selected tool names (optional, comma-separated)<input name="selected_tools" placeholder="get_products, update_product"><small>Leave empty to import available GET operations; write candidates require an explicit policy below.</small></label><label>Write policies by operation name (optional JSON)<textarea name="write_policies" spellcheck="false" placeholder='{"update_product":{"side_effect":"internal_write","idempotency":"required","readback_url":"https://api.example.com/products/1","readback_pointer":"/name","expected_arg":"name"}}'></textarea><small>Only named compatible writes with valid policies are imported into the draft.</small></label><div class="import-actions"><button type="button" class="btn btn-outline btn-small" id="preview-openapi">Preview tools</button><button type="submit" class="btn btn-primary btn-small">Import selected operations</button></div>
 <div id="openapi-preview" class="openapi-preview" role="status" aria-live="polite">Preview is read-only. Nothing is imported until you choose Import.</div>
 </form>`;
  if(state.tab==='test'){
@@ -237,7 +238,7 @@ document.addEventListener('click',async e=>{
    const form=$('#import-form');if(!form?.reportValidity())return;
    b.disabled=true;const target=$('#openapi-preview');target.textContent='Validating specification…';
    try{const payload=await openapiPayload(form);
-    const result=await request('POST','/api/servers/'+state.selected+'/preview-openapi',payload);
+    const result=await request('POST','/api/servers/'+state.selected+'/preview-openapi',{...payload,include_write_candidates:true});
     renderOpenapiPreview(result);
    }catch(error){target.textContent='Preview failed: '+error.message;}
    finally{b.disabled=false;}
@@ -353,7 +354,7 @@ document.addEventListener('submit',async e=>{
     await request('PATCH','/api/servers/'+state.selected,{name:value('name'),description:value('description')});
     await loadServers();await loadCatalog();feedback('Server details saved');
  }
- if(f.id==='import-form'){const payload=await openapiPayload(f);const x=await request('POST','/api/servers/'+state.selected+'/import-openapi',payload);state.tab='overview';await loadServers();feedback(x.added+' GET tool(s) imported from '+x.found+' supported operations; '+x.skipped+' skipped');}
+ if(f.id==='import-form'){const payload=await openapiPayload(f);const selected=value('selected_tools').split(',').map(x=>x.trim()).filter(Boolean);const policies=value('write_policies').trim();if(selected.length)payload.selected_tool_names=selected;if(policies)payload.write_policies=JSON.parse(policies);const x=await request('POST','/api/servers/'+state.selected+'/import-openapi',payload);state.tab='overview';await loadServers();feedback(x.added+' operation(s) imported from '+x.found+' supported operations; '+x.skipped+' skipped');}
  if(f.id==='test-form'){const args=JSON.parse(value('args')||'{}');const tool=value('tool');const result=$('#test-result');result.classList.remove('hidden');result.textContent='Executing against source…';try{const x=await request('POST','/api/tools/'+tool+'/test',{args});result.textContent=JSON.stringify(x,null,2);await loadActivation();}catch(err){result.textContent='Test failed: '+err.message;}}
  }catch(err){if(f.id==='auth-form')$('#auth-feedback').textContent=err.message;else if(f.id==='pilot-form'){const result=$('#pilot-result');result.classList.remove('success');result.classList.add('error');result.textContent='Request not saved: '+err.message;}else feedback(err.message);}finally{if(button)button.disabled=false;}
 });
