@@ -51,6 +51,7 @@ export async function openRemote(endpoint,token,signal){
   let cursor,tools=[],seen=new Set();
   for(let i=0;i<3;i++){const page=await client.listTools(cursor?{cursor}:undefined);tools.push(...page.tools);cursor=page.nextCursor;if(!cursor)break;if(seen.has(cursor))throw Error('EXTERNAL_CURSOR_LOOP');seen.add(cursor)}
   if(cursor)throw Error('EXTERNAL_CATALOG_TOO_LARGE');
+  if(token&&[token,encodeURIComponent(token),JSON.stringify(token).slice(1,-1)].some(secret=>JSON.stringify(tools).includes(secret)))throw Error('EXTERNAL_CATALOG_CONTAINS_CREDENTIAL');
   return {tools:externalCatalog(tools),run:async(name,args)=>{
    const result=await client.callTool({name,arguments:args});
    // Remote data is untrusted. Never persist or return an echoed credential.
