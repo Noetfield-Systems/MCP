@@ -173,8 +173,8 @@ try{
     const context7Discovery=await post('/api/workflows/discover',{source:context7.source});
     assert.deepEqual(context7Discovery.tools.map(t=>t.name),['resolve-library-id']);
     const context7Workflow=(await post('/api/workflows',{name:'Context7 public provider acceptance',nodes:[
-     {id:'input',type:'input',label:'Research query',value:{libraryName:'Next.js',query:'App Router route handlers'}},
-     {id:'read',type:'mcp_read',label:'Resolve documentation library',source:context7.source,tool:'resolve-library-id',args:{$ref:'input'}},
+     {id:'input',type:'input',label:'Research query',value:{}},
+     {id:'read',type:'mcp_read',label:'Resolve documentation library',source:context7.source,tool:'resolve-library-id',args:{libraryName:'Next.js',query:'App Router route handlers'}},
      {id:'output',type:'output',label:'Provider result',value:{$ref:'read'}}
     ]})).workflow;
     const context7Response=await fetch(base+'/api/workflows/'+context7Workflow.id+'/runs',{method:'POST',headers:{cookie,'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(45000)});
