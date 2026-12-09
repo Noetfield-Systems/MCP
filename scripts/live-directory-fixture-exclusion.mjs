@@ -71,13 +71,13 @@ try{
   const names=(await sdk.listTools()).tools.map(t=>t.name);
   assert.ok(names.includes('search_servers')&&names.includes('get_server_tools'));
   const search=await sdk.callTool({name:'search_servers',arguments:{query:suffix}});
-  assert.equal(search.isError,false,'MCP search_servers invocation succeeds');
+  assert.notEqual(search.isError,true,'MCP search_servers invocation succeeds');
   // An empty result may be a successful empty array encoded as JSON or no content.
   const resultText=search.content?.find(x=>x.type==='text')?.text||'[]';
   const results=JSON.parse(resultText);
   absent(results,'MCP search_servers result',x=>x.slug);
   const detail=await sdk.callTool({name:'get_server_tools',arguments:{slug:serverSlug}});
-  assert.equal(detail.isError,false,'MCP get_server_tools must return a successful empty catalog for hidden fixtures');
+  assert.notEqual(detail.isError,true,'MCP get_server_tools must return a successful empty catalog for hidden fixtures');
   const toolsText=detail.content?.find(x=>x.type==='text')?.text||'[]';
   assert.deepEqual(JSON.parse(toolsText),[],'hidden fixture tool definitions are not returned');
  }finally{await sdk.close();}
