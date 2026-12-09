@@ -12,8 +12,15 @@ test('legacy compatible, scoped grants explicit and expiring',()=>{
 });
 test('all native builder operations explicitly classified',()=>{
  for(const n of ['create_server','add_readonly_tool','import_openapi','publish_server'])assert.equal(builderScope(n),'builder:write');
- for(const n of ['list_my_servers','get_server_usage','test_readonly_tool','inspect_owned_server'])assert.equal(builderScope(n),'builder:read');
+ for(const n of ['list_my_servers','get_server_usage','test_readonly_tool','inspect_owned_server','get_mcp_doctor_report'])assert.equal(builderScope(n),'builder:read');
+ for(const n of ['create_server','add_readonly_tool','import_openapi','publish_server','run_mcp_verification_checks'])assert.equal(builderScope(n),'builder:write');
  assert.throws(()=>builderScope('unknown'),/UNCLASSIFIED/);
+});
+test('external MCP exposes the shared owner-scoped Doctor and bounded Verification tools',()=>{
+ const mcp=readFileSync(new URL('../src/mcp.mjs',import.meta.url),'utf8');
+ assert.match(mcp,/scoped\('get_mcp_doctor_report'/);
+ assert.match(mcp,/scoped\('run_mcp_verification_checks'/);
+ assert.match(mcp,/clientLabelSource:'caller_asserted'/);
 });
 test('bearer parsing',()=>{
  assert.equal(bearerValue('Bearer fdy_example-12_3'),'fdy_example-12_3');
