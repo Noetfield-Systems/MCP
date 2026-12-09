@@ -1,4 +1,4 @@
-import {authError} from './identity.js';const $=id=>document.getElementById(id);async function api(path,method='GET',body){const r=await fetch(path,{method,credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(10000),...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});const d=await r.json();if(!r.ok)throw Error(r.status===401?'SESSION_EXPIRED':d.error||'REQUEST_FAILED');return d}async function load(){
+import {authError} from './identity.js?v=2';const $=id=>document.getElementById(id);async function api(path,method='GET',body){const r=await fetch(path,{method,credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(10000),...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});const d=await r.json();if(!r.ok)throw Error(r.status===401?'SESSION_EXPIRED':d.error||'REQUEST_FAILED');return d}async function load(){
  const status=$('account-status'),content=$('account-content'),login=$('login-link'),errors=$('identity-error');
  status.textContent='Checking your account…';login.hidden=true;
  let me;
@@ -14,7 +14,7 @@ import {authError} from './identity.js';const $=id=>document.getElementById(id);
 
 }
 for(const p of ['google','github'])$('link-'+p).onclick=async()=>{try{const d=await api('/api/auth/social/'+p+'/link','POST',{});location.assign(d.authorize_url)}catch(e){$('identity-error').textContent=authError(e.message)}};$('set-password').onsubmit=async e=>{e.preventDefault();try{await api('/api/auth/set-initial-password','POST',{password:$('backup-password').value});e.target.reset();await load()}catch(e){$('identity-error').textContent=authError(e.message)}};$('logout').onclick=async()=>{await api('/api/auth/logout','POST',{});location.assign('/#studio')};
-import {passkeySupported,enrollPasskey,requestEmail} from './identity.js';
+import {passkeySupported,enrollPasskey,requestEmail} from './identity.js?v=2';
 async function loadPasskeys(){
  const target=$('passkey-list');
  try{
