@@ -54,7 +54,7 @@ export function redactUpstreamCredential(body,authorization){
 }
 export async function safeGet(value,options={}){return safeRequest(value,{...options,method:'GET'});}
 export async function safeRequest(value,{authorization,authorizedHost='api.github.com',method='GET',body,idempotencyKey,authScheme='bearer'}={}){
-  if(!['GET','POST','PATCH'].includes(method))throw Error('UNSUPPORTED_UPSTREAM_METHOD');
+  if(!['GET','POST','PUT','PATCH','DELETE'].includes(method))throw Error('UNSUPPORTED_UPSTREAM_METHOD');
   if(method!=='GET'&&(!authorization||! /^[a-f0-9]{64}$/.test(idempotencyKey||'')||!body||typeof body!=='object'||Array.isArray(body)||Buffer.byteLength(JSON.stringify(body))>32768))throw Error('WRITE_AUTH_AND_SCHEMA_REQUIRED');
   const u=validatedTarget(value);
   const credentialHeaders=upstreamCredentialHeaders(authorization,authScheme,method,u);
@@ -66,7 +66,8 @@ export async function safeRequest(value,{authorization,authorizedHost='api.githu
   const address=answers[0].address;
   const dispatcher=new Agent({connect:{lookup:pinnedPublicLookup(address)},connections:1,pipelining:0});
   try {
-    const response=await undiciFetch(u,{method,redirect:'manual',headers:{Accept:'application/json, text/plain;q=0.9',...credentialHeaders,...(method==='GET'?{}:{'Content-Type':'application/json','Idempotency-Key':idempotencyKey})},...(method==='GET'?{}:{body:JSON.stringify(body)}),dispatcher,signal:AbortSignal.timeout(8000)});
+    const hasBody=method!=='GET'&&(method!=='DELETE'||Object.keys(body).length>0);
+    const response=await undiciFetch(u,{method,redirect:'manual',headers:{Accept:'application/json, text/plain;q=0.9',...credentialHeaders,...(method==='GET'?{}:{'Idempotency-Key':idempotencyKey}),...(hasBody?{'Content-Type':'application/json'}:{})},...(hasBody?{body:JSON.stringify(body)}:{}),dispatcher,signal:AbortSignal.timeout(8000)});
     if(response.status>=300&&response.status<400) throw new Error('Upstream redirects are disabled');
     const header=Number(response.headers.get('content-length')||'0');
     if(header>262144) throw new Error('Upstream response exceeds 256 KiB');
