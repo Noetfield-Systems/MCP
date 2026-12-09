@@ -16,6 +16,9 @@ on:
       - "scripts/live-inbound-oauth.mjs"
       - "cloudflare-runtime.mjs"
       - ".github/workflows/live-acceptance.yml"
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   live-mcp:
     runs-on: ubuntu-latest
