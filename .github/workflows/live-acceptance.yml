@@ -10,6 +10,7 @@ on:
       - "package-lock.json"
       - "cloudflare-runtime.mjs"
       - "scripts/**"
+      - ".github/workflows/live-acceptance.yml"
 jobs:
   live-mcp:
     runs-on: ubuntu-latest
