@@ -362,9 +362,13 @@ export async function initDb(){
     schema_hash text,
     baseline_hash text,
     drift boolean NOT NULL DEFAULT false,
+    client_label text NOT NULL DEFAULT 'web_studio' CHECK(client_label IN ('web_studio','claude_code','codex','opencode','other')),
+    client_label_source text NOT NULL DEFAULT 'product_ui' CHECK(client_label_source IN ('product_ui','caller_asserted')),
     created_at timestamptz NOT NULL DEFAULT now()
   );
   ALTER TABLE integration_test_receipts ADD COLUMN IF NOT EXISTS definition_hash text;
+  ALTER TABLE integration_test_receipts ADD COLUMN IF NOT EXISTS client_label text NOT NULL DEFAULT 'web_studio';
+  ALTER TABLE integration_test_receipts ADD COLUMN IF NOT EXISTS client_label_source text NOT NULL DEFAULT 'product_ui';
   ALTER TABLE integration_test_receipts ADD COLUMN IF NOT EXISTS auth_binding text;
   CREATE INDEX IF NOT EXISTS integration_receipts_server_date_idx ON integration_test_receipts(server_id,created_at DESC);
   CREATE INDEX IF NOT EXISTS integration_receipts_tool_date_idx ON integration_test_receipts(tool_id,created_at DESC);
