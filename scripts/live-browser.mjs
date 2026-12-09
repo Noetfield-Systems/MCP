@@ -85,16 +85,23 @@ try{
   '/launch','/passport','/doctor','/lab',
   '/connect','/developers','/team','/oauth','/operator','/order','/privacy'];
  const expectedNav=['Product','Marketplace','Solutions','Business','Developers','Partners'];
+ let canonicalMobileHeaderHeight;
  for(const route of publicRoutes){
    const response=await page.goto(base+route,{waitUntil:'domcontentloaded',timeout:20000});
    assert.equal(response.status(),200,'public page '+route+' is live');
    assert.equal(await page.locator('header.foundry-nav').count(),1,'canonical header: '+route);
    assert.equal(await page.locator('footer.foundry-footer').count(),1,'canonical footer: '+route);
+   const identity=page.locator('header.foundry-nav > .fd-primary-account');
+   await identity.locator('.fd-account-signin').waitFor({state:'visible',timeout:15000});
+   await page.waitForFunction(()=>document.querySelector('header.foundry-nav > .fd-primary-account')?.dataset.fdAccount==='guest');
    const values=await page.evaluate(()=>{
      const header=document.querySelector('header.foundry-nav');
+     const account=header.querySelector('.fd-primary-account');
+     const h=header.getBoundingClientRect(),a=account.getBoundingClientRect();
      return {
        width:innerWidth,scroll:document.documentElement.scrollWidth,
-       headerHeight:Math.round(header.getBoundingClientRect().height),
+       headerHeight:Math.round(h.height),
+       identityContained:a.width>0&&a.height>0&&a.left>=h.left-1&&a.right<=h.right+1&&a.top>=h.top-1&&a.bottom<=h.bottom+1,
        font:getComputedStyle(document.body).fontFamily,
        background:getComputedStyle(document.body).backgroundColor,
        links:[...document.querySelectorAll('#primary-nav > a')].map(a=>a.textContent.trim()),
@@ -102,7 +109,11 @@ try{
      };
    });
    assert.deepEqual(values.links,expectedNav,'same navigation across '+route);
-   assert.equal(values.headerHeight,64,'same mobile header height on '+route);
+   // Compare the settled, two-row guest header across routes. Retain a compact layout and visible identity.
+   canonicalMobileHeaderHeight??=values.headerHeight;
+   assert.equal(values.headerHeight,canonicalMobileHeaderHeight,'same two-row mobile header height on '+route);
+   assert.ok(values.headerHeight>=100&&values.headerHeight<=130,'compact two-row mobile header on '+route+': '+values.headerHeight);
+   assert.ok(values.identityContained,'account controls contained in canonical header on '+route);
    assert.ok(values.font.includes('Inter'),'consistent brand body font '+route);
    assert.ok(values.theme,'shared design tokens loaded on '+route);
    if(values.scroll>values.width+3){

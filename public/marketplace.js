@@ -1,6 +1,6 @@
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-async function api(path,options={}){const response=await fetch(path,{credentials:'same-origin',...options});const data=await response.json();if(!response.ok)throw Error(data.error||'REQUEST_FAILED');return data;}
+async function api(path,options={}){const response=await fetch(path,{credentials:'same-origin',signal:AbortSignal.timeout(12000),...options});const data=await response.json();if(!response.ok)throw Error(data.error||'REQUEST_FAILED');return data;}
 let listings=[],timer,requestVersion=0,detailVersion=0;
 const initial=new URLSearchParams(location.search);
 function syncFilters(){const u=new URL(location.href);for(const [k,v] of Object.entries({q:$('#market-query').value,category:$('#market-category').value,sort:$('#market-sort').value==='default'?'':$('#market-sort').value,review:$('#market-review').value,catalog:$('#curated-query').value,kind:curatedKind==='all'?'':curatedKind,topic:$('#curated-category').value})){if(v)u.searchParams.set(k,v);else u.searchParams.delete(k)}history.replaceState(null,'',u.pathname+u.search+u.hash)}
@@ -65,14 +65,13 @@ function filterCurated(){
 }
 for(const [id,event] of [['curated-query','input'],['curated-category','change']])$('#'+id).addEventListener(event,()=>{filterCurated();syncFilters()});$('#curated-reset').onclick=()=>{$('#curated-query').value='';$('#curated-category').value='';setKind('all');filterCurated();syncFilters()};
 document.querySelectorAll('[data-curated-filter]').forEach(button=>button.addEventListener('click',()=>{setKind(button.dataset.curatedFilter);filterCurated();syncFilters()}));
-async function loadCurated(){
- const target=$('#curated-starters');if(!target)return;
+async function loadCurated(target){
+ if(!target)return;
  const marks={hacker_news:'ycombinator',github_repository:'github',github_profile:'github',npm_package:'npm',pypi_package:'pypi'};
  try{const data=await api('/api/templates');target.innerHTML=data.templates.map(t=>'<article class="integration-card" data-curated-kind="starter"><div class="integration-card-top">'+(marks[t.id]?'<span class="pq-logo"><img src="/brand-icons/'+marks[t.id]+'.svg" width="30" height="30" alt="" loading="lazy"></span>':'<span class="pq-server-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m8 6-6 6 6 6m8-12 6 6-6 6M14 4l-4 16"/></svg></span>')+'<span class="integration-state starter">API starter</span></div><span class="integration-type">'+esc(t.category)+'</span><h3>'+esc(t.name)+'</h3><p>'+esc(t.description)+'</p><a href="/?starter='+encodeURIComponent(t.id)+'#studio">Build from starter ↗</a></article>').join('');}
  catch{target.innerHTML='<p role="status">Starter catalog is temporarily unavailable. <a href="/#studio">Open Studio</a> to try again.</p>';}
 }
-async function loadProviderCatalog(){
- const target=$('#curated-starters');
+async function loadProviderCatalog(target){
  if(!target)return;
  try{
   const result=await api('/api/provider-templates');
@@ -89,7 +88,20 @@ async function loadProviderCatalog(){
   }
  }catch{const note=document.createElement('p');note.setAttribute('role','status');note.textContent='Provider connection starters are temporarily unavailable.';target.append(note)}
 }
-filterCurated();loadCurated().then(loadProviderCatalog).then(()=>{updateTopics(new URLSearchParams(location.search).get('topic'));filterCurated()});load();
+async function loadCatalogSections(){
+ const root=$('#curated-starters');if(!root)return;
+ root.setAttribute('aria-busy','true');
+ const status=document.createElement('p');status.setAttribute('role','status');status.textContent='Loading API and connection starters…';root.replaceChildren(status);
+ const starters=document.createDocumentFragment(),providers=document.createDocumentFragment();
+ // Independent requests: slow or unavailable public API starters must not prevent provider discovery.
+ await Promise.allSettled([
+  (async()=>{const temp=document.createElement('div');await loadCurated(temp);starters.append(...temp.childNodes);root.append(starters);filterCurated()})(),
+  (async()=>{await loadProviderCatalog(providers);root.append(providers);filterCurated()})()
+ ]);
+ status.remove();root.setAttribute('aria-busy','false');
+ updateTopics(new URLSearchParams(location.search).get('topic'));filterCurated();
+}
+filterCurated();loadCatalogSections();load();
 
 // Directory layout and review controls operate on the existing real listing collection.
 for(const b of document.querySelectorAll('[data-fr-view]'))b.addEventListener('click',()=>{const mode=b.dataset.frView;$('#market-list').classList.toggle('fr-list-view',mode==='list');document.querySelectorAll('[data-fr-view]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)))});

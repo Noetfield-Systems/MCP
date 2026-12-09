@@ -454,14 +454,15 @@ app.post('/api/servers/from-provider-template',auth,async(req,res)=>{
  }catch(e){await client.query('ROLLBACK').catch(()=>{});return j(res,500,'PROVIDER_STARTER_CREATE_FAILED')}
  finally{client.release()}
 });
-app.patch('/api/servers/:id',serverResourceAuth('edit'),async(req,res)=>{
+app.route('/api/servers/:id').patch(serverResourceAuth('edit'),updateServerProfile).put(serverResourceAuth('edit'),updateServerProfile);
+async function updateServerProfile(req,res){
  const server=await ownedServer(req.params.id,req.user.id);if(!server)return j(res,404,'SERVER_NOT_FOUND');
  const name=string(req.body?.name,100),description=string(req.body?.description,400);
  if(!name)return j(res,400,'SERVER_NAME_REQUIRED');
  const {rows}=await q('UPDATE servers SET name=$1,description=$2,updated_at=now() WHERE id=$3 AND owner_id=$4 RETURNING *',
  [name,description,server.id,req.user.id]);
  res.json({server:rows[0]});
-});
+}
 app.delete('/api/servers/:id',auth,async(req,res)=>{
  const {rows}=await q('DELETE FROM servers WHERE id=$1 AND owner_id=$2 RETURNING id,slug',[req.params.id,req.user.id]);
  if(!rows.length)return j(res,404,'SERVER_NOT_FOUND');
@@ -542,11 +543,13 @@ app.post('/api/servers/:id/import-openapi',auth,async(req,res)=>{
  if(added){await markDraftChanged(server.id);await recordActivation('tool_added',req.user.id,server.id);}
  res.json({found:all_supported,selected:entries.length,added,origin,skipped:entries.length-added});
 });
-app.post('/api/servers/:id/unpublish',auth,async(req,res)=>{
+app.post('/api/servers/:id/unpublish',auth,unpublishServer);
+app.delete('/api/servers/:id/publish',serverResourceAuth('unpublish'),unpublishServer);
+async function unpublishServer(req,res){
  const server=await ownedServer(req.params.id,req.user.id);if(!server)return j(res,404,'SERVER_NOT_FOUND');
  await q("UPDATE servers SET status='draft',published_snapshot=NULL,has_unpublished_changes=false,updated_at=now() WHERE id=$1",[server.id]);
  res.json({status:'draft',endpoint_disabled:true,slug:server.slug});
-});
+}
 app.post('/api/servers/:id/publish',serverResourceAuth('publish'),async(req,res)=>{
  const server=await ownedServer(req.params.id,req.user.id);if(!server)return j(res,404,'SERVER_NOT_FOUND');
  const count=await q('SELECT count(*)::int AS n FROM tools WHERE server_id=$1',[server.id]);
@@ -617,7 +620,7 @@ app.get('/api/keys',auth,async(req,res)=>{
 });
 app.post('/api/keys',auth,async(req,res)=>{
  let grant;try{grant=keyGrant(req.body||{});}catch(e){return j(res,400,e.message);}
- for(const scope of grant.scopes||[]){if(!operationGrant(scope))continue;const parts=scope.split(':');const sid=parts[0]==='studio'?parts[3]:parts[2];if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(sid)||!await ownedServer(sid,req.user.id))return j(res,403,'OPERATION_GRANT_NOT_OWNED');if(parts[0]==='managed'&&!(await q("SELECT 1 FROM tools WHERE server_id=$1 AND name=$2 AND method IN ('POST','PATCH')",[sid,parts[3]])).rowCount)return j(res,400,'WRITE_OPERATION_NOT_FOUND');}
+ for(const scope of grant.scopes||[]){if(!operationGrant(scope))continue;const parts=scope.split(':');const sid=parts[0]==='studio'?parts[3]:parts[2];if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(sid)||!await ownedServer(sid,req.user.id))return j(res,403,'OPERATION_GRANT_NOT_OWNED');if(parts[0]==='managed'&&!(await q("SELECT 1 FROM tools WHERE server_id=$1 AND name=$2 AND method IN ('POST','PUT','PATCH','DELETE')",[sid,parts[3]])).rowCount)return j(res,400,'WRITE_OPERATION_NOT_FOUND');}
  const secret='fdy_'+token(),prefix=secret.slice(0,12);
  const {rows}=await q("INSERT INTO api_keys(id,owner_id,token_hash,prefix,label,scopes,expires_at) VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $7::integer IS NULL THEN NULL ELSE now()+$7::integer*interval '1 second' END) RETURNING id,prefix,label,created_at,scopes,expires_at",[randomUUID(),req.user.id,sha(secret),prefix,string(req.body?.label,50)||'Developer key',grant.scopes,grant.expiresIn]);
  await recordActivation('api_key_created',req.user.id);
