@@ -698,6 +698,13 @@ app.get('/agent-kit/:file',(req,res)=>{
 });
 app.use('/api/workflows',workflowRouter());
 app.use('/api/organizations',organizationRouter());
+// Render public provider starter metadata from the same source as /api/provider-templates.
+function escapeCatalogText(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
+app.get(['/marketplace','/marketplace.html'],(_req,res)=>{
+ const cards=providerCatalog().map(p=>'<article class="integration-card" data-curated-kind="'+(p.auth==='none'?'starter':'connection')+'" data-provider-starter="'+escapeCatalogText(p.id)+'"><div class="integration-card-top"><span class="integration-state starter">'+(p.auth==='none'?'Public API starter':'Connection starter')+'</span></div><span class="integration-type">'+escapeCatalogText(p.category)+'</span><h3>'+escapeCatalogText(p.name)+'</h3><p>'+escapeCatalogText((p.write_count?p.read_count+' reads · '+p.write_count+' authorized action(s). ':p.tool_count+' read-only tools. ')+p.credential+(p.optional_resource_actions?' Select a resource during setup to enable authorized actions.':''))+'</p><a href="/?provider='+encodeURIComponent(p.id)+'#studio">Create integration ↗</a><a href="'+escapeCatalogText(p.docs)+'" target="_blank" rel="noopener noreferrer">Official API docs ↗</a></article>').join('');
+ const page=readFileSync(path.join(ROOT,'marketplace.html'),'utf8');
+ res.set('Cache-Control','no-cache').type('html').send(page.replace('<div id="curated-starters"', '<div id="provider-catalog-server" class="integration-starters" data-catalog-source="providerCatalog">'+cards+'</div><div id="curated-starters"'));
+});
 app.use(express.static(ROOT,{extensions:['html'],maxAge:'5m',setHeaders(res,file){if(file.endsWith('.html'))res.setHeader('Cache-Control','no-cache');}}));
 app.use((err,req,res,next)=>{console.error('request_error',err?.message);if(res.headersSent)return next(err);return j(res,500,'INTERNAL_ERROR');});
 await initDb();
