@@ -61,3 +61,19 @@ test('write import skips ambiguous or unsupported upstream definitions',()=>{
  assert.deepEqual(openapiWriteCandidates(doc,'https://api.example.com'),[]);
  assert.throws(()=>openapiWriteCandidates(doc,'http://localhost'));
 });
+
+test('local request-body and schema references import bounded nested objects and arrays',()=>{
+ const doc=parseOpenapi({openapi:'3.1.0',components:{requestBodies:{Write:{content:{'application/json':{schema:{$ref:'#/components/schemas/Record'}}}}},schemas:{Record:{type:'object',required:['name','details'],properties:{name:{type:'string'},details:{$ref:'#/components/schemas/Details'}}},Details:{type:'object',required:['tags'],properties:{tags:{type:'array',maxItems:3,items:{type:'string',minLength:1,maxLength:20}},enabled:{type:'boolean'}}}}},paths:{'/records':{post:{operationId:'create_record',requestBody:{$ref:'#/components/requestBodies/Write'}}}}});
+ const [candidate]=openapiWriteCandidates(doc,'https://api.example.com');
+ assert.equal(candidate.name,'create_record');
+ assert.deepEqual(candidate.params[0],{name:'name',in:'body',type:'string',required:true});
+ assert.equal(candidate.params[1].schema.properties.tags.maxItems,3);
+ assert.equal(candidate.params[1].schema.additionalProperties,false);
+});
+test('remote, recursive, ambiguous and over-broad schemas are not imported',()=>{
+ const schemas=[{$ref:'https://api.example.com/schema.json'},{$ref:'#/components/schemas/Loop'},{type:'object',additionalProperties:true,properties:{}},{type:'object',properties:{items:{type:'array',items:{type:'string',pattern:'x'}}}}];
+ for(const schema of schemas){
+ const doc=parseOpenapi({openapi:'3.1.0',components:{schemas:{Loop:{type:'object',properties:{child:{$ref:'#/components/schemas/Loop'}}}}},paths:{'/records':{post:{operationId:'create_record',requestBody:{content:{'application/json':{schema}}}}}}});
+ assert.deepEqual(openapiWriteCandidates(doc,'https://api.example.com'),[]);
+ }
+});
