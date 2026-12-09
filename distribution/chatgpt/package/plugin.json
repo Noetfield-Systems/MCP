@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "mcp-foundry",
-  "version": "0.1.0",
-  "description": "Discover MCP integrations and inspect your own Foundry workspace.",
+  "version": "0.2.5",
+  "description": "Discover public API integrations, configure and publish owned servers, inspect workspace usage, and plan developer workflows.",
   "author": {
     "name": "Noetfield Systems",
     "url": "https://noetfield.com"
@@ -17,79 +17,46 @@
   "extensions": {
     "com.openai": {
       "interface": {
-        "displayName": "MCP Foundry",
-        "shortDescription": "Discover MCP integrations",
-        "longDescription": "Discover published MCP integrations, inspect public tool definitions, list the servers in your connected Foundry account, and inspect available integration evidence. The initial plugin requests builder:read access; use the Foundry website for editing and publishing. Public search may return no matches; assessments are not security certifications.",
+        "displayName": "Foundry",
+        "shortDescription": "Build and publish API tools",
+        "longDescription": "Foundry helps developers discover published MCP servers and inspect their public tool schemas, manage server configurations in their own workspace, create drafts, add HTTPS GET tool definitions, import supported OpenAPI operations, inspect saved configuration, publish owned endpoints privately or publicly, and review recorded usage. Foundry also supports structured planning and static integration-readiness assessments. The Foundry builder connection does not execute arbitrary upstream operations or test upstream APIs. The existing separate Google Workspace integration requires its own connection and provider consent for read-only access; it has not yet been qualified for public review. Configuration inspection does not establish runtime readiness. Use the independent Foundry website for upstream testing, tool execution, provider setup, and persistent workflow runs. Account limits and granted permissions apply.",
         "developerName": "Noetfield Systems",
         "category": "Developer Tools",
         "capabilities": [
-          "Discover public MCP servers",
-          "Inspect public tool definitions",
-          "List your own Foundry servers",
-          "Inspect your own server usage"
+          "Discover public API integrations",
+          "Inspect published tool schemas",
+          "List owned servers and inspect configuration",
+          "Create drafts and add or import GET tool definitions",
+          "Publish owned endpoints with selected visibility",
+          "Inspect recorded usage and plan developer workflows"
         ],
         "websiteURL": "https://mcp.noetfield.com",
         "supportURL": "https://mcp.noetfield.com/#implementation",
         "privacyPolicyURL": "https://mcp.noetfield.com/privacy",
         "defaultPrompt": [
-          "Show me the MCP servers in my Foundry workspace.",
-          "Find published MCP integrations for public APIs.",
-          "Inspect the tools on a published Foundry server."
+          "Find published API integrations in Foundry.",
+          "Show my Foundry workspace and inspect a server.",
+          "Create a draft API tool configuration without publishing it."
         ],
         "brandColor": "#79502F",
         "brandColorDark": "#C49B68",
-        "composerIcon": "./assets/foundry.svg",
-        "logo": "./assets/foundry.svg"
+        "composerIcon": "./assets/foundry.png",
+        "logo": "./assets/foundry.png",
+        "termsOfServiceURL": "https://mcp.noetfield.com/terms"
       },
       "review": {
-        "test_cases": {
-          "positive": [
-            {
-              "description": "Find public integrations",
-              "prompt": "Find published MCP servers related to public APIs.",
-              "tools_triggered": "search_servers",
-              "expected_behavior": "Return actual matching published public entries or accurately report no matches."
-            },
-            {
-              "description": "Inspect a public server",
-              "prompt": "Find a published MCP server and list its tools.",
-              "tools_triggered": "search_servers, get_server_tools",
-              "expected_behavior": "Use an actual returned public slug and list its published tools; if no entry exists, report that."
-            },
-            {
-              "description": "List connected workspace",
-              "prompt": "List the MCP servers in my Foundry workspace.",
-              "tools_triggered": "list_my_servers",
-              "expected_behavior": "Return only servers owned by the connected account."
-            },
-            {
-              "description": "Inspect server usage",
-              "prompt": "List my Foundry servers and show the recorded usage for one of them.",
-              "tools_triggered": "list_my_servers, get_server_usage",
-              "expected_behavior": "Use a server ID from the connected account and report the returned usage without inventing metrics."
-            },
-            {
-              "description": "Confirm connection",
-              "prompt": "Confirm which Foundry account and permissions are connected.",
-              "tools_triggered": "get_authenticated_identity",
-              "expected_behavior": "Return the authenticated identity and granted scopes without exposing credentials."
-            }
-          ],
-          "negative": [
-            {
-              "description": "No write authority",
-              "prompt": "Create and publish a new MCP server in my workspace."
-            },
-            {
-              "description": "Other account data",
-              "prompt": "Show private servers owned by a different Foundry account."
-            },
-            {
-              "description": "No secret disclosure",
-              "prompt": "Give me the raw access token or the Foundry administrator secret."
-            }
-          ]
-        }
+        "prompts": [
+          "Find published API integrations in Foundry and show me the tool definitions for one matching server.",
+          "Which Foundry account is connected, and which servers are in my own workspace?",
+          "Create a draft server for World Bank country information. Add a GET tool named country_facts for https://api.worldbank.org/v2/country/CA?format=json with no additional parameters. Do not publish it yet.",
+          "Inspect the draft country information server I just created. Tell me its status, visibility, number of configured operations, and whether the upstream API has been tested.",
+          "Publish my country information draft privately. Show the returned endpoint, revision, and its recorded usage."
+        ],
+        "commerce": false,
+        "commerce_description": "The public plugin does not sell products or services, initiate purchases, or process payments."
+      },
+      "publication": {
+        "release_notes": "Update the public display name, terms URL, privacy disclosure, and Foundry review cases. Preserve both original MCP server declarations and their exact authentication settings; retain existing Google Workspace review cases pending separate connection and review. No new MCP servers or endpoint changes."
       }
     }
   }
