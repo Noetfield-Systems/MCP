@@ -94,7 +94,7 @@ try{
      console.log('PROVIDER_GATEWAY_SCOPED_DISCOVERY_AND_UNCONNECTED_DENIAL_PASS_NOT_PROVIDER_ACCEPTANCE');
    }finally{await gatewayClient.close();}
    const tools=await client.listTools();const names=tools.tools.map(t=>t.name);
-   for(const n of ['search_servers','create_server','list_my_servers','add_readonly_tool','import_openapi','test_readonly_tool','publish_server','get_server_usage','get_mcp_doctor_report','run_mcp_verification_checks']) assert.ok(names.includes(n),'missing '+n);
+   for(const n of ['search_servers','create_server','list_my_servers','add_readonly_tool','import_openapi','test_readonly_tool','publish_server','get_server_usage','get_mcp_doctor_report','run_mcp_verification_checks','accept_mcp_contract_baseline']) assert.ok(names.includes(n),'missing '+n);
    assert.ok(names.includes('open_foundry_app'),'MCP Apps host tool discoverable');
    const appTool=tools.tools.find(t=>t.name==='open_foundry_app');
    assert.equal(appTool._meta?.ui?.resourceUri,'ui://mcp-foundry/studio.html');
@@ -127,9 +127,14 @@ try{
    assert.equal(verification.all_passed,true);
    assert.equal(verification.results[0].client_label,'other');
    assert.equal(verification.results[0].client_label_source,'caller_asserted');
+   assert.equal(verification.results[0].contract_status,'baseline_not_accepted','verification does not silently accept a contract baseline');
+   const acceptedBaseline=result(await client.callTool({name:'accept_mcp_contract_baseline',arguments:{server_id:server.id,tool_id:doctorTool.id,expected_schema_hash:verification.results[0].schema_hash}}));
+   assert.equal(acceptedBaseline.accepted,true,'owner explicitly accepts the current contract baseline');
+   const verificationAfter=result(await client.callTool({name:'run_mcp_verification_checks',arguments:{server_id:server.id,client_label:'other',checks:[{tool_id:doctorTool.id,args:{}}]}}));
+   assert.equal(verificationAfter.results[0].contract_status,'matches_baseline','subsequent verification matches the explicitly accepted baseline');
    const doctorAfter=result(await client.callTool({name:'get_mcp_doctor_report',arguments:{server_id:server.id}}));
    assert.ok(doctorAfter.checks.some(c=>c.client_label==='other'&&c.client_label_source==='caller_asserted'&&c.outcome==='passed'),'MCP verification receipt persisted and read back');
-   console.log(JSON.stringify({classification:'LIVE_MCP_DOCTOR_VERIFICATION_BRIDGE_PASS',endpoint:base+'/mcp/foundry',client:'official Node MCP SDK',client_label:'other',client_label_source:'caller_asserted',owner_scope:true,real_upstream_get:true,receipt_persisted:true,external_named_host:false}));
+   console.log(JSON.stringify({classification:'LIVE_MCP_DOCTOR_VERIFICATION_BRIDGE_PASS',endpoint:base+'/mcp/foundry',client:'official Node MCP SDK',client_label:'other',client_label_source:'caller_asserted',owner_scope:true,real_upstream_get:true,explicit_baseline_acceptance:true,receipt_persisted:true,external_named_host:false}));
    const published=result(await client.callTool({name:'publish_server',arguments:{server_id:server.id,visibility:'private'}}));
    assert.equal(published.status,'published');
    privateClient=await makeClient('/mcp/'+slug,key.secret);
@@ -194,7 +199,7 @@ try{
    assert.equal(ownerCheck.results.length,1,'one bounded owner test receipt');
    assert.equal(ownerCheck.results[0].outcome,'passed','live public GET check completed');
    assert.equal(ownerCheck.results[0].contract_status,'matches_baseline','first successful check established the baseline');
-   assert.ok(ownerCheck.results[0].current_schema_hash?.length===64);
+   assert.ok(ownerCheck.results[0].schema_hash?.length===64);
    assert.ok(!JSON.stringify(ownerCheck).includes('hacker-news.firebaseio.com'),'no upstream URL in Lab receipt');
    const afterLab=await fetch(base+'/api/lab/servers/'+server.id,{headers:{cookie},signal:AbortSignal.timeout(9000)});
    assert.equal(afterLab.status,200);
@@ -202,7 +207,7 @@ try{
    assert.ok(savedLab.checks.some(c=>c.id===ownerCheck.results[0].id),'receipt persisted in PostgreSQL');
    assert.equal(savedLab.doctor.independent_certification,false,'no false external certification');
    const baseline=await post('/api/lab/servers/'+server.id+'/baselines/'+add.tool.id+'/accept',{
-     expected_schema_hash:ownerCheck.results[0].current_schema_hash
+     expected_schema_hash:ownerCheck.results[0].schema_hash
    });
    assert.equal(baseline.accepted,true,'owner explicitly accepted the current source shape');
    const ranked=await post('/api/lab/curate',{tools:before.tools});
