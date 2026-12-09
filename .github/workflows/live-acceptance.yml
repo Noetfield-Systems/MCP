@@ -53,8 +53,9 @@ jobs:
         env:
           FOUNDRY_BASE_URL: https://mcp.noetfield.com
         run: |
+          export FOUNDRY_EXPECTED_DEPLOY_SHA="$(git log -1 --format=%H -- src)"
           # Production deployment and GitHub CI trigger independently; retry while the newly
-          # merged SHA is rolling out rather than counting an older deployment.
+          # merged application source is rolling out.
           for attempt in 1 2 3 4 5 6; do
             if node scripts/live-native-builder.mjs; then exit 0; fi
             echo "External acceptance failed or deployment not converged (attempt ${attempt}/6)"
@@ -66,6 +67,7 @@ jobs:
         env:
           FOUNDRY_BASE_URL: https://mcp.noetfield.com
         run: |
+          export FOUNDRY_EXPECTED_DEPLOY_SHA="$(git log -1 --format=%H -- src)"
           for attempt in 1 2 3 4 5 6; do
             if node scripts/live-scoped-agent.mjs; then exit 0; fi
             sleep 12
@@ -76,6 +78,7 @@ jobs:
         env:
           FOUNDRY_BASE_URL: https://mcp.noetfield.com
         run: |
+          export FOUNDRY_EXPECTED_DEPLOY_SHA="$(git log -1 --format=%H -- src)"
           for attempt in 1 2 3 4 5 6; do
             if node scripts/live-inbound-oauth.mjs; then exit 0; fi
             sleep 12
@@ -86,6 +89,7 @@ jobs:
         env:
           FOUNDRY_BASE_URL: https://mcp.noetfield.com
         run: |
+          export FOUNDRY_EXPECTED_DEPLOY_SHA="$(git log -1 --format=%H -- src)"
           for attempt in 1 2 3 4 5 6; do
             if node scripts/live-managed-write.mjs; then exit 0; fi
             sleep 12
