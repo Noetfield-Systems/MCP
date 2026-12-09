@@ -95,7 +95,7 @@ test('flagship hero retains both product entry points and honest live probe',()=
 
 test('homepage exposes the exact paid Quickstart without obscuring scope',()=>{
  const home=html('index');
- assert.match(home,/href="\\/#quickstart">Buy CA\\$199 Quickstart/);
+ assert.match(home,/href="\/#quickstart">Buy CA\$199 Quickstart/);
  assert.ok(home.includes('Public API Quickstart'));
  assert.ok(home.includes('one supported public HTTPS API'));
 });
