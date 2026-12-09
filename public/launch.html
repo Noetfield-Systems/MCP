@@ -29,7 +29,21 @@
  <div id="engineer-result" class="launch-message" role="status"></div>
  <div id="engineer-links" class="launch-links"></div>
  </section>
- <div class="launch-grid"><section class="launch-panel" aria-labelledby="launch-title">
+ <section class="launch-panel" aria-labelledby="remote-title" style="margin-top:24px">
+ <p class="launch-kicker">External MCP / Connect existing capabilities</p><h2 id="remote-title">Import a remote MCP server</h2>
+ <p>Discover the actual Streamable HTTP catalog. Select read operations you are authorized to use in Chat, Agents and Workflows. Provider annotations are not proof of read-only behavior.</p>
+ <form id="external-source-form">
+ <label class="launch-field">Source name<input name="name" required maxlength="100" placeholder="Customer API tools"></label>
+ <label class="launch-field">MCP HTTPS endpoint<input name="endpoint" type="url" required placeholder="https://api.example.com/mcp"></label>
+ <label class="launch-field">Authentication<select name="auth_kind"><option value="none">Public</option><option value="bearer">Existing bearer credential</option><option value="oauth">Connected OAuth provider</option></select></label>
+ <label class="launch-field" id="external-key-label" hidden>Bearer credential<input name="api_key" type="password" autocomplete="off"></label>
+ <label class="launch-field" id="external-provider-label" hidden>Existing provider<select name="provider"><option value="">Choose a connected provider</option></select></label>
+ <button class="launch-button" type="submit">Discover remote tools</button>
+ </form><div id="external-catalog"></div>
+ <div class="launch-actions"><button class="launch-button" id="external-import" disabled type="button">Import selected reads</button><a href="/oauth">Manage provider connections</a><a href="/chat">Open Chat</a><a href="/workflows">Workflows</a></div>
+ <div class="launch-message" id="external-status" role="status">No external source selected.</div>
+ <h3>My imported sources</h3><div id="external-sources"></div>
+ </section><div class="launch-grid"><section class="launch-panel" aria-labelledby="launch-title">
  <h2 id="launch-title">Start a working integration</h2>
  <label class="launch-field">Choose a documented public API starter<select id="launch-template"><option value="">Loading actual sources…</option></select></label>
  <p id="launch-description">Connect your existing Foundry account to create an owned draft.</p>
@@ -55,4 +69,4 @@
  <div><strong>RESOURCES</strong><a href="/developers">Developer docs</a><a href="/team">Teams</a><a href="/oauth">OAuth</a><a href="/privacy">Privacy &amp; data</a></div>
  </div></div>
  <div class="foundry-footer-bottom"><span>© 2026 MCP Foundry · An independent Noetfield Systems Inc. product.</span><span><a href="https://github.com/Noetfield-Systems/MCP" target="_blank" rel="noopener noreferrer">GitHub</a> &nbsp;·&nbsp; <a href="https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Noetfield-Systems%2Fmcp-foundry/versions/0.1.0" target="_blank" rel="noopener noreferrer">MCP Registry</a></span></div>
-</footer><script src="/site-shell.js?v=20261118-b" defer></script><script type="module" src="/launch.js?v=2"></script></body></html>
+</footer><script src="/site-shell.js?v=20261118-b" defer></script><script type="module" src="/launch.js?v=3"></script></body></html>
