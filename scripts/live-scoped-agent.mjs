@@ -35,7 +35,7 @@ async function call(c,name,args={}){
 }
 try{
  const status=await api('/api/status');
- if(process.env.GITHUB_SHA)assert.equal(status.data.deployment.git_sha,process.env.GITHUB_SHA,'wait for exact deployed commit');
+ const expected=process.env.FOUNDRY_EXPECTED_DEPLOY_SHA||process.env.GITHUB_SHA;if(expected)assert.equal(status.data.deployment.git_sha,expected,'wait for exact deployed source commit');
  const pub=await client('/mcp/foundry');const names=(await pub.listTools()).tools.map(t=>t.name);
  assert.ok(names.includes('search_servers'));assert.ok(!names.includes('create_server'));await call(pub,'search_servers',{query:'agent-conformance'});
  await reject('/mcp/foundry','fdy_invalid',401,'MCP_INVALID_CREDENTIALS');
