@@ -33,15 +33,15 @@ jobs:
           FOUNDRY_BASE_URL: https://mcp.noetfield.com
           FOUNDRY_PRESERVE_RECEIPTS: "true"
         run: |
-          export FOUNDRY_EXPECTED_SHA="$(git log -1 --format=%H -- src)"
+          export FOUNDRY_EXPECTED_SHA="$(git log -1 --format=%H -- src public package.json package-lock.json cloudflare-runtime.mjs)"
           node scripts/live-market-starters.mjs
 
       - name: Verify reserved test-domain exclusion across public directory surfaces
         env:
           FOUNDRY_BASE_URL: https://mcp.noetfield.com
         run: |
-          export FOUNDRY_EXPECTED_SHA="$(git log -1 --format=%H -- src)"
-          echo "Expected production application-source SHA: ${FOUNDRY_EXPECTED_SHA}"
+          export FOUNDRY_EXPECTED_SHA="$(git log -1 --format=%H -- src public package.json package-lock.json cloudflare-runtime.mjs)"
+          echo "Expected exact production deployable-source commit: ${FOUNDRY_EXPECTED_SHA}"
           for attempt in 1 2 3 4 5 6; do
             if node scripts/live-directory-fixture-exclusion.mjs; then exit 0; fi
             echo "Production directory release not converged or exclusion failed (${attempt}/6)"
@@ -53,7 +53,7 @@ jobs:
         env:
           FOUNDRY_BASE_URL: https://mcp.noetfield.com
         run: |
-          export FOUNDRY_EXPECTED_DEPLOY_SHA="$(git log -1 --format=%H -- src)"
+          export FOUNDRY_EXPECTED_DEPLOY_SHA="$(git log -1 --format=%H -- src public package.json package-lock.json cloudflare-runtime.mjs)"
           # Production deployment and GitHub CI trigger independently; retry while the newly
           # merged application source is rolling out.
           for attempt in 1 2 3 4 5 6; do
@@ -67,7 +67,7 @@ jobs:
         env:
           FOUNDRY_BASE_URL: https://mcp.noetfield.com
         run: |
-          export FOUNDRY_EXPECTED_DEPLOY_SHA="$(git log -1 --format=%H -- src)"
+          export FOUNDRY_EXPECTED_DEPLOY_SHA="$(git log -1 --format=%H -- src public package.json package-lock.json cloudflare-runtime.mjs)"
           for attempt in 1 2 3 4 5 6; do
             if node scripts/live-scoped-agent.mjs; then exit 0; fi
             sleep 12
@@ -78,7 +78,7 @@ jobs:
         env:
           FOUNDRY_BASE_URL: https://mcp.noetfield.com
         run: |
-          export FOUNDRY_EXPECTED_DEPLOY_SHA="$(git log -1 --format=%H -- src)"
+          export FOUNDRY_EXPECTED_DEPLOY_SHA="$(git log -1 --format=%H -- src public package.json package-lock.json cloudflare-runtime.mjs)"
           for attempt in 1 2 3 4 5 6; do
             if node scripts/live-inbound-oauth.mjs; then exit 0; fi
             sleep 12
@@ -89,7 +89,7 @@ jobs:
         env:
           FOUNDRY_BASE_URL: https://mcp.noetfield.com
         run: |
-          export FOUNDRY_EXPECTED_DEPLOY_SHA="$(git log -1 --format=%H -- src)"
+          export FOUNDRY_EXPECTED_DEPLOY_SHA="$(git log -1 --format=%H -- src public package.json package-lock.json cloudflare-runtime.mjs)"
           for attempt in 1 2 3 4 5 6; do
             if node scripts/live-managed-write.mjs; then exit 0; fi
             sleep 12
@@ -109,7 +109,7 @@ jobs:
       - run: npm install --no-audit --no-fund
       - name: Branded Workspace OAuth scope, PKCE, refresh, revoke and SDK interoperability
         run: |
-          export FOUNDRY_EXPECTED_DEPLOY_SHA="$(git log -1 --format=%H -- src)"
+          export FOUNDRY_EXPECTED_DEPLOY_SHA="$(git log -1 --format=%H -- src public package.json package-lock.json cloudflare-runtime.mjs)"
           for attempt in 1 2 3 4 5 6; do
             if node scripts/live-workspace-oauth.mjs; then exit 0; fi
             sleep 12
@@ -133,7 +133,7 @@ jobs:
         env:
           FOUNDRY_BASE_URL: https://mcp.noetfield.com
         run: |
-          export FOUNDRY_EXPECTED_SHA="$(git log -1 --format=%H -- src)"
+          export FOUNDRY_EXPECTED_SHA="$(git log -1 --format=%H -- src public package.json package-lock.json cloudflare-runtime.mjs)"
           node scripts/live-native-workspace.mjs
 
   canonical-runtime:
@@ -145,8 +145,8 @@ jobs:
           fetch-depth: 0
       - name: Verify existing production deployment, exact source SHA and health
         run: |
-          expected_sha="$(git log -1 --format=%H -- src)"
-          echo "Expected deployed application-source SHA: ${expected_sha}"
+          expected_sha="$(git log -1 --format=%H -- src public package.json package-lock.json cloudflare-runtime.mjs)"
+          echo "Expected exact deployed deployable-source commit: ${expected_sha}"
           for attempt in $(seq 1 18); do
             if curl -fsS --max-time 10 -H 'Cache-Control: no-cache' https://mcp.noetfield.com/healthz -o runtime-health.json &&
                curl -fsS --max-time 10 -H 'Cache-Control: no-cache' https://mcp.noetfield.com/api/status -o runtime-status.json; then
@@ -157,5 +157,5 @@ jobs:
             fi
             sleep 10
           done
-          echo "::error::Existing production deployment did not converge to the exact application-source SHA"
+          echo "::error::Existing production deployment did not converge to the exact deployable-source commit"
           exit 1
