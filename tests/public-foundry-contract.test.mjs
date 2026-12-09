@@ -32,7 +32,12 @@ test('anonymous directory, authenticated Builder and standalone native contracts
    assert.ok(directoryNames.includes(n),'authenticated Builder catalog missing '+n);
   }
   assert.ok(!directoryNames.includes('get_commercial_offers'),'OAuth Directory contract must not expose public commerce-only tools');
-  for(const n of ['get_commercial_offers','recommend_commercial_offer','list_owned_read_tools','invoke_owned_read_tool','test_readonly_tool']){
+  for(const n of ['get_commercial_offers','recommend_commercial_offer']){
+   assert.ok(publicNames.includes(n),'anonymous public directory lost '+n);
+   assert.ok(!directoryNames.includes(n),'OAuth Directory contract must not expose '+n);
+   assert.ok(nativeNames.includes(n),'standalone native contract lost '+n);
+  }
+  for(const n of ['list_owned_read_tools','invoke_owned_read_tool','test_readonly_tool']){
    assert.ok(!publicNames.includes(n),'anonymous catalog exposed '+n);
    assert.ok(nativeNames.includes(n),'standalone native contract lost '+n);
   }
