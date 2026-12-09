@@ -16,3 +16,16 @@ test('legacy, stale, failed and changed receipt evidence never becomes a fresh p
  const report=ownerPassport(server,[],[],[{tool_name:tool.name,receipt_id:'write',state:'verified',receipt:{verified:true,definition_hash:definitionHash(tool),readback_hash:'proof'}}],{baseline_signature:{hash:'a'},last_sha256:'b',checked_at:read.created_at,drift_observations:1},'oauth',now);
  assert.equal(report.capabilities[0].managed_write.independent_readback,true);assert.equal(report.capabilities[0].managed_write.definition_match,'matches');assert.equal(report.api_contract_watch.status,'changed');
 });
+
+test('fresh read evidence does not transfer across authentication binding changes',()=>{
+ for(const [receipt,binding,expected] of [
+  [read,'none','auth_binding_changed'],
+  [read,'upstream_key','auth_binding_changed'],
+  [{...read,auth_binding:null},'oauth','auth_binding_unbound'],
+  [{...read,auth_binding:'conflicting'},'conflicting','auth_binding_conflict'],
+  [read,'oauth','fresh_pass']
+ ])assert.equal(ownerPassport(server,[],[receipt],[],null,binding,now).capabilities[0].owner_read_check.status,expected);
+ const report=ownerPassport(server,[],[read],[],null,'oauth',now);
+ assert.equal(report.authorization.permission_grant_verified,false);
+ assert.match(report.evidence_policy.meaning,/matching configured class only/);
+});
