@@ -136,7 +136,7 @@ export async function resolveAccount(name,identity,flow,req,{connect=()=>pool.co
  }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e}finally{db.release()}
 }
 export function socialIdentityRouter({passkey=()=>false,email=()=>false}={}){const router=Router();
- router.get('/api/auth/providers',(_req,res)=>{res.set('Cache-Control','no-store');res.json({google:!!providerConfig('google'),github:!!providerConfig('github'),passkey:passkey(),email:email()})});
+ router.get('/api/auth/providers',(_req,res)=>{res.set('Cache-Control','no-store');res.json({google:!!providerConfig('google'),github:!!providerConfig('github'),passkey:passkey(_req),email:email()})});
  router.get('/api/auth/social/:provider/start',(req,res)=>begin(req,res,req.params.provider,'login',req.query.return_to));
  router.post('/api/auth/social/:provider/link',requireAuth,(req,res)=>begin(req,res,req.params.provider,'link','/account.html'));
  router.get('/api/auth/social/:provider/callback',async(req,res)=>{
