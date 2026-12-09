@@ -84,6 +84,8 @@ Both existing artifacts are preserved. Updating application code or website copy
 
 ## Architecture and operating guides
 
+- [Canonical 100-priority execution ledger](docs/GA-100-EXECUTION-LEDGER.md)
+- [GA release execution roadmap](docs/GA-RELEASE-EXECUTION-2026-11-18.md)
 - [System architecture](docs/ARCHITECTURE.md)
 - [OAuth connections](docs/OAUTH-CONNECTIONS.md)
 - [MCP Apps](docs/MCP-APPS.md)
