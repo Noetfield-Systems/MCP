@@ -48,6 +48,7 @@ import {passkeyRouter,passkeyOrigin} from './passkeys.mjs';
 import {emailIdentityRouter,emailConfig} from './email-identity.mjs';
 import {initManagedInference} from './managed-inference.mjs';
 import {nativeChatRouter,initNativeChat} from './native-chat.mjs';
+import {modelApiRouter,initModelApi} from './model-api.mjs';
 import {workspaceAssetsRouter,initWorkspaceAssets} from './workspace-assets.mjs';
 
 const app=express(),port=Number(process.env.PORT||3000);
@@ -150,6 +151,10 @@ app.all('/mcp/:slug',async(req,res,next)=>{
     return managedMcp(server,tools,principal)(req,res,next);
   }catch(e){next(e);}
 });
+
+// OpenAI-compatible BYOK model API. The API key must carry model:invoke.
+app.use('/v1',express.json({limit:'2mb'}));
+app.use('/v1',modelApiRouter({readKey}));
 
 app.post('/api/stripe/webhook',express.raw({type:'application/json'}),async(req,res)=>{
   if(!process.env.STRIPE_WEBHOOK_SECRET)return j(res,503,'BILLING_NOT_CONFIGURED');
@@ -725,6 +730,7 @@ if(process.env.HEAD_AGENT_OWNER_LOOKUP_GOOGLE_SUBJECT&&!process.env.HEAD_AGENT_O
   try{const {lookupHeadOwner}=await import('./head-agent-owner-lookup.mjs');const result=await lookupHeadOwner(q,process.env);console.log(JSON.stringify({event:'HEAD_AGENT_OWNER_LOOKUP',...result}));}catch{console.log(JSON.stringify({event:'HEAD_AGENT_OWNER_LOOKUP',status:'LOOKUP_FAILED'}));}
 }
 await initNativeChat();
+await initModelApi();
 await initManagedInference();
 await initWorkspaceAssets();
 await initWorkflows();
