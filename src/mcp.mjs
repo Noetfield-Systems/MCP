@@ -21,7 +21,7 @@ import {providerCatalog} from './provider-starters.mjs';
 import {randomUUID} from 'node:crypto';
 import {allows,builderScope,writeScope,explicitScope} from './agent-access.mjs';
 import {writeAllowed} from './managed-write.mjs';
-import {verificationLabSnapshot,runVerificationChecks} from './verification-lab.mjs';
+import {verificationLabSnapshot,runVerificationChecks,acceptVerificationBaseline} from './verification-lab.mjs';
 
 export function managedMcp(server,tools,principal){
   const handler=createMcpHandler(()=>{
@@ -157,6 +157,15 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
       },guarded(async({server_id,client_label,checks})=>{
         const server=await myServer(server_id);
         return await runVerificationChecks(server,principal,checks,{clientLabel:client_label,clientLabelSource:'caller_asserted'});
+      }));
+      scoped('accept_mcp_contract_baseline',{
+        title:'Accept MCP Contract Baseline',
+        description:'Explicitly accept the latest successful response schema for one GET tool in a server you own. Requires the exact schema_hash returned by run_mcp_verification_checks. This records an owner-approved baseline; it does not publish a server revision or write to the upstream API.',
+        inputSchema:z.object({server_id:z.string().uuid(),tool_id:z.string().uuid(),expected_schema_hash:z.string().min(16).max(128)}),
+        annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}
+      },guarded(async({server_id,tool_id,expected_schema_hash})=>{
+        const server=await myServer(server_id);
+        return await acceptVerificationBaseline(server,tool_id,expected_schema_hash);
       }));
       scoped('create_server',{
         description:'Create a new draft MCP server in your Foundry workspace. This does not publish it.',
