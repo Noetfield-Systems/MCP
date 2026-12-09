@@ -55,3 +55,37 @@ A blank template is not evidence and must never be published as a delivered cust
 
 ## Acceptance ownership
 Technical QA owns independently reproduced SDK and host checks. Customer Delivery owns customer signoff. Operations owns live deployment/revision/trace and verified Stripe payment. The customer retains the authoritative data and account permissions. No unrelated portfolio ventures are involved.
+
+## Shared Foundry Doctor and Verification tools
+
+All three clients use the same remote Streamable HTTP endpoint: https://mcp.noetfield.com/mcp/foundry. No client-specific coding agent or adapter is required.
+
+- get_mcp_doctor_report: owner-scoped Doctor report, tool catalog and recent verification receipts; requires builder:read.
+- run_mcp_verification_checks: runs one to five bounded GET-only upstream checks and writes verification receipts; requires builder:write. It does not write to the upstream API.
+- Supply client_label as claude_code, codex or opencode. The label is caller-reported and stored with client_label_source=caller_asserted; it is not independently detected or proof of a named host.
+
+Set FOUNDRY_API_KEY in the local environment. Never commit it to config files, source control, screenshots or chat. Use only the scopes required for the intended operation. A generated configuration is still CONFIG_GENERATED; promote to NAMED_HOST_VERIFIED only after the actual installed client lists and invokes the tool and a matching Foundry receipt is read back.
+
+### Claude Code
+
+```sh
+claude mcp add --transport http foundry https://mcp.noetfield.com/mcp/foundry --header "Authorization: Bearer $FOUNDRY_API_KEY"
+claude mcp get foundry
+```
+
+### Codex CLI
+
+Add to ~/.codex/config.toml:
+
+```toml
+[mcp_servers.foundry]
+url = "https://mcp.noetfield.com/mcp/foundry"
+bearer_token_env_var = "FOUNDRY_API_KEY"
+```
+
+### OpenCode
+
+```sh
+opencode mcp add foundry --url https://mcp.noetfield.com/mcp/foundry --header 'Authorization=Bearer {env:FOUNDRY_API_KEY}'
+opencode mcp list
+```
