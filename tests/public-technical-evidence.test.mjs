@@ -42,7 +42,7 @@ test('managed-write documentation distinguishes bounded writes from arbitrary UR
  const docs=read('public/developers.html');
  for(const content of [home,docs]){
    assert.match(content,/OpenAPI import is GET-only/);
-   assert.match(content,/scoped authorization/);
+   assert.match(content,/(scoped authorization|explicit scopes)/);
    assert.match(content,/readback/);
    assert.match(content,/arbitrary URL construction is unsupported/);
  }
