@@ -72,9 +72,19 @@ test('enumerated static JSON design assets use asset budget without permitting a
  const middleware=throttle({now:()=>1000,publicFiles});
  const call=(path,method='GET')=>{let status=200;const res={setHeader(){},status(n){status=n;return this},json(){return this}};middleware({path,method,ip:'203.0.113.2'},res,()=>{});return status};
  for(let i=0;i<200;i++)assert.equal(call('/design-system-tokens.json'),200);
- for(let i=0;i<180;i++)assert.equal(call('/api/me'),200);
- assert.equal(call('/api/me'),429);
+ for(let i=0;i<180;i++)assert.equal(call('/api/servers'),200);
+ assert.equal(call('/api/servers'),429);
  assert.equal(call('/missing.json'),429);
  assert.equal(call('/design-system-tokens.json','POST'),429);
  assert.equal(call('/design-system-tokens.json'),200);
+});
+
+test('identity introspection has a bounded budget independent of mutations and other API paths',()=>{
+ const middleware=throttle({now:()=>1000});const call=(path,method='GET')=>{let status=200;const res={setHeader(){},status(n){status=n;return this},json(){return this}};middleware({path,method,ip:'203.0.113.2'},res,()=>{});return status};
+ for(let i=0;i<120;i++)assert.equal(call('/api/me'),200);
+ assert.equal(call('/api/me'),429);
+ assert.equal(call('/api/auth/passkeys/register/options','POST'),200);
+ for(let i=0;i<179;i++)assert.equal(call('/api/servers'),200);
+ assert.equal(call('/api/me','POST'),429);
+ assert.equal(call('/api/me/orders'),429);
 });
