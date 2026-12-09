@@ -122,6 +122,13 @@ export function enforceOrigin(req,res,next){
  if(origin){try{if(new URL(origin).host===req.get('host')&&new URL(origin).protocol===(req.secure?'https:':'http:')) return next();}catch{} return res.status(403).json({error:'ORIGIN_MISMATCH'});}
  return next(); // non-browser API clients authenticate with bearer tokens
 }
+// Called only for startup-enumerated files under the public root.
+export function publicFileKind(file){
+ if(/^\/(?:api|mcp|oauth|agent-kit|\.well-known)(?:\/|$)/i.test(file))return undefined;
+ if(/\.html$/i.test(file))return 'page';
+ if(/\.(?:css|js|mjs|json|ico|png|svg|webp|woff2?|jpg|jpeg|gif|avif|wasm)$/i.test(file))return 'asset';
+ return undefined;
+}
 // Public file reads have independent budgets. Only real, startup-enumerated
 // static files qualify; no user-chosen suffix or route prefix bypasses API limits.
 export function throttle({now=Date.now,publicFiles=new Map()}={}){

@@ -15,6 +15,7 @@ if(!base){
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
 const context=await browser.newContext({viewport:{width:1440,height:900},colorScheme:'dark'});
 const page=await context.newPage();const issues=[],records=[];
+page.on('response',response=>{const pathname=new URL(response.url()).pathname;if(pathname==='/design-system-tokens.json'||pathname==='/api/me'){if(response.status()>=400&&response.status()!==401)console.log('DESIGN_QA_RESPONSE_DIAGNOSTIC',pathname,response.status(),response.headers()['retry-after']||'');}});
 await mkdir('artifacts',{recursive:true});
 try{
  await page.goto(base+'/');await page.waitForSelector('.fd-controls',{state:'attached'});assert.equal(await page.locator('html').getAttribute('data-foundry-style'),'atelier');assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgb(234, 230, 222)');

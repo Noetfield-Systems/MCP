@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {readFileSync,readdirSync} from 'node:fs';
 import {q,initDb,requireAuth,ownedServer,pool} from './db.mjs';
-import {token,sha,passwordHash,passwordMatches,validatedTarget,specTools,toolUrl,safeGet,enforceOrigin,throttle} from './security.mjs';
+import {token,sha,passwordHash,passwordMatches,validatedTarget,specTools,toolUrl,safeGet,enforceOrigin,throttle,publicFileKind} from './security.mjs';
 import {managedMcp,foundryMcp} from './mcp.mjs';
 import {allows,keyGrant,bearerValue,operationGrant,explicitScope} from './agent-access.mjs';
 import {writeDefinition} from './managed-write.mjs';
@@ -78,12 +78,11 @@ function indexPublicFiles(dir,prefix=''){
   const file=prefix+'/'+entry.name;
   if(entry.isDirectory()){if(!entry.name.startsWith('.'))indexPublicFiles(path.join(dir,entry.name),file);continue;}
   if(!entry.isFile()||entry.name.startsWith('.'))continue;
-  // Never classify a dynamic endpoint as public, even if a file shares its name.
-  if(/^\/(?:api|mcp|oauth|agent-kit|\.well-known)(?:\/|$)/i.test(file))continue;
-  if(/\.html$/i.test(file)){
-   publicFiles.set(file,'page');publicFiles.set(file.slice(0,-5),'page');
-   if(file==='/index.html')publicFiles.set('/','page');
-  }else if(/\.(?:css|js|mjs|ico|png|svg|webp|woff2?|jpg|jpeg|gif|avif|wasm)$/i.test(file))publicFiles.set(file,'asset');
+  const kind=publicFileKind(file);
+  if(kind==='page'){
+   publicFiles.set(file,kind);publicFiles.set(file.slice(0,-5),kind);
+   if(file==='/index.html')publicFiles.set('/',kind);
+  }else if(kind==='asset')publicFiles.set(file,kind);
  }
 }
 indexPublicFiles(ROOT);

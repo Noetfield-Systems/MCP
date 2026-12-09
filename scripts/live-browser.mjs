@@ -93,7 +93,8 @@ try{
    assert.equal(await page.locator('footer.foundry-footer').count(),1,'canonical footer: '+route);
    const identity=page.locator('header.foundry-nav > .fd-primary-account');
    await identity.locator('.fd-account-signin').waitFor({state:'visible',timeout:15000});
-   await page.waitForFunction(()=>document.querySelector('header.foundry-nav > .fd-primary-account')?.dataset.fdAccount==='guest');
+   try{await page.waitForFunction(()=>document.querySelector('header.foundry-nav > .fd-primary-account')?.dataset.fdAccount==='guest');}
+   catch(error){console.error('GUEST_HEADER_STATE_DIAGNOSTIC',route,await identity.getAttribute('data-fd-account'),await identity.locator('.fd-account-status').textContent());throw error;}
    const values=await page.evaluate(()=>{
      const header=document.querySelector('header.foundry-nav');
      const account=header.querySelector('.fd-primary-account');
