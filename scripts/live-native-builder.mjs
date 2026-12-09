@@ -25,16 +25,46 @@ const email='conformance-'+suffix+'@foundry.invalid';
 const password='Conformance!'+randomUUID();
 const expectedDeploySha=process.env.FOUNDRY_EXPECTED_DEPLOY_SHA||process.env.GITHUB_SHA||null;
 let cookie='',created=false;
+const externalSourceReadback=async(endpoint,selectedTools=[])=>{
+ const response=await safeFetch(base+'/api/external-mcp',{headers:{...(cookie?{cookie}:{}),'Cache-Control':'no-store'},signal:AbortSignal.timeout(10000)});
+ if(!response.ok)return null;
+ const data=await response.json().catch(()=>null);
+ const existing=data?.sources?.find(x=>x.endpoint===endpoint);
+ if(!existing)return null;
+ const names=Array.isArray(existing.tools)?existing.tools.map(x=>x.name):[];
+ if(selectedTools.length&&!selectedTools.every(name=>names.includes(name)))return null;
+ return existing;
+};
 const post=async(path,body,method='POST')=>{
- const response=await safeFetch(base+path,{
-  method,headers:{'content-type':'application/json',...(cookie?{cookie}:{} )},
-  body:JSON.stringify(body),signal:AbortSignal.timeout(14000)
- });
- const raw=await response.text();let data;
- try{data=JSON.parse(raw);}catch{data={error:raw.slice(0,300)};}
- if(!response.ok)throw Error(method+' '+path+' HTTP '+response.status+': '+(data.error||'unknown'));
- if(!cookie&&response.headers.get('set-cookie'))cookie=response.headers.get('set-cookie').split(';')[0];
- return data;
+ for(let attempt=0;attempt<5;attempt++){
+  const response=await safeFetch(base+path,{
+   method,headers:{'content-type':'application/json',...(cookie?{cookie}:{} )},
+   body:JSON.stringify(body),signal:AbortSignal.timeout(14000)
+  });
+  const raw=await response.text();let data;
+  try{data=JSON.parse(raw);}catch{data={error:raw.slice(0,300)};}
+  if(path==='/api/external-mcp'&&method==='POST'&&body?.selected_tools){
+   // A Cloudflare Container can be stopped between deploy/acceptance and start
+   // on first use. Reconcile the durable source row before retrying a 503 or
+   // an idempotency conflict; never create a duplicate import.
+   if((response.status===503&&data.error==='Foundry temporarily unavailable')||
+      (response.status===400&&data.error==='EXTERNAL_SOURCE_ALREADY_EXISTS')){
+    const existing=await externalSourceReadback(body.endpoint,body.selected_tools);
+    if(existing)return {source:'external:'+existing.id,tools:existing.tools.map(x=>x.name),execution_verified:false};
+   }
+  }
+  if(response.status===503&&path==='/api/external-mcp'&&data.error==='Foundry temporarily unavailable'&&attempt<4){
+   const retryAfter=Number(response.headers.get('retry-after'));
+   const delay=Number.isInteger(retryAfter)&&retryAfter>=1&&retryAfter<=30?retryAfter*1000:5000;
+   console.log('FOUNDRY_CONTAINER_COLD_START_RETRY '+(attempt+1)+'/4 after '+delay+'ms');
+   await wait(delay);
+   continue;
+  }
+  if(!response.ok)throw Error(method+' '+path+' HTTP '+response.status+': '+(data.error||'unknown'));
+  if(!cookie&&response.headers.get('set-cookie'))cookie=response.headers.get('set-cookie').split(';')[0];
+  return data;
+ }
+ throw Error('FOUNDRY_CONTAINER_COLD_START_RETRY_EXHAUSTED');
 };
 const result=r=>{
  assert.ok(!r.isError,JSON.stringify(r.content||r));
