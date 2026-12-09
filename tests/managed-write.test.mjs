@@ -29,3 +29,15 @@ test('OAuth managed write reuses durable receipt, exact scope, and independent r
   await assert.rejects(executeManagedWrite(server,tool,args,{id:'owner',scopes:['managed:invoke']},{query,request,accessToken}),/MCP_WRITE_SCOPE_REQUIRED/);assert.equal(calls.length,2);
  }finally{for(const n of names)if(prior[n]===undefined)delete process.env[n];else process.env[n]=prior[n]}
 });
+
+test('nested write contract agrees with MCP schema and execution input validation',async()=>{
+ const {schemaFor}=await import('../src/managed-execution.mjs');
+ const structured={...tool,params:[...tool.params,{name:'details',in:'body',type:'object',required:true,schema:{type:'object',required:['tags'],additionalProperties:false,properties:{tags:{type:'array',maxItems:2,items:{type:'string',maxLength:10}},enabled:{type:'boolean'}}}}]};
+ const valid={name:'new',details:{tags:['one','two'],enabled:true},request_id:'structured-1234'};
+ assert.equal(schemaFor(structured.params,true).safeParse(valid).success,true);
+ assert.deepEqual(writeInput(structured,valid).body,{name:'new',details:{tags:['one','two'],enabled:true}});
+ for(const details of [{tags:['one','two','three']},{tags:[4]},{tags:['one'],admin:true},{enabled:true},{tags:['x'.repeat(11)]}]){
+  const bad={...valid,details};assert.equal(schemaFor(structured.params,true).safeParse(bad).success,false);assert.throws(()=>writeInput(structured,bad));
+ }
+ assert.throws(()=>writeDefinition({...structured,write_policy:{...structured.write_policy,expected_arg:'details'}}));
+});

@@ -4,11 +4,12 @@ import {toolUrl} from './security.mjs';
 import {guardedManagedGet} from './oauth.mjs';
 import {classifyToolError} from './diagnostics.mjs';
 import {executeManagedWrite} from './managed-write.mjs';
+import {managedParamSchema} from './managed-json-schema.mjs';
 
 export function schemaFor(params,write=false){
   const shape={};
   for(const p of params||[]){
-    let entry=p.type==='integer'?z.number().int():p.type==='number'?z.number():p.type==='boolean'?z.boolean():z.string().max(500);
+    let entry=write?managedParamSchema(p):p.type==='integer'?z.number().int():p.type==='number'?z.number():p.type==='boolean'?z.boolean():z.string().max(500);
     shape[p.name]=p.required?entry:entry.optional();
   }
   if(write){shape.request_id=z.string().regex(/^[A-Za-z0-9_-]{12,100}$/);return z.strictObject(shape);}
