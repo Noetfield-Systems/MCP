@@ -121,6 +121,17 @@ export async function runVerificationChecks(server,user,suite,{clientLabel='web_
  }
  return {results,all_passed:results.every(x=>x.outcome==='passed'),client_label:label,client_label_source:labelSource,independent_host_compatibility:'not_tested',note:'The suite records owner-authorized GET checks and response-shape evidence. It does not certify external client compatibility, writes, or production safety.'};
 }
+export async function acceptVerificationBaseline(server,toolId,expectedSchemaHash){
+  const tool=await q('SELECT id FROM tools WHERE id=$1 AND server_id=$2',[toolId,server.id]);
+  if(!tool.rows.length)throw Error('TOOL_NOT_FOUND');
+  const checks=await q("SELECT shape,schema_hash,created_at FROM integration_test_receipts WHERE tool_id=$1 AND server_id=$2 AND outcome='passed' ORDER BY created_at DESC LIMIT 1",[toolId,server.id]);
+  if(!checks.rows.length||!checks.rows[0].schema_hash)throw Error('NO_SUCCESSFUL_CONTRACT_CHECK');
+  if(expectedSchemaHash!==checks.rows[0].schema_hash)throw Error('LATEST_SCHEMA_HASH_REQUIRED');
+  await q("INSERT INTO integration_contract_baselines(tool_id,server_id,shape,schema_hash,accepted_at) VALUES($1,$2,$3::jsonb,$4,now()) ON CONFLICT(tool_id) DO UPDATE SET shape=excluded.shape,schema_hash=excluded.schema_hash,accepted_at=now()",
+    [toolId,server.id,JSON.stringify(checks.rows[0].shape),checks.rows[0].schema_hash]);
+  return {accepted:true,schema_hash:checks.rows[0].schema_hash,source:'explicit_owner_action',note:'Baseline accepted; no published server revision was changed.'};
+}
+
 export function verificationLabRouter({auth}){
   const router=express.Router();
   const error=(res,status,code)=>res.status(status).json({error:code});
@@ -161,15 +172,12 @@ export function verificationLabRouter({auth}){
   }
  });
  router.post('/api/lab/servers/:id/baselines/:toolId/accept',auth,async(req,res)=>{
-    const server=await owned(req,res);if(!server)return;
-    const tool=await q('SELECT id FROM tools WHERE id=$1 AND server_id=$2',[req.params.toolId,server.id]);
-    if(!tool.rows.length)return error(res,404,'TOOL_NOT_FOUND');
-    const checks=await q("SELECT shape,schema_hash,created_at FROM integration_test_receipts WHERE tool_id=$1 AND server_id=$2 AND outcome='passed' ORDER BY created_at DESC LIMIT 1",[req.params.toolId,server.id]);
-    if(!checks.rows.length||!checks.rows[0].schema_hash)return error(res,409,'NO_SUCCESSFUL_CONTRACT_CHECK');
-    if(req.body?.expected_schema_hash!==checks.rows[0].schema_hash)return error(res,409,'LATEST_SCHEMA_HASH_REQUIRED');
-    await q("INSERT INTO integration_contract_baselines(tool_id,server_id,shape,schema_hash,accepted_at) VALUES($1,$2,$3::jsonb,$4,now()) ON CONFLICT(tool_id) DO UPDATE SET shape=excluded.shape,schema_hash=excluded.schema_hash,accepted_at=now()",
-      [req.params.toolId,server.id,JSON.stringify(checks.rows[0].shape),checks.rows[0].schema_hash]);
-    return res.json({accepted:true,schema_hash:checks.rows[0].schema_hash,source:'explicit_owner_action',note:'Baseline accepted; no published server revision was changed.'});
-  });
+     const server=await owned(req,res);if(!server)return;
+     try{return res.json(await acceptVerificationBaseline(server,req.params.toolId,req.body?.expected_schema_hash));}
+     catch(e){
+       const status=({TOOL_NOT_FOUND:404,NO_SUCCESSFUL_CONTRACT_CHECK:409,LATEST_SCHEMA_HASH_REQUIRED:409})[e.message]||500;
+       return error(res,status,status===500?'BASELINE_ACCEPTANCE_UNAVAILABLE':e.message);
+     }
+   });
   return router;
 }
