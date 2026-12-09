@@ -44,7 +44,7 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
     const appUri='ui://mcp-foundry/studio.html';
     registerAppTool(mcp,'open_foundry_app',{
       title:'Open MCP Foundry Studio',
-      description:'Open interactive Foundry directory and authenticated Builder workspace in a compatible MCP Apps host.',
+      description:'Open Foundry Studio in an MCP Apps-compatible host. The view does not authenticate or grant access; owner-scoped Builder operations require a separate authenticated connection and the appropriate scopes.',
       inputSchema:z.object({}),
       _meta:{ui:{resourceUri:appUri}},
       annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}
@@ -68,12 +68,12 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
       registerHeadAgentTools(mcp,principal);
     }
     mcp.registerTool('assess_commerce_readiness',{title:'Commerce Source Readiness',description:'Inspect caller-provided REDACTED source snippets for Shopify offline-token and Gadget dependency signals. Static lexical triage only; no provider connection, runtime verification, source execution or purchase. Do not submit secrets or private customer data.',inputSchema:z.strictObject({app_type:z.enum(['public','custom','unknown']).default('unknown'),files:z.array(z.strictObject({name:z.string().min(1).max(180),text:z.string().max(60000)})).min(1).max(16)}),annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}},async args=>{try{const data=assessCommerce(args);return {content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data}}catch(e){return {isError:true,content:[{type:'text',text:e.message}]}}});
-    mcp.registerTool('search_servers',{description:'Search published public MCP servers in MCP Foundry',inputSchema:z.object({query:z.string().max(100).optional()}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}
+    mcp.registerTool('search_servers',{description:'Search published, public Foundry servers by name or description. Results exclude private and draft servers; this does not test upstream health or invoke tools. Use get_server_tools to inspect one public catalog and authenticated list_my_servers to inspect your own workspace.',inputSchema:z.object({query:z.string().max(100).optional()}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}
       },async({query=''})=>{
       const {rows}=await q('SELECT slug,name,description FROM servers WHERE status=\'published\' AND visibility=\'public\' AND published_snapshot IS NOT NULL AND (name ILIKE $1 OR description ILIKE $1) ORDER BY updated_at DESC LIMIT 25',['%'+query+'%']);
       return {content:[{type:'text',text:JSON.stringify(rows)}]};
     });
-    mcp.registerTool('get_server_tools',{description:'List tools published by one MCP Foundry server',inputSchema:z.object({slug:z.string().max(80)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}
+    mcp.registerTool('get_server_tools',{description:'List the declared tool names, descriptions and parameters in one published public Foundry server by exact slug. This is catalog inspection only: it does not invoke tools, test upstream health, or expose private and draft servers.',inputSchema:z.object({slug:z.string().max(80)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}
       },async({slug})=>{
       const {rows}=await q("SELECT name,published_snapshot->'tools' AS tools FROM servers WHERE slug=$1 AND status='published' AND visibility='public' AND published_snapshot IS NOT NULL",[slug]);
       const tools=rows[0]?.tools||[];
