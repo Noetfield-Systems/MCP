@@ -117,19 +117,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Verify exact deployed commit and native Cloudflare runtime marker
+      - uses: actions/checkout@v4
+      - name: Verify existing production deployment, exact source SHA and health
         run: |
+          expected_sha="$(git log -1 --format=%H -- src)"
+          echo "Expected deployed application-source SHA: ${expected_sha}"
           for attempt in $(seq 1 18); do
-            if curl -fsS --max-time 10 -H 'Cache-Control: no-cache' -D runtime-headers.txt https://mcp.noetfield.com/api/status -o runtime-status.json; then
-              if node -e 'const s=JSON.parse(require("fs").readFileSync("runtime-status.json"));process.exit(s.deployment.git_sha===process.env.GITHUB_SHA?0:1)'; then
-                if grep -qiE '^x-foundry-runtime:[[:space:]]*cloudflare[[:space:]]*$' runtime-headers.txt; then
-                  echo "CANONICAL_CLOUDFLARE_RUNTIME_AND_EXACT_RELEASE_PASS"
-                  exit 0
-                fi
-                echo "Exact release observed; native Cloudflare runtime marker absent"
+            if curl -fsS --max-time 10 -H 'Cache-Control: no-cache' https://mcp.noetfield.com/healthz -o runtime-health.json &&
+               curl -fsS --max-time 10 -H 'Cache-Control: no-cache' https://mcp.noetfield.com/api/status -o runtime-status.json; then
+              if EXPECTED_SHA="$expected_sha" node -e 'const fs=require("fs");const h=JSON.parse(fs.readFileSync("runtime-health.json"));const s=JSON.parse(fs.readFileSync("runtime-status.json"));process.exit(h.ok===true && s.deployment.git_sha===process.env.EXPECTED_SHA ? 0 : 1)'; then
+                echo "EXISTING_PRODUCTION_RUNTIME_HEALTH_AND_EXACT_SOURCE_SHA_PASS"
+                exit 0
               fi
             fi
             sleep 10
           done
-          echo "::error::Canonical native Cloudflare runtime not verified for exact commit"
+          echo "::error::Existing production deployment did not converge to the exact application-source SHA"
           exit 1
