@@ -91,6 +91,7 @@ async function loadDetails(){
     '<li>'+esc(c.tool_name)+' · '+esc(c.outcome)+' · '+esc(c.duration_ms)+'ms'+
     (c.error_code?' · '+esc(c.error_code):'')+
     (c.drift?' · <strong class="launch-error">Contract changed</strong>':'')+
+    ' · '+esc(c.client_label||'web_studio')+' ('+esc(c.client_label_source||'product_ui')+')'+
     ' · '+esc(formatDate(c.created_at))+'</li>').join('')+'</ul>':
     '<p>No persisted owner check receipts yet.</p>');
   renderTools(d.tools);renderDrift(d.checks);prepareDistribution(d.server);
@@ -127,7 +128,7 @@ async function runTests(){
    headers:{'Content-Type':'application/json'},body:JSON.stringify({checks})});
   $('test-results').innerHTML='<h3>Persistent owner checks recorded</h3><ul>'+r.results.map(c=>
    '<li><strong>'+esc(c.tool_name)+'</strong> · '+esc(c.outcome)+' · '+esc(c.duration_ms)+'ms · '+
-   esc(c.contract_status)+(c.error_code?' · '+esc(c.error_code):'')+'</li>').join('')+'</ul>'+
+   esc(c.contract_status)+(c.error_code?' · '+esc(c.error_code):'')+' · '+esc(c.client_label||'web_studio')+' ('+esc(c.client_label_source||'product_ui')+')'+'</li>').join('')+'</ul>'+
    '<p class="launch-small">Independent MCP host compatibility remains untested by this tool.</p>';
   await loadDetails();
  }catch(e){testStatus('Tests failed: '+e.message,true);}

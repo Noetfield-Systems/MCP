@@ -5,9 +5,10 @@ import {once} from 'node:events';
 import {Client,StreamableHTTPClientTransport} from '@modelcontextprotocol/client';
 import {foundryMcp} from '../src/mcp.mjs';
 
-test('public directory exposes fixed reviewed tools while independent native surface retains its contracts',async()=>{
- const principal={id:'00000000-0000-4000-8000-000000000001',scopes:['builder:read','builder:write','managed:invoke'],plan:'free'};
+test('anonymous directory, authenticated Builder and standalone native contracts remain distinct',async()=>{
+ const principal={id:'00000000-0000-4000-8000-000000000001',scopes:['builder:read','builder:write','managed:invoke','google-workspace:read'],plan:'free'};
  const app=express();
+ app.all('/public',foundryMcp(null));
  app.all('/directory',foundryMcp(principal,{directoryPlugin:true}));
  app.all('/native',foundryMcp(principal));
  const server=app.listen(0,'127.0.0.1');
@@ -15,20 +16,44 @@ test('public directory exposes fixed reviewed tools while independent native sur
  const clients=[];
  try{
   const lists={};
-  for(const name of ['directory','native']){
+  for(const name of ['public','directory','native']){
    const c=new Client({name:'contract-regression',version:'1.0.0'},{versionNegotiation:{mode:'auto'}});
    clients.push(c);
    await c.connect(new StreamableHTTPClientTransport(new URL('http://127.0.0.1:'+server.address().port+'/'+name)));
    lists[name]=(await c.listTools()).tools;
   }
-  const pub=lists.directory.map(x=>x.name),native=lists.native.map(x=>x.name);
-  for(const n of ['get_commercial_offers','recommend_commercial_offer','list_owned_read_tools','invoke_owned_read_tool','test_readonly_tool']){
-   assert.ok(!pub.includes(n),'public contract contains '+n);
-   assert.ok(native.includes(n),'native contract lost '+n);
+  const names=Object.fromEntries(Object.entries(lists).map(([k,v])=>[k,v.map(x=>x.name)]));
+  const publicNames=names.public,directoryNames=names.directory,nativeNames=names.native;
+  for(const n of ['open_foundry_app','agent_integration_evidence_check','assess_commerce_readiness','search_servers','get_server_tools','discover_provider_integrations','get_commercial_offers','recommend_commercial_offer','planning_prepare','planning_inspect_context','planning_research','planning_compare_options','planning_create','planning_critique','planning_revise','planning_compile','discover_stuck_signals','verify_residual_pain','recommend_commercial_action']){
+   assert.ok(publicNames.includes(n),'anonymous public catalog missing '+n);
   }
-  for(const n of ['open_foundry_app','search_servers','get_server_tools','get_authenticated_identity','list_my_servers','create_server','add_readonly_tool','import_openapi','publish_server','get_server_usage','inspect_owned_server'])assert.ok(pub.includes(n),'public contract missing '+n);
-  assert.ok(!pub.includes('provider_gateway_read'));
-  assert.ok(!native.includes('inspect_owned_server'));
-  for(const t of lists.directory)for(const k of ['readOnlyHint','destructiveHint','openWorldHint'])assert.equal(typeof t.annotations?.[k],'boolean',t.name+':'+k);
+  for(const n of ['get_authenticated_identity','list_my_servers','create_server','add_readonly_tool','import_openapi','publish_server','get_server_usage','inspect_owned_server']){
+   assert.ok(!publicNames.includes(n),'anonymous public catalog exposed Builder operation '+n);
+   assert.ok(directoryNames.includes(n),'authenticated Builder catalog missing '+n);
+  }
+  assert.ok(!directoryNames.includes('get_commercial_offers'),'OAuth Directory contract must not expose public commerce-only tools');
+  for(const n of ['get_commercial_offers','recommend_commercial_offer']){
+   assert.ok(publicNames.includes(n),'anonymous public directory lost '+n);
+   assert.ok(!directoryNames.includes(n),'OAuth Directory contract must not expose '+n);
+   assert.ok(nativeNames.includes(n),'standalone native contract lost '+n);
+  }
+  for(const n of ['list_owned_read_tools','invoke_owned_read_tool','test_readonly_tool']){
+   assert.ok(!publicNames.includes(n),'anonymous catalog exposed '+n);
+   assert.ok(nativeNames.includes(n),'standalone native contract lost '+n);
+  }
+  assert.ok(!directoryNames.includes('provider_gateway_read'));
+  assert.ok(nativeNames.includes('provider_gateway_read'));
+  assert.ok(!nativeNames.includes('inspect_owned_server'));
+  const search=lists.public.find(t=>t.name==='search_servers');
+  const getTools=lists.public.find(t=>t.name==='get_server_tools');
+  assert.match(search.description,/published, public.*name or description/i);
+  assert.match(search.description,/private and draft/i);
+  assert.match(getTools.description,/catalog inspection only/i);
+  assert.match(getTools.description,/does not invoke tools/i);
+  const planning=lists.public.filter(t=>t.name.startsWith('planning_'));
+  assert.equal(planning.length,8);
+  assert.equal(new Set(planning.map(t=>t.description)).size,8,'planning tools need distinct use guidance');
+  for(const t of planning)assert.match(t.description,/Does not|does not/i,t.name+' must state its boundary');
+  for(const t of [...lists.public,...lists.directory,...lists.native])for(const k of ['readOnlyHint','destructiveHint','openWorldHint'])assert.equal(typeof t.annotations?.[k],'boolean',t.name+':'+k);
  }finally{for(const c of clients)await c.close().catch(()=>{});server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });

@@ -72,9 +72,53 @@ export function doctorReport(server,{errors=[],checks=[]}={}){
   if(checks.some(c=>c.drift===true))problems.push({code:'CONTRACT_DRIFT_DETECTED',remedy:'Review the latest owner-initiated response schema and accept a new baseline only after verifying the change.'});
   return {scope:'foundry_published_config_and_observed_owner_events',runtime_mcp_probe:'not_performed_by_this_report',
     independent_certification:false,configuration_ready:published&&tools>0,
-    issues:problems,latest_owner_check:checks[0]?{outcome:checks[0].outcome,at:checks[0].created_at}:null};
+    issues:problems,latest_owner_check:checks[0]?{outcome:checks[0].outcome,at:checks[0].created_at,client_label:checks[0].client_label||'web_studio',client_label_source:checks[0].client_label_source||'product_ui'}:null};
 }
 
+export function normalizeClientLabel(value='web_studio'){
+ const allowed=['web_studio','claude_code','codex','opencode','other'];
+ if(!allowed.includes(value))throw Error('INVALID_CLIENT_LABEL');
+ return value;
+}
+export function normalizeClientLabelSource(value='product_ui'){
+ if(!['product_ui','caller_asserted'].includes(value))throw Error('INVALID_CLIENT_LABEL_SOURCE');
+ return value;
+}
+export async function verificationLabSnapshot(server){
+ const [tools,checks,errors,external]=await Promise.all([
+  q('SELECT id,name,description,params FROM tools WHERE server_id=$1 ORDER BY name',[server.id]),
+  q('SELECT r.id,r.tool_id,r.tool_name,r.outcome,r.error_code,r.duration_ms,r.shape,r.schema_hash,r.baseline_hash,r.drift,r.client_label,r.client_label_source,r.created_at,t.name AS current_name,t.accepted_shape FROM integration_test_receipts r LEFT JOIN tools t ON t.id=r.tool_id WHERE r.server_id=$1 ORDER BY r.created_at DESC LIMIT 30',[server.id]),
+  q("SELECT error_code,count(*)::int AS calls FROM tool_errors WHERE server_id=$1 AND created_at>now()-interval '30 days' GROUP BY error_code ORDER BY calls DESC LIMIT 8",[server.id]),
+  q("SELECT count(*)::int AS calls,count(*) FILTER(WHERE outcome='succeeded')::int AS succeeded FROM external_tool_calls WHERE server_id=$1 AND created_at>now()-interval '30 days'",[server.id])
+ ]);
+ return {server:{id:server.id,name:server.name,status:server.status,visibility:server.visibility,has_unpublished_changes:server.has_unpublished_changes,published_revision:server.published_revision},tools:tools.rows,checks:checks.rows,external_calls_30d:external.rows[0]||{calls:0,succeeded:0},doctor:doctorReport(server,{errors:errors.rows,checks:checks.rows}),caveat:'Owner-run checks record bounded GET evidence only; they do not independently certify an external host or prove write-operation safety.'};
+}
+export async function runVerificationChecks(server,user,suite,{clientLabel='web_studio',clientLabelSource='product_ui'}={}){
+ const label=normalizeClientLabel(clientLabel),labelSource=normalizeClientLabelSource(clientLabelSource);
+ if(!Array.isArray(suite)||suite.length<1||suite.length>5)throw Error('TEST_SUITE_MUST_HAVE_1_TO_5_CASES');
+ if(suite.some(x=>!x||typeof x.tool_id!=='string'||!x.args||typeof x.args!=='object'||Array.isArray(x.args)||JSON.stringify(x.args).length>1500))throw Error('INVALID_TEST_CASE');
+ const count=await q("SELECT count(*)::int AS calls FROM integration_test_receipts WHERE server_id=$1 AND created_at>now()-interval '24 hours'",[server.id]);
+ if(count.rows[0].calls+suite.length>40)throw Error('DAILY_TEST_BUDGET_REACHED');
+ const results=[];
+ for(const entry of suite){
+  const {rows}=await q('SELECT * FROM tools WHERE id=$1 AND server_id=$2',[entry.tool_id,server.id]);
+  if(!rows.length)throw Error('TOOL_NOT_FOUND');
+  const tool=rows[0];
+  if(String(tool.method||'GET').toUpperCase()!=='GET')throw Error('READONLY_TEST_REQUIRES_GET');
+  const started=Date.now();let outcome='passed',errorCode=null,shape=null,fingerprint=null;
+  try{
+   const target=toolUrl(tool,entry.args);
+   const result=await guardedManagedGet(server,user,target);
+   shape=reviewShape(result.body);fingerprint=sha(shape);
+  }catch(e){outcome='failed';errorCode=classifyToolError(e);}
+  const duration=Math.max(0,Date.now()-started);
+  await q(`INSERT INTO integration_test_receipts(id,server_id,tool_id,tool_name,outcome,error_code,duration_ms,shape,schema_hash,baseline_hash,drift,definition_hash,auth_binding,client_label,client_label_source)
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13,$14,$15)`,
+   [randomUUID(),server.id,tool.id,tool.name,outcome,errorCode,duration,shape?JSON.stringify(shape):null,fingerprint,tool.accepted_shape_hash||null,!!(fingerprint&&tool.accepted_shape_hash&&fingerprint!==tool.accepted_shape_hash),definitionHash(tool),tool.auth_binding||'none',label,labelSource]);
+  results.push({tool_id:tool.id,tool_name:tool.name,outcome,error_code:errorCode,duration_ms:duration,contract_status:fingerprint?(tool.accepted_shape_hash?(fingerprint===tool.accepted_shape_hash?'matches_baseline':'drift_detected'):'baseline_not_accepted'):'unavailable',schema_hash:fingerprint,definition_hash:definitionHash(tool),client_label:label,client_label_source:labelSource});
+ }
+ return {results,all_passed:results.every(x=>x.outcome==='passed'),client_label:label,client_label_source:labelSource,independent_host_compatibility:'not_tested',note:'The suite records owner-authorized GET checks and response-shape evidence. It does not certify external client compatibility, writes, or production safety.'};
+}
 export function verificationLabRouter({auth}){
   const router=express.Router();
   const error=(res,status,code)=>res.status(status).json({error:code});
@@ -89,20 +133,11 @@ export function verificationLabRouter({auth}){
     catch{return error(res,400,'INVALID_CURATION_INPUT');}
   });
   router.get('/api/lab/servers/:id',auth,async(req,res)=>{
-    const server=await owned(req,res);if(!server)return;
-    const [tools,checks,errors,external]=await Promise.all([
-      q('SELECT id,name,description,params FROM tools WHERE server_id=$1 ORDER BY name',[server.id]),
-      q('SELECT r.id,r.tool_id,r.tool_name,r.outcome,r.error_code,r.duration_ms,r.shape,r.schema_hash,r.baseline_hash,r.drift,r.created_at,b.shape AS accepted_shape FROM integration_test_receipts r LEFT JOIN integration_contract_baselines b ON b.tool_id=r.tool_id WHERE r.server_id=$1 ORDER BY r.created_at DESC LIMIT 30',[server.id]),
-      q("SELECT error_code,count(*)::int AS calls FROM tool_events WHERE server_id=$1 AND success=false AND created_at>now()-interval '30 days' GROUP BY error_code ORDER BY calls DESC LIMIT 5",[server.id]),
-      q("SELECT count(*)::int AS calls,count(*) FILTER (WHERE success)::int AS succeeded,count(DISTINCT date_trunc('day',created_at))::int AS active_days FROM tool_events WHERE server_id=$1 AND created_at>now()-interval '30 days'",[server.id])
-    ]);
-    res.setHeader('Cache-Control','no-store');
-    return res.json({server:{id:server.id,slug:server.slug,name:server.name,status:server.status,visibility:server.visibility,published_revision:server.published_revision,has_unpublished_changes:server.has_unpublished_changes},
-      tools:tools.rows,checks:checks.rows,external_calls_30d:external.rows[0],
-      doctor:doctorReport(server,{errors:errors.rows,checks:checks.rows}),
-      caveat:'Owner-initiated test receipts are not third-party host executions. Managed tool executions are not unique users or verified sales.'});
-  });
-  router.get('/api/lab/servers/:id/passport',auth,async(req,res)=>{
+  const server=await owned(req,res);if(!server)return;
+  res.set('Cache-Control','no-store');
+  return res.json(await verificationLabSnapshot(server));
+ });
+ router.get('/api/lab/servers/:id/passport',auth,async(req,res)=>{
     const server=await owned(req,res);if(!server)return;
     const [tools,checks,writes,source,bindings]=await Promise.all([
       q('SELECT name,method,url,params,write_policy FROM tools WHERE server_id=$1 ORDER BY name',[server.id]),
@@ -115,44 +150,15 @@ export function verificationLabRouter({auth}){
     return res.json(ownerPassport(server,tools.rows,checks.rows,writes.rows,source.rows[0],b.oauth&&b.byok?'conflicting':b.oauth?'oauth':b.byok?'upstream_key':'none'));
   });
   router.post('/api/lab/servers/:id/checks',auth,async(req,res)=>{
-    const server=await owned(req,res);if(!server)return;
-    const suite=req.body?.checks;
-    if(!Array.isArray(suite)||suite.length<1||suite.length>5)return error(res,400,'TEST_SUITE_MUST_HAVE_1_TO_5_CASES');
-    if(suite.some(x=>!x||typeof x.tool_id!=='string'||!x.args||typeof x.args!=='object'||
-      Array.isArray(x.args)||JSON.stringify(x.args).length>1500))return error(res,400,'INVALID_TEST_CASE');
-    const count=await q("SELECT count(*)::int AS n FROM integration_test_receipts WHERE server_id=$1 AND created_at>now()-interval '24 hours'",[server.id]);
-    if(count.rows[0].n+suite.length>40)return error(res,429,'DAILY_TEST_BUDGET_REACHED');
-    const results=[];
-    for(const entry of suite){
-      const {rows}=await q('SELECT id,name,params,url,method FROM tools WHERE id=$1 AND server_id=$2',[entry.tool_id,server.id]);
-      if(!rows.length)return error(res,404,'TOOL_NOT_FOUND');
-      const tool=rows[0],started=Date.now(),definition=definitionHash(tool);
-      if(tool.method!=='GET')return error(res,400,'READONLY_TEST_REQUIRES_GET');
-      let outcome='passed',code=null,shape=null,fingerprint=null,baselineHash=null,drift=false,authBinding=null;
-      try{
-        const binding=(await q("SELECT EXISTS(SELECT 1 FROM server_oauth_bindings WHERE server_id=$1) AS oauth, EXISTS(SELECT 1 FROM server_upstream_keys WHERE server_id=$1) AS byok",[server.id])).rows[0];
-        authBinding=binding.oauth&&binding.byok?'conflicting':binding.oauth?'oauth':binding.byok?'upstream_key':'none';
-        const target=toolUrl(tool,entry.args);
-        const result=await guardedManagedGet(server,req.user,target);
-        shape=reviewShape(result.body);fingerprint=sha(shape);
-        await q("INSERT INTO integration_contract_baselines(tool_id,server_id,shape,schema_hash) VALUES($1,$2,$3::jsonb,$4) ON CONFLICT(tool_id) DO NOTHING",
-          [tool.id,server.id,JSON.stringify(shape),fingerprint]);
-        const baseline=await q('SELECT schema_hash FROM integration_contract_baselines WHERE tool_id=$1',[tool.id]);
-        baselineHash=baseline.rows[0].schema_hash;drift=baselineHash!==fingerprint;
-      }catch(e){outcome='failed';code=classifyToolError(e);}
-      const duration=Math.max(0,Date.now()-started);
-      const id=randomUUID();
-      await q('INSERT INTO integration_test_receipts(id,server_id,tool_id,tool_name,outcome,error_code,duration_ms,shape,schema_hash,baseline_hash,drift,definition_hash,auth_binding) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13)',
-        [id,server.id,tool.id,tool.name,outcome,code,duration,shape?JSON.stringify(shape):null,fingerprint,baselineHash,drift,definition,authBinding]);
-      results.push({id,tool_id:tool.id,tool_name:tool.name,outcome,error_code:code,duration_ms:duration,
-        contract_status:outcome==='failed'?'untested':drift?'changed':'matches_baseline',
-        baseline_hash:baselineHash,current_schema_hash:fingerprint,definition_sha256:definition,source:'owner_initiated_upstream_GET'});
-    }
-    res.setHeader('Cache-Control','no-store');
-    return res.json({results,all_passed:results.every(r=>r.outcome==='passed'&&r.contract_status==='matches_baseline'),
-      independent_host_compatibility:'not_tested',note:'No upstream URLs, arguments, response bodies or access tokens were stored.'});
-  });
-  router.post('/api/lab/servers/:id/baselines/:toolId/accept',auth,async(req,res)=>{
+  const server=await owned(req,res);if(!server)return;
+  try{
+   return res.json(await runVerificationChecks(server,req.user,req.body?.checks,{clientLabel:'web_studio',clientLabelSource:'product_ui'}));
+  }catch(e){
+   const status=({TEST_SUITE_MUST_HAVE_1_TO_5_CASES:400,INVALID_TEST_CASE:400,DAILY_TEST_BUDGET_REACHED:429,TOOL_NOT_FOUND:404,READONLY_TEST_REQUIRES_GET:400,INVALID_CLIENT_LABEL:400,INVALID_CLIENT_LABEL_SOURCE:400})[e.message]||500;
+   return error(res,status,status===500?'VERIFICATION_UNAVAILABLE':e.message);
+  }
+ });
+ router.post('/api/lab/servers/:id/baselines/:toolId/accept',auth,async(req,res)=>{
     const server=await owned(req,res);if(!server)return;
     const tool=await q('SELECT id FROM tools WHERE id=$1 AND server_id=$2',[req.params.toolId,server.id]);
     if(!tool.rows.length)return error(res,404,'TOOL_NOT_FOUND');

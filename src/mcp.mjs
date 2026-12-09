@@ -21,6 +21,7 @@ import {providerCatalog} from './provider-starters.mjs';
 import {randomUUID} from 'node:crypto';
 import {allows,builderScope,writeScope,explicitScope} from './agent-access.mjs';
 import {writeAllowed} from './managed-write.mjs';
+import {verificationLabSnapshot,runVerificationChecks} from './verification-lab.mjs';
 
 export function managedMcp(server,tools,principal){
   const handler=createMcpHandler(()=>{
@@ -44,7 +45,7 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
     const appUri='ui://mcp-foundry/studio.html';
     registerAppTool(mcp,'open_foundry_app',{
       title:'Open MCP Foundry Studio',
-      description:'Open interactive Foundry directory and authenticated Builder workspace in a compatible MCP Apps host.',
+      description:'Open Foundry Studio in an MCP Apps-compatible host. The view does not authenticate or grant access; owner-scoped Builder operations require a separate authenticated connection and the appropriate scopes.',
       inputSchema:z.object({}),
       _meta:{ui:{resourceUri:appUri}},
       annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}
@@ -68,12 +69,12 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
       registerHeadAgentTools(mcp,principal);
     }
     mcp.registerTool('assess_commerce_readiness',{title:'Commerce Source Readiness',description:'Inspect caller-provided REDACTED source snippets for Shopify offline-token and Gadget dependency signals. Static lexical triage only; no provider connection, runtime verification, source execution or purchase. Do not submit secrets or private customer data.',inputSchema:z.strictObject({app_type:z.enum(['public','custom','unknown']).default('unknown'),files:z.array(z.strictObject({name:z.string().min(1).max(180),text:z.string().max(60000)})).min(1).max(16)}),annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}},async args=>{try{const data=assessCommerce(args);return {content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data}}catch(e){return {isError:true,content:[{type:'text',text:e.message}]}}});
-    mcp.registerTool('search_servers',{description:'Search published public MCP servers in MCP Foundry',inputSchema:z.object({query:z.string().max(100).optional()}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}
+    mcp.registerTool('search_servers',{description:'Search published, public Foundry servers by name or description. Results exclude private and draft servers; this does not test upstream health or invoke tools. Use get_server_tools to inspect one public catalog and authenticated list_my_servers to inspect your own workspace.',inputSchema:z.object({query:z.string().max(100).optional()}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}
       },async({query=''})=>{
       const {rows}=await q('SELECT slug,name,description FROM servers WHERE status=\'published\' AND visibility=\'public\' AND published_snapshot IS NOT NULL AND (name ILIKE $1 OR description ILIKE $1) ORDER BY updated_at DESC LIMIT 25',['%'+query+'%']);
       return {content:[{type:'text',text:JSON.stringify(rows)}]};
     });
-    mcp.registerTool('get_server_tools',{description:'List tools published by one MCP Foundry server',inputSchema:z.object({slug:z.string().max(80)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}
+    mcp.registerTool('get_server_tools',{description:'List the declared tool names, descriptions and parameters in one published public Foundry server by exact slug. This is catalog inspection only: it does not invoke tools, test upstream health, or expose private and draft servers.',inputSchema:z.object({slug:z.string().max(80)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}
       },async({slug})=>{
       const {rows}=await q("SELECT name,published_snapshot->'tools' AS tools FROM servers WHERE slug=$1 AND status='published' AND visibility='public' AND published_snapshot IS NOT NULL",[slug]);
       const tools=rows[0]?.tools||[];
@@ -139,6 +140,23 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
         inputSchema:z.object({}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}
       },guarded(async()=>{
         const {rows}=await q('SELECT id,slug,name,status,visibility FROM servers WHERE owner_id=$1 ORDER BY updated_at DESC LIMIT 100',[principal.id]);return {servers:rows};
+      }));
+      scoped('get_mcp_doctor_report',{
+        title:'Get MCP Doctor and Verification Report',
+        description:'Read the existing owner-scoped Doctor report, tool catalog and latest Verification Lab receipts for one server you own. Read-only; no upstream request is made. The report is not independent certification and does not prove external-client compatibility.',
+        inputSchema:z.object({server_id:z.string().uuid()}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}
+      },guarded(async({server_id})=>{
+        const server=await myServer(server_id);
+        return await verificationLabSnapshot(server);
+      }));
+      scoped('run_mcp_verification_checks',{
+        title:'Run MCP Verification Checks',
+        description:'Run one to five owner-authorized GET-only checks against tools in one server you own. Writes bounded verification receipts to Foundry; does not write to the upstream API. client_label is caller-reported, not independently detected. This does not certify an external host or production write safety.',
+        inputSchema:z.object({server_id:z.string().uuid(),client_label:z.enum(['claude_code','codex','opencode','other']).default('other'),checks:z.array(z.object({tool_id:z.string().uuid(),args:z.record(z.string(),z.unknown()).default({})})).min(1).max(5)}),
+        annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true}
+      },guarded(async({server_id,client_label,checks})=>{
+        const server=await myServer(server_id);
+        return await runVerificationChecks(server,principal,checks,{clientLabel:client_label,clientLabelSource:'caller_asserted'});
       }));
       scoped('create_server',{
         description:'Create a new draft MCP server in your Foundry workspace. This does not publish it.',

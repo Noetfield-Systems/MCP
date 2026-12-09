@@ -103,10 +103,14 @@ export async function initDb(){
     website text NOT NULL DEFAULT '',
     project_brief text NOT NULL,
     marketing_consent boolean NOT NULL DEFAULT false,
+    contact_consent boolean NOT NULL DEFAULT false,
+    contact_consent_at timestamptz,
     status text NOT NULL DEFAULT 'new',
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()
   );
+  ALTER TABLE pilot_leads ADD COLUMN IF NOT EXISTS contact_consent boolean NOT NULL DEFAULT false;
+  ALTER TABLE pilot_leads ADD COLUMN IF NOT EXISTS contact_consent_at timestamptz;
   CREATE INDEX IF NOT EXISTS pilot_leads_created_idx ON pilot_leads(created_at DESC);
   ALTER TABLE pilot_leads ADD COLUMN IF NOT EXISTS service_package text NOT NULL DEFAULT 'custom'
     CHECK(service_package IN ('quickstart','launch','private','care','agency','custom'));
@@ -358,9 +362,13 @@ export async function initDb(){
     schema_hash text,
     baseline_hash text,
     drift boolean NOT NULL DEFAULT false,
+    client_label text NOT NULL DEFAULT 'web_studio' CHECK(client_label IN ('web_studio','claude_code','codex','opencode','other')),
+    client_label_source text NOT NULL DEFAULT 'product_ui' CHECK(client_label_source IN ('product_ui','caller_asserted')),
     created_at timestamptz NOT NULL DEFAULT now()
   );
   ALTER TABLE integration_test_receipts ADD COLUMN IF NOT EXISTS definition_hash text;
+  ALTER TABLE integration_test_receipts ADD COLUMN IF NOT EXISTS client_label text NOT NULL DEFAULT 'web_studio';
+  ALTER TABLE integration_test_receipts ADD COLUMN IF NOT EXISTS client_label_source text NOT NULL DEFAULT 'product_ui';
   ALTER TABLE integration_test_receipts ADD COLUMN IF NOT EXISTS auth_binding text;
   CREATE INDEX IF NOT EXISTS integration_receipts_server_date_idx ON integration_test_receipts(server_id,created_at DESC);
   CREATE INDEX IF NOT EXISTS integration_receipts_tool_date_idx ON integration_test_receipts(tool_id,created_at DESC);

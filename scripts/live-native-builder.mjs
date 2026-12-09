@@ -77,7 +77,10 @@ try{
    const gatewayKey=await post('/api/keys',{label:'Gateway acceptance',scopes:['judgeme:invoke'],expires_in_seconds:600});
    const gatewayClient=await makeClient('/mcp/foundry',gatewayKey.secret);
    try{
-     assert.ok((await gatewayClient.listTools()).tools.some(t=>t.name==='provider_gateway_read'));
+     const scopedNames=(await gatewayClient.listTools()).tools.map(t=>t.name);
+     assert.ok(scopedNames.includes('provider_gateway_read'));
+     assert.ok(!scopedNames.includes('get_mcp_doctor_report'),'provider-only key cannot read builder diagnostics');
+     assert.ok(!scopedNames.includes('run_mcp_verification_checks'),'provider-only key cannot run builder verification');
      const discover=result(await gatewayClient.callTool({name:'provider_gateway_read',arguments:{provider:'judgeme',operation:'discover'}}));
      assert.equal(discover.provider_read_verified,false);assert.equal(discover.tools.length,2);
      const blocked=await gatewayClient.callTool({name:'provider_gateway_read',arguments:{provider:'google',service:'tasks',operation:'discover'}});
@@ -91,7 +94,7 @@ try{
      console.log('PROVIDER_GATEWAY_SCOPED_DISCOVERY_AND_UNCONNECTED_DENIAL_PASS_NOT_PROVIDER_ACCEPTANCE');
    }finally{await gatewayClient.close();}
    const tools=await client.listTools();const names=tools.tools.map(t=>t.name);
-   for(const n of ['search_servers','create_server','list_my_servers','add_readonly_tool','import_openapi','test_readonly_tool','publish_server','get_server_usage']) assert.ok(names.includes(n),'missing '+n);
+   for(const n of ['search_servers','create_server','list_my_servers','add_readonly_tool','import_openapi','test_readonly_tool','publish_server','get_server_usage','get_mcp_doctor_report','run_mcp_verification_checks']) assert.ok(names.includes(n),'missing '+n);
    assert.ok(names.includes('open_foundry_app'),'MCP Apps host tool discoverable');
    const appTool=tools.tools.find(t=>t.name==='open_foundry_app');
    assert.equal(appTool._meta?.ui?.resourceUri,'ui://mcp-foundry/studio.html');
@@ -117,6 +120,16 @@ try{
    assert.equal(add.status,'draft');
    const test=result(await client.callTool({name:'test_readonly_tool',arguments:{server_id:server.id,tool_name:'max_hn_item',arguments_json:'{}'}}));
    assert.equal(test.ok,true);assert.ok(Number.isInteger(Number(test.response))&&Number(test.response)>0);
+   const doctorBefore=result(await client.callTool({name:'get_mcp_doctor_report',arguments:{server_id:server.id}}));
+   assert.equal(doctorBefore.server.id,server.id);
+   const doctorTool=doctorBefore.tools.find(t=>t.name==='max_hn_item');assert.ok(doctorTool?.id,'Doctor returns owned tool identity');
+   const verification=result(await client.callTool({name:'run_mcp_verification_checks',arguments:{server_id:server.id,client_label:'other',checks:[{tool_id:doctorTool.id,args:{}}]}}));
+   assert.equal(verification.all_passed,true);
+   assert.equal(verification.results[0].client_label,'other');
+   assert.equal(verification.results[0].client_label_source,'caller_asserted');
+   const doctorAfter=result(await client.callTool({name:'get_mcp_doctor_report',arguments:{server_id:server.id}}));
+   assert.ok(doctorAfter.checks.some(c=>c.client_label==='other'&&c.client_label_source==='caller_asserted'&&c.outcome==='passed'),'MCP verification receipt persisted and read back');
+   console.log(JSON.stringify({classification:'LIVE_MCP_DOCTOR_VERIFICATION_BRIDGE_PASS',endpoint:base+'/mcp/foundry',client:'official Node MCP SDK',client_label:'other',client_label_source:'caller_asserted',owner_scope:true,real_upstream_get:true,receipt_persisted:true,external_named_host:false}));
    const published=result(await client.callTool({name:'publish_server',arguments:{server_id:server.id,visibility:'private'}}));
    assert.equal(published.status,'published');
    privateClient=await makeClient('/mcp/'+slug,key.secret);

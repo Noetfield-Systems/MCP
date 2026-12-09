@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {reviewShape,curateTools,doctorReport} from '../src/verification-lab.mjs';
+import {reviewShape,curateTools,doctorReport,normalizeClientLabel,normalizeClientLabelSource} from '../src/verification-lab.mjs';
 
 const server={
  status:'published',visibility:'public',published_snapshot:{tools:[{name:'get_item',description:'Read items',method:'GET',params:[]}]},
@@ -41,6 +41,16 @@ test('tool curation supports real business tasks without mutating source or impl
  assert.throws(()=>curateTools({unexpected:1}),/INVALID_CURATION_INPUT/);
 });
 
+test('MCP client attribution is constrained and explicitly caller-reported',()=>{
+ assert.equal(normalizeClientLabel('claude_code'),'claude_code');
+ assert.equal(normalizeClientLabel('codex'),'codex');
+ assert.equal(normalizeClientLabel('opencode'),'opencode');
+ assert.equal(normalizeClientLabel('web_studio'),'web_studio');
+ assert.throws(()=>normalizeClientLabel('cursor'),/INVALID_CLIENT_LABEL/);
+ assert.equal(normalizeClientLabelSource('caller_asserted'),'caller_asserted');
+ assert.equal(normalizeClientLabelSource('product_ui'),'product_ui');
+ assert.throws(()=>normalizeClientLabelSource('detected'),/INVALID_CLIENT_LABEL_SOURCE/);
+});
 test('owner doctor uses observed error categories without misrepresenting certification',()=>{
  const report=doctorReport(server,{errors:[{error_code:'UPSTREAM_TIMEOUT',calls:2}],checks:[{outcome:'passed',created_at:'2026-11-22',drift:true}]});
  assert.equal(report.independent_certification,false);

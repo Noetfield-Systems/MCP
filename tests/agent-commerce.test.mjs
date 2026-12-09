@@ -8,6 +8,8 @@ test('fixed Quickstart uses existing published native checkout and price',()=>{
  assert.equal(result.route,'public-api-quickstart');
  assert.equal(result.offer.price_minor,19900);
  assert.equal(result.payment_collected,false);
+ assert.equal(result.offer.purchase.payment_link_id,'plink_1Ud36QJ03eJkL57J0AE4NTHo');
+ assert.deepEqual(result.offer.purchase.webhook_metadata,{merchant:'Noetfield Systems Inc',product:'mcp-foundry',offer:'public-get-quickstart',offer_version:'1'});
  assert.match(result.next_url,/^https:\/\/buy\.stripe\.com\//);
  assert.ok(readFileSync(new URL('../public/solutions.html',import.meta.url),'utf8').includes(result.next_url));
 });

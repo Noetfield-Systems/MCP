@@ -89,6 +89,8 @@ function indexPublicFiles(dir,prefix=''){
  }
 }
 indexPublicFiles(ROOT);
+// The dynamic, cacheable discovery document is a public page, not an API operation.
+publicFiles.set('/llms.txt','page');
 app.use(throttle({publicFiles}));
 const j=(res,code,error)=>res.status(code).json({error});
 const string=(v,max=240)=>typeof v==='string'?v.trim().slice(0,max):'';
@@ -258,11 +260,12 @@ app.post('/api/pilot-interest',async(req,res)=>{
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!contact_name||project_brief.length<20)return j(res,400,'NAME_EMAIL_AND_PROJECT_BRIEF_REQUIRED');
   if(website){try{const parsed=new URL(website);if(parsed.protocol!=='https:')return j(res,400,'HTTPS_WEBSITE_REQUIRED');}catch{return j(res,400,'VALID_WEBSITE_REQUIRED');}}
   try{
-    const {rows}=await q(`INSERT INTO pilot_leads(id,email,contact_name,company,website,project_brief,marketing_consent,service_package)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+    const {rows}=await q(`INSERT INTO pilot_leads(id,email,contact_name,company,website,project_brief,contact_consent,contact_consent_at,marketing_consent,service_package)
+      VALUES($1,$2,$3,$4,$5,$6,true,now(),$7,$8)
       ON CONFLICT(email) DO UPDATE SET contact_name=excluded.contact_name,company=excluded.company,
-      website=excluded.website,project_brief=excluded.project_brief,marketing_consent=excluded.marketing_consent,
-      service_package=excluded.service_package,updated_at=now()
+      website=excluded.website,project_brief=excluded.project_brief,contact_consent=true,
+      contact_consent_at=COALESCE(pilot_leads.contact_consent_at,excluded.contact_consent_at),
+      marketing_consent=excluded.marketing_consent,service_package=excluded.service_package,updated_at=now()
       RETURNING id,created_at`,
       [randomUUID(),email,contact_name,company,website,project_brief,req.body?.marketing_consent===true,service_package]);
     return res.status(202).json({received:true,reference:rows[0].id,kind:'pilot_enquiry',service_package,payment_collected:false});
@@ -279,7 +282,7 @@ const operator=(req,res,next)=>{
  next();
 };
 app.get('/api/admin/pilot-interest',operator,async(req,res)=>{
-  const {rows}=await q('SELECT id,contact_name,email,company,website,project_brief,service_package,marketing_consent,status,created_at,updated_at FROM pilot_leads ORDER BY updated_at DESC LIMIT 100');
+  const {rows}=await q('SELECT id,contact_name,email,company,website,project_brief,service_package,contact_consent,contact_consent_at,marketing_consent,status,created_at,updated_at FROM pilot_leads ORDER BY updated_at DESC LIMIT 100');
   res.json({leads:rows});
 });
 app.patch('/api/admin/pilot-interest/:id',operator,async(req,res)=>{

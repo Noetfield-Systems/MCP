@@ -37,11 +37,15 @@ function displayFunnel(f){
 }
 function displayLeads(leads){
  const tbody=$('#operator-leads');
- if(!leads.length){tbody.innerHTML='<tr><td colspan="5">No consented implementation requests have been received yet. This is a real empty state, not an estimate.</td></tr>';return;}
+ if(!leads.length){tbody.innerHTML='<tr><td colspan="5">No consented implementation requests have been received yet. Paid orders are shown separately below.</td></tr>';return;}
  tbody.innerHTML=leads.map(lead=>{
  const received=new Date(lead.created_at).toLocaleDateString('en-CA',{year:'numeric',month:'short',day:'numeric'});
  const email=encodeURIComponent(lead.email);
- return '<tr><td><strong>'+escapeHtml(lead.contact_name)+'</strong><small><a href="mailto:'+email+'">'+escapeHtml(lead.email)+'</a></small></td><td>'+escapeHtml(lead.company||'—')+'<small>'+escapeHtml(lead.website||'No URL provided')+'</small></td><td class="brief"><strong>'+escapeHtml(lead.service_package||'custom')+'</strong><small>'+escapeHtml(lead.project_brief)+'</small></td><td>'+escapeHtml(received)+'</td><td>'+stageSelect(lead)+'</td></tr>';
+ const consent=lead.contact_consent===true
+  ? 'Request contact: consented'+(lead.contact_consent_at?' on '+new Date(lead.contact_consent_at).toLocaleDateString('en-CA'):'')
+  : 'No enquiry consent recorded; fulfillment contact only for a linked paid order.';
+ const marketing=lead.marketing_consent===true?'Marketing opt-in: yes':'Marketing opt-in: no';
+ return '<tr><td><strong>'+escapeHtml(lead.contact_name)+'</strong><small><a href="mailto:'+email+'">'+escapeHtml(lead.email)+'</a></small><small>'+escapeHtml(consent)+'</small><small>'+escapeHtml(marketing)+'</small></td><td>'+escapeHtml(lead.company||'—')+'<small>'+escapeHtml(lead.website||'No URL provided')+'</small></td><td class="brief"><strong>'+escapeHtml(lead.service_package||'custom')+'</strong><small>'+escapeHtml(lead.project_brief)+'</small></td><td>'+escapeHtml(received)+'</td><td>'+stageSelect(lead)+'</td></tr>';
  }).join('');
 }
 const opportunityStages=['new','contacted','qualified','collaborating','closed'];
