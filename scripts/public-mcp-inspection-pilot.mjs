@@ -23,8 +23,9 @@ const continuationSources=[
  {name:'Google Kubernetes Engine',endpoint:'https://container.googleapis.com/mcp',documentation:'https://docs.cloud.google.com/kubernetes-engine/docs/reference/mcp'}
 ];
 const batch=process.env.FOUNDRY_INSPECTION_BATCH||'original';
-if(!['original','continuation'].includes(batch))throw Error('UNKNOWN_RESEARCH_BATCH');
-const sources=batch==='continuation'?continuationSources:originalSources;
+if(!['original','continuation','diagnostic-retest'].includes(batch))throw Error('UNKNOWN_RESEARCH_BATCH');
+const failed=new Set(['Stripe','Notion','Sentry','Linear','Atlassian','GitHub','Supabase','DigitalOcean']);
+const sources=batch==='diagnostic-retest'?continuationSources.filter(s=>failed.has(s.name)):batch==='continuation'?continuationSources:originalSources;
 const rows=[],tokenInputs=[];
 for(const source of sources){
  const r=await inspectMcp(source.endpoint,{open:async(...args)=>{const remote=await openRemote(...args);tokenInputs.push({endpoint:source.endpoint,definitions:JSON.stringify(remote.catalog.map(t=>({name:t.name,description:t.description||'',inputSchema:t.inputSchema})))});return remote}});
