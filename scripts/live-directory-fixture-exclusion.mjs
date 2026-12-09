@@ -31,7 +31,8 @@ const absent=(items,labelOf,id)=>{
 };
 try{
  const release=await ok('/api/status');
- if(process.env.GITHUB_SHA)assert.equal(release.deployment.git_sha,process.env.GITHUB_SHA,'directory acceptance requires the exact production commit');
+ const expectedSha=process.env.FOUNDRY_EXPECTED_SHA||process.env.GITHUB_SHA;
+ if(expectedSha)assert.equal(release.deployment.git_sha,expectedSha,'directory acceptance requires the exact deployed application-source commit');
  const signup=await api('/api/auth/register',{method:'POST',body:{email,password}});
  assert.equal(signup.status,201,'disposable fixture account registered');
  registered=true;
