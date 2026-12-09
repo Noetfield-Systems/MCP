@@ -14,6 +14,17 @@ test('fresh PostgreSQL bootstrap creates pilot_orders before altering it',()=>{
   assert.ok(indexed>altered,'offer index must follow offer column');
 });
 
+test('implementation enquiries persist request-contact consent separately from marketing opt-in',()=>{
+  const db=read('src/db.mjs'),server=read('src/server.mjs'),operator=read('public/operator.js');
+  assert.match(db,/ADD COLUMN IF NOT EXISTS contact_consent boolean NOT NULL DEFAULT false/);
+  assert.match(db,/ADD COLUMN IF NOT EXISTS contact_consent_at timestamptz/);
+  assert.match(server,/req\.body\?\.contact_consent!==true/);
+  assert.match(server,/contact_consent,contact_consent_at,marketing_consent/);
+  assert.match(server,/contact_consent_at=COALESCE\(pilot_leads\.contact_consent_at,excluded\.contact_consent_at\)/);
+  assert.match(server,/contact_consent,contact_consent_at,marketing_consent,status,created_at/);
+  assert.match(operator,/lead\.contact_consent===true/);
+  assert.match(operator,/Marketing opt-in: no/);
+});
 test('readiness assessment has real consented enquiry, not an invented purchase',()=>{
   const html=read('public/readiness.html');
   const script=read('public/readiness.js');
