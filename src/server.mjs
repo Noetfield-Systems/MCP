@@ -29,7 +29,7 @@ import {googleAgentRouter,googleAgentMcp} from './google-agent.mjs';
 import {providerGatewayRouter} from './provider-gateway.mjs';
 import {opportunityRouter} from './opportunities.mjs';
 import {prospectRouter,seedProspectAccounts} from './prospects.mjs';
-import {resolveOpenapiInput,openapiPreview} from './openapi.mjs';
+import {resolveOpenapiInput,openapiPreview,openapiWriteCandidates} from './openapi.mjs';
 import {integrationPassport,integrationDoctor,validPublicSlug} from './launch-intelligence.mjs';
 import {outcomeEvidenceRouter} from './outcome-evidence.mjs';
 import {commercialOffers,recommendOffer,commercialDiscoveryText} from './agent-commerce.mjs';
@@ -496,7 +496,8 @@ app.post('/api/servers/:id/preview-openapi',auth,async(req,res)=>{
   const preview=openapiPreview(document,req.body?.baseUrl);
   const count=await q('SELECT count(*)::int AS n FROM tools WHERE server_id=$1',[server.id]);
   const available=Math.max(0,(req.user.plan==='pro'?50:10)-count.rows[0].n);
-  return res.json({...preview,available,origin,note:'Preview only: no server tools or published endpoints changed.'});
+  const writes=req.body?.include_write_candidates===true?openapiWriteCandidates(document,req.body?.baseUrl):undefined;
+  return res.json({...preview,available,origin,...(writes?{write_candidates:writes}:{}),note:'Preview only: no server tools or published endpoints changed.'});
  }catch(e){return j(res,400,String(e?.message||'PREVIEW_FAILED').slice(0,120));}
 });
 app.post('/api/servers/:id/import-openapi',auth,async(req,res)=>{
@@ -506,6 +507,18 @@ app.post('/api/servers/:id/import-openapi',auth,async(req,res)=>{
    const resolved=await resolveOpenapiInput(req.body);
    ({origin}=resolved);
    entries=openapiPreview(resolved.document,req.body?.baseUrl).tools;
+   const policies=req.body?.write_policies;
+   if(policies!==undefined){
+     if(!policies||typeof policies!=='object'||Array.isArray(policies)||Object.keys(policies).length>10)throw Error('INVALID_WRITE_POLICY_SELECTION');
+     const candidates=openapiWriteCandidates(resolved.document,req.body?.baseUrl);
+     for(const [name,write_policy] of Object.entries(policies)){
+       const candidate=candidates.find(t=>t.name===name);
+       if(!candidate)throw Error('SELECTED_WRITE_NOT_IN_SOURCE');
+       const tool={...candidate,write_policy};const invalid=validateTool(tool);
+       if(invalid)throw Error(invalid);
+       entries.push(tool);
+     }
+   }
  }catch(e){return j(res,400,String(e?.message||'IMPORT_FAILED').slice(0,120));}
  const all_supported=entries.length;
  const selectedNames=req.body?.selected_tool_names;
@@ -516,13 +529,13 @@ app.post('/api/servers/:id/import-openapi',auth,async(req,res)=>{
    entries=entries.filter(t=>selectedNames.includes(t.name));
    if(entries.length!==selectedNames.length)return j(res,400,'SELECTED_TOOL_NOT_IN_SOURCE');
  }
- if(!entries.length)return j(res,400,'NO_GET_OPERATIONS_FOUND');
+ if(!entries.length)return j(res,400,'NO_SUPPORTED_OPERATIONS_FOUND');
  let added=0;
  const existing=await q('SELECT count(*)::int n FROM tools WHERE server_id=$1',[server.id]);
  const capacity=Math.max(0,(req.user.plan==='pro'?50:10)-existing.rows[0].n);
  for(const tool of entries.slice(0,capacity)){
    if(validateTool(tool))continue;
-   const out=await q('INSERT INTO tools(id,server_id,name,description,url,params) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(server_id,name) DO NOTHING RETURNING id',[randomUUID(),server.id,tool.name,tool.description,tool.url,JSON.stringify(tool.params)]);
+   const out=await q('INSERT INTO tools(id,server_id,name,description,url,params,method,write_policy) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(server_id,name) DO NOTHING RETURNING id',[randomUUID(),server.id,tool.name,tool.description,tool.url,JSON.stringify(tool.params),tool.method||'GET',tool.write_policy?JSON.stringify(tool.write_policy):null]);
    added+=out.rowCount;
    if(added>= (req.user.plan==='pro'?50:10))break;
  }
@@ -550,7 +563,7 @@ app.post('/api/servers/:id/publish',serverResourceAuth('publish'),async(req,res)
    endpoint:(process.env.PUBLIC_URL||('https://'+req.get('host'))).replace(/\/$/,'')+'/mcp/'+server.slug});
 });
 app.patch('/api/tools/:id',auth,async(req,res)=>{
- const {rows}=await q('SELECT t.*,s.owner_id FROM tools t JOIN servers s ON s.id=t.server_id WHERE t.id=$1 AND s.owner_id=$2',[req.params.id,req.user.id]);
+ const {rows}=await q('SELECT t.*,s.owner_id,s.status AS server_status FROM tools t JOIN servers s ON s.id=t.server_id WHERE t.id=$1 AND s.owner_id=$2',[req.params.id,req.user.id]);
  const tool=rows[0];if(!tool)return j(res,404,'TOOL_NOT_FOUND');
  if(tool.method!=='GET')return j(res,409,'WRITE_DEFINITION_IMMUTABLE_RECREATE');
  const input={name:req.body?.name??tool.name,description:req.body?.description??tool.description,
@@ -560,7 +573,7 @@ app.patch('/api/tools/:id',auth,async(req,res)=>{
    const updated=await q('UPDATE tools SET name=$1,description=$2,url=$3,params=$4 WHERE id=$5 RETURNING *',
      [input.name,input.description,input.url,JSON.stringify(input.params),tool.id]);
    await markDraftChanged(tool.server_id);
-   res.json({tool:updated.rows[0],server_status:server.status,unpublished_changes:server.status==='published'});
+   res.json({tool:updated.rows[0],server_status:tool.server_status,unpublished_changes:tool.server_status==='published'});
  }catch(e){j(res,e.code==='23505'?409:500,e.code==='23505'?'DUPLICATE_TOOL_NAME':'TOOL_UPDATE_FAILED');}
 });
 app.delete('/api/tools/:id',auth,async(req,res)=>{
