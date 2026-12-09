@@ -105,10 +105,12 @@ Requirements: Node.js 22 or newer and the environment variables required by the 
 npm install
 npm test
 npm run check
+npm run chrome:devtools-config
+npm run chrome:devtools-e2e
 npm run dev
 ```
 
-`npm run dev` starts the application server in watch mode. Production data migrations and deployment are separate operator actions; do not run production cutover scripts against a live database as a local development shortcut.
+`npm run chrome:devtools-config` prints a local coding-agent configuration for Chrome DevTools MCP (Chrome 144+ auto-connect by default). `npm run chrome:devtools-e2e` exercises the pinned upstream server against an isolated browser. The live-session consent flow is deliberately manual; see [the Chrome DevTools MCP guide](docs/CHROME-DEVTOOLS-MCP.md).\n\n`npm run dev` starts the application server in watch mode. Production data migrations and deployment are separate operator actions; do not run production cutover scripts against a live database as a local development shortcut.
 
 ## Repository and product
 
