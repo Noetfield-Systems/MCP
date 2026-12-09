@@ -1,7 +1,8 @@
 import {parseDocument} from 'yaml';
 import {safeGet, specTools, validatedTarget} from './security.mjs';
 
-import {bodyParams,resolveLocalObject} from './managed-json-schema.mjs';
+import {resourcePath} from './resource-path.mjs';
+import {bodyParams,resolveLocalObject,normalizeJsonSchema} from './managed-json-schema.mjs';
 
 const MAX_BYTES=262144;
 
@@ -62,20 +63,25 @@ export function openapiWriteCandidates(doc,baseUrl){
   if(base.search||base.hash)throw Error('INVALID_WRITE_BASE_URL');
   const candidates=[],names=new Set(specTools(doc,baseUrl).map(t=>t.name));
   for(const [path,methods] of Object.entries(doc.paths)){
-    if(!/^\/[A-Za-z0-9_./~-]+$/.test(path)||path.includes('..')||path.startsWith('//')||path.length>250)continue;
+    if(!/^\/[A-Za-z0-9_./~{}-]+$/.test(path)||path.includes('..')||path.startsWith('//')||path.length>250)continue;
     for(const method of ['POST','PUT','PATCH','DELETE']){
       const op=methods?.[method.toLowerCase()];
       if(!op||typeof op!=='object'||op.$ref)continue;
-      // Keep fixed targets and opt-in policies. Resolve only bounded local references.
+      // Keep opt-in readback policies. Only whole declared resource segments are variable.
       let params;
       try{
        const declared=[...(Array.isArray(methods.parameters)?methods.parameters:[]),...(Array.isArray(op.parameters)?op.parameters:[])].map(p=>resolveLocalObject(p,doc));
-       if(declared.some(p=>p.in!=='body')||declared.filter(p=>p.in==='body').length>1)continue;
+       if(declared.some(p=>!['body','path'].includes(p.in))||declared.filter(p=>p.in==='body').length>1)continue;
+       const vars=resourcePath(base.href.replace(/\/$/,'')+path).vars;
+       const paths=new Map(declared.filter(p=>p.in==='path').map(p=>[p.name,p]));
+       if(paths.size!==vars.length||vars.some(n=>!paths.has(n)))continue;
+       const pathParams=vars.map(name=>{const p=paths.get(name),raw=doc.swagger==='2.0'?Object.fromEntries(Object.entries(p).filter(([k])=>['type','minimum','maximum','minLength','maxLength'].includes(k))):p.schema;const schema=normalizeJsonSchema(raw,doc);if(p.required!==true||!['string','integer'].includes(schema.type))throw Error('UNSUPPORTED_PATH_SCHEMA');return {name,in:'path',type:schema.type,required:true,schema}});
        const swaggerBody=declared.find(p=>p.in==='body');
        const body=op.requestBody?resolveLocalObject(op.requestBody,doc):null;
        const schema=doc.swagger==='2.0'?swaggerBody?.schema:body?.content?.['application/json']?.schema;
        if(body&&!schema||swaggerBody&&!schema||(!schema&&method!=='DELETE'))continue;
-       params=schema?bodyParams(schema,doc):[];
+       params=[...pathParams,...(schema?bodyParams(schema,doc):[])];
+       if(params.length>18||new Set(params.map(p=>p.name)).size!==params.length)continue;
       }catch{continue}
       const name=String(op.operationId||method.toLowerCase()+'_'+path.replace(/[^a-zA-Z0-9]+/g,'_')).toLowerCase().replace(/[^a-z0-9_]/g,'_').slice(0,60);
       if(!/^[a-z][a-z0-9_]{1,59}$/.test(name)||names.has(name))continue;
