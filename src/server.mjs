@@ -550,7 +550,7 @@ app.post('/api/servers/:id/publish',serverResourceAuth('publish'),async(req,res)
    endpoint:(process.env.PUBLIC_URL||('https://'+req.get('host'))).replace(/\/$/,'')+'/mcp/'+server.slug});
 });
 app.patch('/api/tools/:id',auth,async(req,res)=>{
- const {rows}=await q('SELECT t.*,s.owner_id FROM tools t JOIN servers s ON s.id=t.server_id WHERE t.id=$1 AND s.owner_id=$2',[req.params.id,req.user.id]);
+ const {rows}=await q('SELECT t.*,s.owner_id,s.status AS server_status FROM tools t JOIN servers s ON s.id=t.server_id WHERE t.id=$1 AND s.owner_id=$2',[req.params.id,req.user.id]);
  const tool=rows[0];if(!tool)return j(res,404,'TOOL_NOT_FOUND');
  if(tool.method!=='GET')return j(res,409,'WRITE_DEFINITION_IMMUTABLE_RECREATE');
  const input={name:req.body?.name??tool.name,description:req.body?.description??tool.description,
@@ -560,7 +560,7 @@ app.patch('/api/tools/:id',auth,async(req,res)=>{
    const updated=await q('UPDATE tools SET name=$1,description=$2,url=$3,params=$4 WHERE id=$5 RETURNING *',
      [input.name,input.description,input.url,JSON.stringify(input.params),tool.id]);
    await markDraftChanged(tool.server_id);
-   res.json({tool:updated.rows[0],server_status:server.status,unpublished_changes:server.status==='published'});
+   res.json({tool:updated.rows[0],server_status:tool.server_status,unpublished_changes:tool.server_status==='published'});
  }catch(e){j(res,e.code==='23505'?409:500,e.code==='23505'?'DUPLICATE_TOOL_NAME':'TOOL_UPDATE_FAILED');}
 });
 app.delete('/api/tools/:id',auth,async(req,res)=>{
