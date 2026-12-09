@@ -73,13 +73,22 @@ try{
  const receipt=diagnostics.recent.find(e=>e.tool_name==='country_facts'&&e.success===true);
  assert.ok(receipt?.id,'durable success receipt ID exists');
  assert.ok(diagnostics.tools.some(t=>t.tool_name==='country_facts'&&t.calls>=1&&t.success>=1),'per-tool execution metrics persisted');
- console.log(JSON.stringify({result:'PASS',classification:'CURRENT_RELEASE_REAL_PUBLIC_API_MCP_TEST_FIXTURE',production_sha:deployed,published_revision:published.published_revision,source_api:'World Bank Countries API',operation:'country_facts',named_client:'foundry-current-release-world-bank-acceptance',owner_scoped_discovery:true,unauthorized_rejected:true,upstream_tools_call:'PASS',upstream_response:'Canada',invalid_input_rejected:true,durable_receipt_id:receipt.id,external_customer:false,paid_order:false}));
+ const lab=await json('/api/lab/servers/'+server.id+'/checks',{method:'POST',data:{checks:[{tool_id:tool.id,args:{country:'CA'}}]}});
+ assert.equal(lab.all_passed,true,'Verification Lab records a passing owner-authorized GET');
+ const labSnapshot=await json('/api/lab/servers/'+server.id);
+ const labReceipt=lab.results?.[0];
+ assert.ok(labReceipt?.id&&labSnapshot.checks.some(x=>x.id===labReceipt.id&&x.outcome==='passed'),'durable Verification Lab receipt persists');
+ console.log(JSON.stringify({result:'PASS',classification:'CURRENT_RELEASE_REAL_PUBLIC_API_MCP_TEST_FIXTURE',production_sha:deployed,published_revision:published.published_revision,source_api:'World Bank Countries API',operation:'country_facts',named_client:'foundry-current-release-world-bank-acceptance',owner_scoped_discovery:true,unauthorized_rejected:true,upstream_tools_call:'PASS',upstream_response:'Canada',invalid_input_rejected:true,mcp_execution_receipt_id:receipt.id,verification_lab_receipt_id:labReceipt.id,external_customer:false,paid_order:false}));
 }finally{
  if(client)await client.close().catch(()=>{});
  if(created){
   if(keyId)await request('/api/keys/'+keyId,{method:'DELETE'}).catch(()=>{});
-  const deleted=await json('/api/account',{method:'DELETE',data:{password}});
-  assert.equal(deleted.deleted,true,'fixture account, private server and execution receipts cleaned up');
-  console.log('MARKET_FIXTURE_ACCOUNT_DELETED');
+  if(process.env.FOUNDRY_PRESERVE_RECEIPTS==='true'){
+   console.log(JSON.stringify({classification:'PERSISTENT_INTERNAL_ACCEPTANCE_FIXTURE_NOT_CUSTOMER',server_id:serverId,private:true,api_key_revoked:true,receipt_retained:true}));
+  }else{
+   const deleted=await json('/api/account',{method:'DELETE',data:{password}});
+   assert.equal(deleted.deleted,true,'fixture account, private server and execution receipts cleaned up');
+   console.log('MARKET_FIXTURE_ACCOUNT_DELETED');
+  }
  }
 }
