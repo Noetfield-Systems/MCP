@@ -11,7 +11,7 @@ test('public product identity is unambiguous and machine-readable',()=>{
  const manifest=JSON.parse(read('server.json'));
  assert.match(home,/<title>Noetfield MCP Foundry/);
  assert.match(home,/<meta property="og:site_name" content="Noetfield MCP Foundry">/);
- assert.match(home,/<div class="frontier-kicker">[^<]*NOETFIELD SYSTEMS/);
+ assert.match(home,/<div class="frontier-kicker"><span><\/span> NOETFIELD SYSTEMS/);
  assert.match(home,/<script type="application\/ld\+json">[\s\S]*?"@type":"SoftwareApplication"[\s\S]*?"alternateName":"MCP Foundry"/);
  assert.match(docs,/<title>Noetfield MCP Foundry/);
  assert.match(docs,/NOETFIELD SYSTEMS · OFFICIAL REGISTRY LISTED/);
