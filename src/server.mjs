@@ -304,9 +304,9 @@ app.get('/api/admin/overview',operator,async(req,res)=>{
 // Distinct verified workspace stages; no pageviews, inferred humans or payment claims.
 app.get('/api/admin/funnel',operator,async(req,res)=>{
  const [registrations,stageRows,tools,paidLeads]=await Promise.all([
-   q("SELECT count(*)::int n FROM accounts WHERE created_at>now()-interval '30 days' AND email NOT LIKE 'conformance-%@foundry.invalid'"),
-   q("SELECT ae.name,count(DISTINCT ae.account_id)::int AS accounts FROM activation_events ae JOIN accounts a ON a.id=ae.account_id WHERE ae.created_at>now()-interval '30 days' AND a.email NOT LIKE 'conformance-%@foundry.invalid' GROUP BY ae.name"),
-   q("SELECT count(DISTINCT s.owner_id)::int AS workspaces,count(*)::int AS successful_calls FROM tool_events te JOIN servers s ON s.id=te.server_id JOIN accounts a ON a.id=s.owner_id WHERE te.success=true AND te.created_at>now()-interval '30 days' AND a.email NOT LIKE 'conformance-%@foundry.invalid'"),
+   q("SELECT count(*)::int n FROM accounts WHERE created_at>now()-interval '30 days' AND email NOT LIKE '%@foundry.invalid'"),
+   q("SELECT ae.name,count(DISTINCT ae.account_id)::int AS accounts FROM activation_events ae JOIN accounts a ON a.id=ae.account_id WHERE ae.created_at>now()-interval '30 days' AND a.email NOT LIKE '%@foundry.invalid' GROUP BY ae.name"),
+   q("SELECT count(DISTINCT s.owner_id)::int AS workspaces,count(*)::int AS successful_calls FROM tool_events te JOIN servers s ON s.id=te.server_id JOIN accounts a ON a.id=s.owner_id WHERE te.success=true AND te.created_at>now()-interval '30 days' AND a.email NOT LIKE '%@foundry.invalid'"),
    q("SELECT count(*)::int AS n FROM pilot_leads WHERE created_at>now()-interval '30 days'")
  ]);
  const stages=Object.fromEntries(stageRows.rows.map(r=>[r.name,r.accounts]));
@@ -354,7 +354,7 @@ app.get('/api/catalog',async(req,res)=>{
    SELECT s.slug,s.name,s.description,s.updated_at,jsonb_array_length(s.published_snapshot->'tools')::int AS tool_count
    FROM servers s JOIN accounts a ON a.id=s.owner_id
    WHERE s.status='published' AND s.visibility='public' AND s.published_snapshot IS NOT NULL
-   AND lower(a.email) NOT LIKE 'conformance-%@foundry.invalid'
+   AND lower(a.email) NOT LIKE '%@foundry.invalid'
    AND (s.name ILIKE $1 OR s.description ILIKE $1 OR s.slug ILIKE $1)
   ), ranked AS (SELECT *,row_number() OVER (PARTITION BY lower(trim(name)),coalesce(description,''),tool_count ORDER BY updated_at DESC,slug) AS rn,
    count(*) OVER (PARTITION BY lower(trim(name)),coalesce(description,''),tool_count)::int AS variant_count FROM visible),
@@ -363,15 +363,15 @@ app.get('/api/catalog',async(req,res)=>{
    jsonb_agg(jsonb_build_object('slug',slug,'name',name,'description',description,'tool_count',tool_count,'updated_at',updated_at) ORDER BY rn) FILTER(WHERE rn<=12) AS variants
    FROM ranked GROUP BY lower(trim(name)),coalesce(description,''),tool_count)
    SELECT * FROM groups ORDER BY updated_at DESC,group_name LIMIT 24`,['%'+term+'%']);
-  return res.json({servers:rows.map(g=>({...g.variants[0],variant_count:g.variant_count,variants:g.variants})),view:'discover',grouping:'name_description_tool_count',fixture_filter:'conformance_reserved_domain'});
+  return res.json({servers:rows.map(g=>({...g.variants[0],variant_count:g.variant_count,variants:g.variants})),view:'discover',grouping:'name_description_tool_count',fixture_filter:'reserved_test_domain'});
  }
- const {rows}=await q("SELECT s.slug,s.name,s.description,s.updated_at,jsonb_array_length(s.published_snapshot->'tools')::int AS tool_count FROM servers s WHERE s.status='published' AND s.visibility='public' AND s.published_snapshot IS NOT NULL AND (s.name ILIKE $1 OR s.description ILIKE $1) ORDER BY s.updated_at DESC LIMIT 50",['%'+term+'%']);
+ const {rows}=await q("SELECT s.slug,s.name,s.description,s.updated_at,jsonb_array_length(s.published_snapshot->'tools')::int AS tool_count FROM servers s JOIN accounts a ON a.id=s.owner_id WHERE s.status='published' AND s.visibility='public' AND s.published_snapshot IS NOT NULL AND lower(a.email) NOT LIKE '%@foundry.invalid' AND (s.name ILIKE $1 OR s.description ILIKE $1) ORDER BY s.updated_at DESC LIMIT 50",['%'+term+'%']);
  res.json({servers:rows});
 });
 // Public evidence endpoints deliberately exclude private servers and upstream credentials.
 async function publicLaunchEvidence(slug){
  if(!validPublicSlug(slug))return null;
- const {rows}=await q("SELECT id,slug,name,description,status,visibility,published_revision,published_snapshot,updated_at FROM servers WHERE slug=$1 AND status='published' AND visibility='public' AND published_snapshot IS NOT NULL LIMIT 1",[slug]);
+ const {rows}=await q("SELECT s.id,s.slug,s.name,s.description,s.status,s.visibility,s.published_revision,s.published_snapshot,s.updated_at FROM servers s JOIN accounts a ON a.id=s.owner_id WHERE s.slug=$1 AND s.status='published' AND s.visibility='public' AND s.published_snapshot IS NOT NULL AND lower(a.email) NOT LIKE '%@foundry.invalid' LIMIT 1",[slug]);
  const server=rows[0];if(!server)return null;
  const [metrics,errors]=await Promise.all([
    q("SELECT count(*)::int AS calls,count(*) FILTER (WHERE success)::int AS successes,coalesce(round(percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms)),0)::int AS p95_ms,max(created_at) FILTER (WHERE success) AS last_success_at FROM tool_events WHERE server_id=$1 AND created_at>now()-interval '30 days'",[server.id]),
