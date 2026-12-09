@@ -78,13 +78,15 @@ publish.addEventListener('click',async()=>{
  finally{busy=false;enable();}
 });
 bootstrap();
-const engineer={plan:null,input:null,draft:null,tools:[],tested:null,busy:false};
+const engineer={plan:null,input:null,draft:null,tools:[],tested:null,busy:false,ai:null};
 const eStatus=(id,message)=>{$(id).textContent=message};
 const eChoice=()=>[...document.querySelectorAll('[data-engineer-choice]:checked')].map(x=>x.value);
 const eEnable=()=>{
  $('engineer-build').disabled=engineer.busy||!engineer.plan||!eChoice().length;
  $('engineer-test').disabled=engineer.busy||!engineer.draft||!engineer.tools.length;
  $('engineer-publish').disabled=engineer.busy||!engineer.tested;
+ $('engineer-ai').disabled=engineer.busy||!engineer.plan;
+ $('engineer-auto').disabled=engineer.busy||!engineer.ai||!engineer.ai.checks.every(c=>c.ready)||JSON.stringify(eChoice().slice().sort())!==JSON.stringify(engineer.ai.checks.map(c=>c.name).sort());
 };
 const eRun=async(id,work)=>{
  if(engineer.busy)return;engineer.busy=true;eEnable();
@@ -104,7 +106,7 @@ $('engineer-source').addEventListener('submit',e=>{
   const fields=new FormData(e.target);
   const input={baseUrl:String(fields.get('baseUrl')).trim()},source=String(fields.get('spec_url')).trim(),doc=String(fields.get('document_text')).trim();
   if(source)input.spec_url=source;if(doc)input.document_text=doc;
-  engineer.plan=null;engineer.input=null;engineer.tested=null;engineer.draft=null;engineer.tools=[];$('engineer-tests').replaceChildren();$('engineer-links').replaceChildren();
+  engineer.plan=null;engineer.input=null;engineer.tested=null;engineer.ai=null;engineer.draft=null;engineer.tools=[];$('engineer-tests').replaceChildren();$('engineer-links').replaceChildren();
   $('engineer-tools').replaceChildren();
   eStatus('engineer-plan','Reading source specification…');
   const plan=await api('/api/openapi/plan',jsonBody(input));
@@ -120,7 +122,7 @@ $('engineer-source').addEventListener('submit',e=>{
   await eLoadDrafts();
  });
 });
-$('engineer-build').addEventListener('click',()=>void eRun('engineer-result',async()=>{
+async function buildEngineer(){
  const selected=eChoice();if(!selected.length||selected.length>5)throw Error('Select one to five operations.');
  engineer.tested=null;engineer.tools=[];$('engineer-tests').replaceChildren();$('engineer-links').replaceChildren();
  let id=engineer.draft?.id||$('engineer-existing').value;
@@ -143,12 +145,13 @@ $('engineer-build').addEventListener('click',()=>void eRun('engineer-result',asy
  engineer.tools=tools;engineer.draft=observed.server;
  for(const t of tools){
   const label=document.createElement('label');label.className='launch-field';label.textContent=t.name+' — test arguments (JSON object)';
-  const input=document.createElement('textarea');input.dataset.engineerArgs=t.id;input.value='{}';input.rows=3;input.spellcheck=false;input.addEventListener('input',()=>{engineer.tested=null;eEnable()});label.append(input);$('engineer-tests').append(label)
+  const input=document.createElement('textarea');input.dataset.engineerArgs=t.id;input.value=JSON.stringify(engineer.ai?.checks.find(c=>c.name===t.name)?.args??{},null,2);input.rows=3;input.spellcheck=false;input.addEventListener('input',()=>{engineer.tested=null;eEnable()});label.append(input);$('engineer-tests').append(label)
  }
  $('engineer-links').append(anchor('Inspect or connect draft in Studio','/#studio'),anchor('Authorize provider','/oauth'),anchor('Verification Lab','/lab?id='+encodeURIComponent(id)));
  eStatus('engineer-result','Saved '+tools.length+' actual operation definitions. Configure upstream authorization if needed; supply test arguments and run checks.');
-}));
-$('engineer-test').addEventListener('click',()=>void eRun('engineer-result',async()=>{
+}
+$('engineer-build').addEventListener('click',()=>void eRun('engineer-result',buildEngineer));
+async function testEngineer(){
  engineer.tested=null;
  const id=engineer.draft.id;
  const before=await api('/api/servers/'+encodeURIComponent(id));
@@ -157,7 +160,18 @@ $('engineer-test').addEventListener('click',()=>void eRun('engineer-result',asyn
  const result=await api('/api/lab/servers/'+encodeURIComponent(id)+'/checks',jsonBody({checks}));
  eStatus('engineer-result',result.results.map(r=>r.tool_name+' · '+r.outcome+' · '+r.contract_status+' · receipt '+r.id+(r.error_code?' · '+r.error_code:'')).join('\n'));
  if(result.all_passed)engineer.tested=contract(before.tools);
+}
+$('engineer-test').addEventListener('click',()=>void eRun('engineer-result',testEngineer));
+$('engineer-ai').addEventListener('click',()=>void eRun('engineer-ai-result',async()=>{
+ engineer.ai=null;
+ const result=await api('/api/openapi/engineer-selection',jsonBody({source:engineer.input,expected_preview_hash:engineer.plan.preview_sha256,goal:$('engineer-goal').value,fixtures:JSON.parse($('engineer-fixtures').value)}));
+ if(result.source_sha256!==engineer.plan.preview_sha256)throw Error('SOURCE_PLAN_CHANGED_REPREVIEW');
+ engineer.ai=result;
+ const selected=new Set(result.checks.map(c=>c.name));for(const c of document.querySelectorAll('[data-engineer-choice]'))c.checked=selected.has(c.value);
+ eStatus('engineer-ai-result',result.checks.map(c=>c.name+' · '+c.validation+(c.missing.length?' · missing '+c.missing.join(', '):'')).join('\n')+'\nModel: '+result.generation.model+' · provider: '+result.generation.provider+' · no operations executed yet.');
 }));
+for(const id of ['engineer-goal','engineer-fixtures'])$(id).addEventListener('input',()=>{engineer.ai=null;engineer.tested=null;eEnable()});
+$('engineer-auto').addEventListener('click',()=>void eRun('engineer-result',async()=>{if(!engineer.ai?.checks.every(c=>c.ready))throw Error('VALID_TEST_FIXTURES_REQUIRED');await buildEngineer();await testEngineer()}));
 $('engineer-publish').addEventListener('click',()=>void eRun('engineer-result',async()=>{
  const id=engineer.draft.id;
  const d=await api('/api/servers/'+encodeURIComponent(id));

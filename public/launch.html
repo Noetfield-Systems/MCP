@@ -22,6 +22,14 @@
  </form>
  <div id="engineer-plan" class="launch-message" role="status">Choose a source. No API operation will be executed during planning.</div>
  <div id="engineer-tools"></div>
+ <div class="launch-panel" style="margin-top:18px">
+ <h3>Model-driven operation selection</h3>
+ <label class="launch-field">Customer requirement<textarea id="engineer-goal" rows="3" maxlength="3000" placeholder="Read the current inventory for my approved product ID"></textarea></label>
+ <label class="launch-field">Authorized test inputs (JSON object; no credentials)<textarea id="engineer-fixtures" rows="3" maxlength="8000" spellcheck="false">{}</textarea></label>
+ <button type="button" class="launch-button secondary" id="engineer-ai" disabled>Select operations with Native AI</button>
+ <button type="button" class="launch-button secondary" id="engineer-auto" disabled>Build &amp; run selected read checks</button>
+ <p class="launch-message" id="engineer-ai-result" role="status">Discover a source to use the existing managed AI lane.</p>
+ </div>
  <div class="launch-actions"><button class="launch-button" id="engineer-build" type="button" disabled>Build selected operations</button><a href="/oauth">Connect provider</a><a href="/chat">Ask Native AI</a></div>
  <label class="launch-field">Reuse an existing private draft (optional)<select id="engineer-existing"><option value="">Create a new draft</option></select></label>
  <div id="engineer-tests"></div>
@@ -69,4 +77,4 @@
  <div><strong>RESOURCES</strong><a href="/developers">Developer docs</a><a href="/team">Teams</a><a href="/oauth">OAuth</a><a href="/privacy">Privacy &amp; data</a></div>
  </div></div>
  <div class="foundry-footer-bottom"><span>© 2026 MCP Foundry · An independent Noetfield Systems Inc. product.</span><span><a href="https://github.com/Noetfield-Systems/MCP" target="_blank" rel="noopener noreferrer">GitHub</a> &nbsp;·&nbsp; <a href="https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Noetfield-Systems%2Fmcp-foundry/versions/0.1.0" target="_blank" rel="noopener noreferrer">MCP Registry</a></span></div>
-</footer><script src="/site-shell.js?v=20261118-b" defer></script><script type="module" src="/launch.js?v=3"></script></body></html>
+</footer><script src="/site-shell.js?v=20261118-b" defer></script><script type="module" src="/launch.js?v=4"></script></body></html>

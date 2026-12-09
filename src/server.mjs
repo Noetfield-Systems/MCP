@@ -31,7 +31,7 @@ import {providerGatewayRouter} from './provider-gateway.mjs';
 import {opportunityRouter} from './opportunities.mjs';
 import {prospectRouter,seedProspectAccounts} from './prospects.mjs';
 import {resolveOpenapiInput,openapiPreview,openapiWriteCandidates} from './openapi.mjs';
-import {planIntegration,previewFingerprint} from './integration-engineer.mjs';
+import {planIntegration,previewFingerprint,engineerSelection} from './integration-engineer.mjs';
 import {integrationPassport,integrationDoctor,validPublicSlug} from './launch-intelligence.mjs';
 import {outcomeEvidenceRouter} from './outcome-evidence.mjs';
 import {commercialOffers,recommendOffer,commercialDiscoveryText} from './agent-commerce.mjs';
@@ -495,6 +495,10 @@ app.post('/api/servers/:id/tools',auth,async(req,res)=>{
 app.post('/api/openapi/plan',auth,async(req,res)=>{
  try{res.set('Cache-Control','no-store');return res.json(await planIntegration(req.body));}
  catch(e){return j(res,400,String(e?.message||'SOURCE_PLAN_FAILED').slice(0,120))}
+});
+app.post('/api/openapi/engineer-selection',auth,async(req,res)=>{
+ try{res.set('Cache-Control','no-store');return res.json(await engineerSelection(req.user.id,req.body));}
+ catch(e){return j(res,400,/^[A-Z][A-Z_0-9]{2,100}$/.test(e?.message)?e.message:'ENGINEER_SELECTION_FAILED')}
 });
 app.post('/api/servers/:id/preview-openapi',auth,async(req,res)=>{
  const server=await ownedServer(req.params.id,req.user.id);if(!server)return j(res,404,'SERVER_NOT_FOUND');
