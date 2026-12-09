@@ -114,10 +114,11 @@ export async function runVerificationChecks(server,user,suite,{clientLabel='web_
    shape=reviewShape(result.body);fingerprint=sha(shape);
   }catch(e){outcome='failed';errorCode=classifyToolError(e);}
   const duration=Math.max(0,Date.now()-started);
+  const receiptId=randomUUID();
   await q(`INSERT INTO integration_test_receipts(id,server_id,tool_id,tool_name,outcome,error_code,duration_ms,shape,schema_hash,baseline_hash,drift,definition_hash,auth_binding,client_label,client_label_source)
    VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13,$14,$15)`,
-   [randomUUID(),server.id,tool.id,tool.name,outcome,errorCode,duration,shape?JSON.stringify(shape):null,fingerprint,baseline?.schema_hash||null,!!(fingerprint&&baseline&&fingerprint!==baseline.schema_hash),definitionHash(tool),tool.auth_binding||'none',label,labelSource]);
-  results.push({tool_id:tool.id,tool_name:tool.name,outcome,error_code:errorCode,duration_ms:duration,contract_status:fingerprint?(baseline?(fingerprint===baseline.schema_hash?'matches_baseline':'drift_detected'):'baseline_not_accepted'):'unavailable',schema_hash:fingerprint,definition_hash:definitionHash(tool),client_label:label,client_label_source:labelSource});
+   [receiptId,server.id,tool.id,tool.name,outcome,errorCode,duration,shape?JSON.stringify(shape):null,fingerprint,baseline?.schema_hash||null,!!(fingerprint&&baseline&&fingerprint!==baseline.schema_hash),definitionHash(tool),tool.auth_binding||'none',label,labelSource]);
+  results.push({id:receiptId,tool_id:tool.id,tool_name:tool.name,outcome,error_code:errorCode,duration_ms:duration,contract_status:fingerprint?(baseline?(fingerprint===baseline.schema_hash?'matches_baseline':'drift_detected'):'baseline_not_accepted'):'unavailable',schema_hash:fingerprint,definition_hash:definitionHash(tool),client_label:label,client_label_source:labelSource});
  }
  return {results,all_passed:results.every(x=>x.outcome==='passed'),client_label:label,client_label_source:labelSource,independent_host_compatibility:'not_tested',note:'The suite records owner-authorized GET checks and response-shape evidence. It does not certify external client compatibility, writes, or production safety.'};
 }
