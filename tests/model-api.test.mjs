@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import {once} from 'node:events';
-import {modelApiRouter,parseModelRef,validateChatCompletion,extractSseUsage} from '../src/model-api.mjs';
+import {modelApiRouter,parseModelRef,validateChatCompletion,validateResponsesRequest,extractSseUsage,RESPONSES_PROVIDERS} from '../src/model-api.mjs';
 import {PROVIDERS} from '../src/native-chat.mjs';
 
 test('model references are provider-bound and cannot select arbitrary URLs',()=>{
@@ -65,5 +65,41 @@ test('scoped OpenAI-compatible endpoint lists only connected provider models and
   assert.equal(upstreamBody.model,'gpt-4.1','provider prefix must not be forwarded upstream');
   assert.ok(sql.some(x=>x.statement.includes('INSERT INTO model_api_usage')));
   assert.ok(sql.some(x=>x.statement.includes('UPDATE model_api_usage')));
+ }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
+
+
+test('Codex Responses requests are constrained to the fixed OpenAI Responses endpoint',()=>{
+ assert.deepEqual(validateResponsesRequest({model:'openai:gpt-4.1',input:'Review this diff.',max_output_tokens:2048}),{provider:'openai',model:'gpt-4.1',stream:false});
+ assert.throws(()=>validateResponsesRequest({model:'deepseek:deepseek-chat',input:'hello'}),/INVALID_MODEL/);
+ assert.throws(()=>validateResponsesRequest({model:'openai:gpt-4.1',input:'hello',max_output_tokens:9000}),/INVALID_MAX_OUTPUT_TOKENS/);
+ assert.equal(RESPONSES_PROVIDERS.openai,'https://api.openai.com/v1/responses');
+});
+
+test('Codex Responses route forwards only to OpenAI and records Responses usage',async()=>{
+ const account='00000000-0000-4000-8000-000000000011',keyId='00000000-0000-4000-8000-000000000012';
+ const sql=[];let sent;
+ const query=async(statement,params=[])=>{sql.push({statement,params});return {rows:[]};};
+ const app=express();app.use('/v1',express.json({limit:'2mb'}));
+ app.use('/v1',modelApiRouter({
+  readKey:async header=>header==='Bearer fdy_responses'?{id:account,key_id:keyId,scopes:['model:invoke']}:null,
+  query,
+  resolveKey:async()=> 'openai-provider-secret',
+  fetcher:async(url,init)=>{
+   assert.equal(url,RESPONSES_PROVIDERS.openai);
+   assert.equal(init.headers.Authorization,'Bearer openai-provider-secret');
+   sent=JSON.parse(init.body);
+   return new Response(JSON.stringify({id:'resp_test',object:'response',output_text:'Reviewed.',usage:{input_tokens:3,output_tokens:4,total_tokens:7}}),{status:200,headers:{'content-type':'application/json'}});
+  }
+ }));
+ const server=app.listen(0,'127.0.0.1');await once(server,'listening');
+ const base='http://127.0.0.1:'+server.address().port;
+ try{
+  const response=await fetch(base+'/v1/responses',{method:'POST',headers:{Authorization:'Bearer fdy_responses','content-type':'application/json'},body:JSON.stringify({model:'openai:gpt-4.1',input:'Review this diff.',max_output_tokens:2048})});
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).output_text,'Reviewed.');
+  assert.equal(sent.model,'gpt-4.1');
+  assert.ok(sql.some(x=>x.statement.includes('INSERT INTO model_api_usage')));
+  assert.ok(sql.some(x=>x.statement.includes('UPDATE model_api_usage')&&x.params[1]===3&&x.params[2]===4&&x.params[3]===7));
  }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });
