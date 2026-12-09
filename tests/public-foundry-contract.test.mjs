@@ -6,7 +6,7 @@ import {Client,StreamableHTTPClientTransport} from '@modelcontextprotocol/client
 import {foundryMcp} from '../src/mcp.mjs';
 
 test('anonymous directory, authenticated Builder and standalone native contracts remain distinct',async()=>{
- const principal={id:'00000000-0000-4000-8000-000000000001',scopes:['builder:read','builder:write','managed:invoke'],plan:'free'};
+ const principal={id:'00000000-0000-4000-8000-000000000001',scopes:['builder:read','builder:write','managed:invoke','provider:read'],plan:'free'};
  const app=express();
  app.all('/public',foundryMcp(null));
  app.all('/directory',foundryMcp(principal,{directoryPlugin:true}));
