@@ -40,7 +40,7 @@ try{
  await ok('/api/servers/'+serverId+'/publish',{method:'POST',body:{visibility:'public'}});
  await ok('/api/servers/'+serverId+'/listing',{method:'PUT',body:{
   category:'research',
-  tagline:'Hacker News reserved-domain directory exclusion fixture',
+  tagline:'Hacker News reserved-domain directory exclusion fixture '+suffix,
   readme:'Synthetic CI fixture. It must remain owner-accessible but must not appear in public directory discovery.',
   docs_url:'https://github.com/HackerNews/API'
  }});
@@ -62,7 +62,7 @@ try{
   const names=(await sdk.listTools()).tools.map(t=>t.name);
   assert.ok(names.includes('search_servers')&&names.includes('get_server_tools'));
   const search=await sdk.callTool({name:'search_servers',arguments:{query:suffix}});
-  assert.equal(search.isError,true===search.isError?true:false);
+  assert.equal(search.isError,false,'MCP search_servers invocation succeeds');
   // An empty result may be a successful empty array encoded as JSON or no content.
   const resultText=search.content?.find(x=>x.type==='text')?.text||'[]';
   const results=JSON.parse(resultText);
