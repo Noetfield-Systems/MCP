@@ -62,6 +62,7 @@ All three clients use the same remote Streamable HTTP endpoint: https://mcp.noet
 
 - get_mcp_doctor_report: owner-scoped Doctor report, tool catalog and recent verification receipts; requires builder:read.
 - run_mcp_verification_checks: runs one to five bounded GET-only upstream checks and writes verification receipts; requires builder:write. It does not write to the upstream API.
+- accept_mcp_contract_baseline: explicitly accepts the latest successful schema only when the exact schema_hash from the verification receipt is supplied; requires builder:write. It does not publish a server revision or write upstream.
 - Supply client_label as claude_code, codex or opencode. The label is caller-reported and stored with client_label_source=caller_asserted; it is not independently detected or proof of a named host.
 
 Set FOUNDRY_API_KEY in the local environment. Never commit it to config files, source control, screenshots or chat. Use only the scopes required for the intended operation. A generated configuration is still CONFIG_GENERATED; promote to NAMED_HOST_VERIFIED only after the actual installed client lists and invokes the tool and a matching Foundry receipt is read back.
