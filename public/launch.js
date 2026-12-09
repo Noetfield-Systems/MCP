@@ -171,3 +171,45 @@ $('engineer-publish').addEventListener('click',()=>void eRun('engineer-result',a
 }));
 $('engineer-existing').addEventListener('change',()=>{engineer.draft=null;engineer.tools=[];engineer.tested=null;$('engineer-tests').replaceChildren();eEnable()});
 void eLoadDrafts();
+
+const remoteForm=$('external-source-form'),remoteButton=$('external-import');
+let remoteContract=null,remoteInput=null,remoteBusy=false;
+const remoteStatus=message=>{$('external-status').textContent=message};
+const remoteSelection=()=>[...$('external-catalog').querySelectorAll('input:checked')].map(x=>x.value);
+const remoteEnable=()=>{remoteButton.disabled=remoteBusy||!remoteContract||!remoteSelection().length;remoteForm.querySelector('button').disabled=remoteBusy};
+function resetRemote(){remoteContract=null;remoteInput=null;$('external-catalog').replaceChildren();remoteEnable()}
+remoteForm.addEventListener('input',resetRemote);
+remoteForm.elements.auth_kind.addEventListener('change',()=>{$('external-key-label').hidden=remoteForm.elements.auth_kind.value!=='bearer';$('external-provider-label').hidden=remoteForm.elements.auth_kind.value!=='oauth';remoteForm.elements.api_key.value='';resetRemote()});
+async function remoteInventory(){
+ try{
+  const r=await api('/api/external-mcp');const root=$('external-sources');root.replaceChildren();
+  for(const s of r.sources){
+   const row=document.createElement('p');row.textContent=s.name+' · '+s.tools.length+' selected operations · '+s.auth_kind+' ';
+   const remove=document.createElement('button');remove.type='button';remove.className='launch-button secondary';remove.textContent='Disconnect';remove.onclick=async()=>{try{await api('/api/external-mcp/'+encodeURIComponent(s.id),{method:'DELETE'});await remoteInventory();remoteStatus('Source disconnected from Chat, Agents and Workflows.')}catch(e){remoteStatus(e.message)}};row.append(remove);root.append(row);
+  }
+  if(!r.sources.length)root.textContent='No imported sources.';
+ }catch(e){$('external-sources').textContent='Sign in to manage imported sources.'}
+}
+async function remoteAction(work){if(remoteBusy)return;remoteBusy=true;remoteEnable();try{await work()}catch(e){remoteStatus(e.message)}finally{remoteBusy=false;remoteEnable()}}
+remoteForm.onsubmit=e=>{e.preventDefault();void remoteAction(async()=>{
+ resetRemote();
+ const values=new FormData(remoteForm),input={name:String(values.get('name')).trim(),endpoint:String(values.get('endpoint')).trim(),auth_kind:String(values.get('auth_kind'))};
+ if(input.auth_kind==='bearer')input.api_key=String(values.get('api_key'));if(input.auth_kind==='oauth')input.provider=String(values.get('provider'));
+ remoteStatus('Negotiating MCP and reading the actual catalog…');
+ const result=await api('/api/external-mcp',jsonBody(input));remoteContract=result.contract;
+ // Keep only nonsecret input metadata; read the credential again from the current form at save.
+ const {api_key,...metadata}=input;remoteInput=metadata;
+ for(const tool of result.tools){
+  const label=document.createElement('label');label.className='launch-field';const check=document.createElement('input');check.type='checkbox';check.value=tool.name;check.onchange=remoteEnable;label.append(check,document.createTextNode(' '+tool.name+' — '+tool.description));$('external-catalog').append(label);
+ }
+ remoteStatus(result.tools.length+' compatible annotated read operations discovered. Select the operations you authorize. No operation has been invoked.');
+})};
+remoteButton.onclick=()=>void remoteAction(async()=>{
+ const selected=remoteSelection();if(!remoteInput||!remoteContract||!selected.length||selected.length>20)throw Error('Select one to twenty authorized reads.');
+ const payload={...remoteInput,selected_tools:selected,expected_contract:remoteContract};
+ if(payload.auth_kind==='bearer')payload.api_key=remoteForm.elements.api_key.value;
+ const result=await api('/api/external-mcp',jsonBody(payload));
+ remoteForm.elements.api_key.value='';resetRemote();await remoteInventory();
+ remoteStatus('Imported '+result.tools.length+' operations into existing Chat, Agents and Workflows. Execute a real read to establish an invocation result.');
+});
+void (async()=>{try{const result=await api('/api/oauth/providers');for(const p of result.providers.filter(x=>x.connected))remoteForm.elements.provider.append(new Option(p.name+' · '+p.api_host,p.id))}catch{}await remoteInventory()})();
