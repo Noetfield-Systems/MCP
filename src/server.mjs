@@ -140,7 +140,7 @@ app.all('/mcp/authorized',async(req,res,next)=>{
 });
 app.all('/mcp/:slug',async(req,res,next)=>{
   try{
-    const {rows}=await q("SELECT s.*,a.plan AS owner_plan FROM servers s JOIN accounts a ON a.id=s.owner_id WHERE s.slug=$1 AND s.status='published'",[req.params.slug]);
+    const {rows}=await q("SELECT s.*,a.plan AS owner_plan FROM servers s JOIN accounts a ON a.id=s.owner_id WHERE s.slug=$1 AND s.status='published' AND lower(a.email) NOT LIKE '%@foundry.invalid'",[req.params.slug]);
     const server=rows[0];if(!server)return j(res,404,'SERVER_NOT_FOUND');
     const header=req.get('authorization');
     const principal=await readKey(header);
