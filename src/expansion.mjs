@@ -74,7 +74,7 @@ export async function applyQuickstartWebhook(client,event){
    typeof s.payment_intent!=='string'||!/^pi_[A-Za-z0-9]+$/.test(s.payment_intent))
    throw Error('QUICKSTART_PAYMENT_MISMATCH');
  const email=str(s.customer_details?.email||s.customer_email,180).toLowerCase();
- if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))throw Error('QUICKSTART_CUSTOMER_EMAIL_REQUIRED');
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw Error('QUICKSTART_CUSTOMER_EMAIL_REQUIRED');
  const name=str(s.customer_details?.name,120)||email;
  const rawApi=str(s.custom_fields?.find(f=>f.key==='public_api')?.text?.value,300);
  let apiHost='not supplied';
