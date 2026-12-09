@@ -33,7 +33,7 @@ The supported distinct stages are:
 - **Fulfilled:** paid order *and* actual delivery test/release reference, actual customer acceptance record reference and who approved it; now persisted with timestamp. Customer acceptance is not inferred from an operator button, source test or customer silence.
 - **Refunded:** signed processor refund event; an acceptance record never overrides the refund state.
 
-The standalone CA$199 Payment Link is distinct from custom scoped order tokens. Its payment results must be reconciled with the merchant account and customer/order mapping rather than erroneously presumed to be a `pilot_orders` payment.
+The standalone CA$199 Payment Link remains distinct from custom scoped order tokens, but its exact live Payment Link now maps newly paid, signed Stripe Checkout Sessions into `pilot_orders` through the dedicated Quickstart webhook handler. The handler validates the exact link, metadata, live mode, amount, currency, completed/paid status and PaymentIntent, and is idempotent. This applies only to new signed events after deployment; historical sessions are not backfilled. Provider fee/net/bank-settlement reconciliation remains a separate read-only operation.
 
 ## Named AI host compatibility
 [Host acceptance matrix](HOST-COMPATIBILITY-ACCEPTANCE.md) documents Cursor, VS Code and Claude Code install formats with explicit evidence tiers. Config generation and SDK v2 E2E are not proof that a named installed desktop or CLI client invoked a tool. Two named host executions remain separate GA acceptance items until attached real redacted receipts.
