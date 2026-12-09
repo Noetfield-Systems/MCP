@@ -59,3 +59,13 @@ test('explicit publication revocation and all managed operation grants retain re
  const workflow=readFileSync(new URL('../src/workflow-write.mjs',import.meta.url),'utf8');
  assert.ok(workflow.includes("t.method IN ('POST','PUT','PATCH','DELETE')"));
 });
+
+test('Model API and Developer key presets grant only the documented scopes',()=>{
+ assert.deepEqual(keyGrant({scopes:['model:invoke']}).scopes,['model:invoke']);
+ const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
+ const js=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
+ assert.ok(html.includes('value="model"'));
+ assert.ok(html.includes('value="developer"'));
+ assert.ok(js.includes("model:['model:invoke']"));
+ assert.ok(js.includes("developer:['builder:read','managed:invoke','model:invoke']"));
+});
