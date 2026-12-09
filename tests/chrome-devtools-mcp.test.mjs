@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {
   CHROME_DEVTOOLS_MCP_VERSION,
   buildChromeDevToolsConfig,
@@ -41,4 +42,9 @@ test('manual connection rejects non-loopback, non-HTTP and credential-bearing en
 test('configuration rejects missing endpoints and unknown connection modes', () => {
   assert.throws(() => buildChromeDevToolsConfig({mode: 'browser-url'}), /BROWSER_URL_REQUIRED/);
   assert.throws(() => buildChromeDevToolsConfig({mode: 'remote'}), /INVALID_CONNECTION_MODE/);
+});
+
+test('checked-in example matches the generated auto-connect configuration', () => {
+  const example = JSON.parse(readFileSync(new URL('../examples/chrome-devtools-mcp.json', import.meta.url), 'utf8'));
+  assert.deepEqual(example, buildChromeDevToolsConfig());
 });
