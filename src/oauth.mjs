@@ -54,7 +54,7 @@ export async function exchangeOutbound(provider,form,request=fetch){
  const cfg=outboundProvider(provider);if(!cfg?.configured)throw Error('OAUTH_PROVIDER_NOT_CONFIGURED');
  const body=new URLSearchParams({...form,client_id:cfg.clientId});
  const headers={Accept:'application/json','Content-Type':'application/x-www-form-urlencoded'};
- if(cfg.authMethod==='client_secret_basic')headers.Authorization='Basic '+Buffer.from(new URLSearchParams({v:cfg.clientId}).toString().slice(2)+':'+new URLSearchParams({v:cfg.secret}).toString().slice(2)).toString('base64');
+ if(cfg.authMethod==='client_secret_basic'){body.delete('client_id');headers.Authorization='Basic '+Buffer.from(new URLSearchParams({v:cfg.clientId}).toString().slice(2)+':'+new URLSearchParams({v:cfg.secret}).toString().slice(2)).toString('base64');}
  else body.set('client_secret',cfg.secret);
  const r=await request(cfg.tokenUrl,{method:'POST',redirect:'error',headers,body,signal:AbortSignal.timeout(9000)});
  const data=await r.json().catch(()=>({}));
@@ -200,6 +200,8 @@ export function oauthRouter({auth}){
   const server=await ownedServer(req.params.id,req.user.id);if(!server)return res.status(404).json({error:'SERVER_NOT_FOUND'});
   const {rows}=await q("SELECT 1 FROM oauth_connections WHERE account_id=$1 AND provider='github'",[req.user.id]);
   if(!rows.length)return res.status(409).json({error:'CONNECT_GITHUB_FIRST'});
+  const conflict=await q("SELECT 1 FROM server_oauth_bindings WHERE server_id=$1 AND provider<>'github'",[server.id]);
+  if(conflict.rowCount)return res.status(409).json({error:'CONFLICTING_UPSTREAM_AUTH'});
   const targets=await q('SELECT url FROM tools WHERE server_id=$1',[server.id]);
   if(targets.rows.some(t=>{try{return new URL(t.url).hostname!=='api.github.com';}catch{return true;}}))
     return res.status(400).json({error:'GITHUB_OAUTH_REQUIRES_API_GITHUB_COM_TOOLS'});
