@@ -1,21 +1,31 @@
 # Public catalog and TDQS reconciliation
 
 **Audit date:** 2026-12-09  
-**Main revision inspected:** `05cc425bb42b71345ed84ccbdda19523ce77ff7c`
+**Main revision inspected:** `1f793a9872eaf70e3e503d127146a25097176345`
 
-## Exact Glama listing
+## Exact Glama listing — latest live read
 
 - Listing: [MCP Foundry connector](https://glama.ai/mcp/connectors/io.github.Noetfield-Systems/mcp-foundry)
 - Public endpoint: `https://mcp.noetfield.com/mcp/foundry`
-- Glama snapshot: **15 tools**, last tested **2026-12-04**
-- Displayed quality result: **B / 3.0 of 5.0**
-- Visible dimensions: tool-set disambiguation 3/5, naming consistency 4/5, tool count 4/5, completeness 2/5.
+- Health: **Healthy**, reported uptime 100% over the prior 24 hours.
+- Last Glama test: **2026-12-09 01:18** (Glama page local timestamp), 19 tools.
+- Latest displayed TDQS: **C / 2.9 of 5.0**, scored **2026-12-07 06:11** across 19 tools.
+- Dimensions: disambiguation 3/5, naming consistency 3/5, tool count 3/5, completeness 2/5.
+- Listing metadata still says **“MCP Foundry — Build, Test & Publish MCP Servers”** and describes the original API-to-MCP builder positioning. The live homepage and developer docs now use the updated “Integration engineering for AI agents” positioning.
 
-The Glama snapshot is a public, unauthenticated observation. It is not a scan of the private managed runtime, owner-scoped Builder operations, private server definitions, or authenticated execution.
+The older Glama page snapshot crawled by another index on December 4 showed 15 tools and B / 3.0. That is historical; it is not the latest live page. Do not cite it as the current result.
+
+### What the current TDQS actually criticizes
+
+- **Disambiguation (3/5):** the `planning_*` cluster has subtle boundaries between create, compile, prepare, revise and critique; commercial offers, recommendation and readiness also overlap.
+- **Naming (3/5):** `planning_*` uses a resource-prefix convention rather than the rest of the catalog's action-first pattern. `agent_integration_evidence_check` is another noun-phrase outlier.
+- **Tool count (3/5):** 19 tools is considered somewhat heavy for the declared public purpose.
+- **Completeness (2/5):** the anonymous directory endpoint does not expose direct create/test/publish/update/delete server lifecycle operations.
+
 
 ## Current source and live endpoint comparison
 
-The current production public endpoint returned **19 anonymous tools** in live acceptance at revision `05cc425` (run [48239367859](https://github.com/Noetfield-Systems/MCP/actions/runs/48239367859)). The 15-tool Glama snapshot is therefore stale relative to the inspected live contract.
+The public production endpoint currently returns **19 anonymous tools**. The latest Glama test also sees 19 tools, so the tool-count discrepancy has been reconciled; its current score is no longer the older 15-tool/B 3.0 snapshot.
 
 The public directory and authenticated Builder are intentionally different contracts:
 
