@@ -90,6 +90,7 @@ Both existing artifacts are preserved. Updating application code or website copy
 - [System architecture](docs/ARCHITECTURE.md)
 - [OAuth connections](docs/OAUTH-CONNECTIONS.md)
 - [MCP Apps](docs/MCP-APPS.md)
+- [Chrome DevTools MCP — local live browser-session debugging](docs/CHROME-DEVTOOLS-MCP.md)
 - [Official MCP provider compatibility](docs/OFFICIAL-MCP-CONNECTIVITY.md)
 - [Public catalog and TDQS reconciliation](docs/TDQS-CATALOG-RECONCILIATION.md)
 - [Host compatibility and acceptance](docs/HOST-COMPATIBILITY-ACCEPTANCE.md)
