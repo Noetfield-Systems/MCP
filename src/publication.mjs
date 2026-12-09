@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {pool,q} from './db.mjs';
 import {validatedTarget} from './security.mjs';
+import {outboundTargetAllowed} from './oauth.mjs';
 import {writeDefinition} from './managed-write.mjs';
 
 /** Durable published definitions. Draft tool rows are never served to external MCP clients. */
@@ -33,7 +34,7 @@ export async function publishDraftServer(serverId,visibility='public'){
   if(oauth&&byok)throw Error('CONFLICTING_UPSTREAM_AUTH');
   if((oauth||byok)&&visibility!=='private')throw Error('UPSTREAM_AUTH_REQUIRES_PRIVATE');
   if(byok&&tools.some(t=>new URL(t.url).hostname.toLowerCase()!==byok.hostname))throw Error('UPSTREAM_KEY_HOST_MISMATCH');
-  if(oauth&&tools.some(t=>new URL(t.url).hostname!=='api.github.com'))throw Error('GITHUB_OAUTH_REQUIRES_API_GITHUB_COM_TOOLS');
+  if(oauth&&tools.some(t=>!outboundTargetAllowed(oauth.provider,t.url)))throw Error(oauth.provider==='github'?'GITHUB_OAUTH_REQUIRES_API_GITHUB_COM_TOOLS':'OAUTH_PROVIDER_HOST_MISMATCH');
   const n=await c.query('SELECT coalesce(max(version),0)+1 AS n FROM server_revisions WHERE server_id=$1',[serverId]);
   const version=Number(n.rows[0].n);
   const snapshot={tools};

@@ -58,3 +58,24 @@ $('#byok-revoke').addEventListener('click',async()=>{
 });
 
 load();
+
+async function loadOutboundProviders(){
+ const target=$('#outbound-providers'),status=$('#outbound-status');target.replaceChildren();
+ try{
+  const [{providers},{servers}]=await Promise.all([api('/api/oauth/providers'),api('/api/servers')]);
+  status.textContent=providers.length?'Select a configured provider. Connection alone does not verify upstream execution.':'No additional outbound OAuth providers are configured in this deployment.';
+  for(const p of providers){
+   const row=document.createElement('section');row.className='team-item';const content=document.createElement('div');const name=document.createElement('b');name.textContent=p.name;const details=document.createElement('p');details.textContent=p.api_host+' · '+(p.connected?'Connected':'Not connected')+' · '+p.scope;content.append(name,details);
+   if(p.servers.length){const bindings=document.createElement('small');bindings.textContent='Bound: '+p.servers.map(s=>s.name).join(', ');content.append(bindings)}
+   const button=(label,fn)=>{const b=document.createElement('button');b.type='button';b.className='btn btn-outline btn-small';b.textContent=label;b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){status.textContent=e.message}finally{b.disabled=false}};return b};
+   const path='/api/oauth/providers/'+encodeURIComponent(p.id);
+   content.append(button(p.connected?'Reconnect':'Connect',async()=>{const result=await api(path+'/start',{method:'POST',body:{}});const u=new URL(result.authorize_url);if(u.origin!==p.authorization_origin||u.protocol!=='https:')throw Error('INVALID_PROVIDER_REDIRECT');location.assign(u.href)}));
+   if(p.connected){const select=document.createElement('select');for(const s of servers){const option=document.createElement('option');option.value=s.id;option.textContent=s.name;select.append(option)}select.setAttribute('aria-label','Owned server for '+p.name);content.append(select);
+    if(servers.length)content.append(button('Bind to private draft',async()=>{await api('/api/servers/'+encodeURIComponent(select.value)+'/outbound-oauth',{method:'POST',body:{provider:p.id}});await loadOutboundProviders();status.textContent='Bound to private draft. Test a matching GET tool, then publish privately.'}));
+    content.append(button('Disconnect',async()=>{if(!confirm('Disconnect '+p.name+' and unpublish its bound servers?'))return;await api(path,{method:'DELETE'});await loadOutboundProviders();status.textContent='Local authorization removed. Remote revocation is separate.'}));
+   }
+   row.append(content);target.append(row)
+  }
+ }catch(e){status.textContent='Provider availability could not be loaded: '+e.message}
+}
+loadOutboundProviders();

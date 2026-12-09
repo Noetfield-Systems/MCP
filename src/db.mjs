@@ -228,7 +228,7 @@ export async function initDb(){
   CREATE TABLE IF NOT EXISTS oauth_flows (
     state_hash text PRIMARY KEY,
     account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-    provider text NOT NULL CHECK(provider='github'),
+    provider text NOT NULL CHECK(provider ~ '^[a-z][a-z0-9_]{1,39}$'),
     verifier_cipher text NOT NULL,
     expires_at timestamptz NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now()
@@ -236,7 +236,7 @@ export async function initDb(){
   CREATE INDEX IF NOT EXISTS oauth_flows_expiry_idx ON oauth_flows(expires_at);
   CREATE TABLE IF NOT EXISTS oauth_connections (
     account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-    provider text NOT NULL CHECK(provider='github'),
+    provider text NOT NULL CHECK(provider ~ '^[a-z][a-z0-9_]{1,39}$'),
     access_cipher text NOT NULL,
     refresh_cipher text,
     scopes text NOT NULL DEFAULT '',
@@ -247,9 +247,21 @@ export async function initDb(){
   );
   CREATE TABLE IF NOT EXISTS server_oauth_bindings (
     server_id uuid PRIMARY KEY REFERENCES servers(id) ON DELETE CASCADE,
-    provider text NOT NULL CHECK(provider='github'),
+    provider text NOT NULL CHECK(provider ~ '^[a-z][a-z0-9_]{1,39}$'),
     created_at timestamptz NOT NULL DEFAULT now()
   );
+  -- Upgrade only the original GitHub-only checks; preserve every connection and binding.
+  DO $outbound_oauth$
+  DECLARE t text; constraint_name text;
+  BEGIN
+    FOREACH t IN ARRAY ARRAY['oauth_flows','oauth_connections','server_oauth_bindings'] LOOP
+      constraint_name := t || '_provider_check';
+      IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass(t) AND conname=constraint_name AND position('~' in pg_get_constraintdef(oid))=0) THEN
+        EXECUTE format('ALTER TABLE %I DROP CONSTRAINT %I',t,constraint_name);
+        EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I CHECK(provider ~ %L)',t,constraint_name,'^[a-z][a-z0-9_]{1,39}$');
+      END IF;
+    END LOOP;
+  END $outbound_oauth$;
   -- Draft tool definitions remain editable; active published snapshot is immutable until next publish.
   ALTER TABLE servers ADD COLUMN IF NOT EXISTS published_snapshot jsonb;
   ALTER TABLE servers ADD COLUMN IF NOT EXISTS published_revision integer;
