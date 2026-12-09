@@ -49,7 +49,7 @@ Official provider references:
 1. **Context7** — public remote read-only developer documentation lookup; lowest-friction real provider acceptance.
 2. **Firecrawl** — public keyless search/scrape/parse subset; useful for source discovery, with explicit rate limits.
 3. **GitHub and Linear** — high workflow utility, but only after the owner connects the appropriate scoped credentials or existing OAuth provider.
-4. **Sentry and Notion** — useful where a customer has a real incident/documentation workflow and grants OAuth access.
+4. **Sentry and Notion** — useful where a customer has a real incident/documentation workflow; Sentry requires OAuth, while Notion can use OAuth or an owner-issued Business/Enterprise MCP Bearer token.
 5. **Supabase** — wait for safe project-scoped query support; do not use an unscoped connection to bypass the current limitation.
 6. **Figma** — wait for documented client approval/allowlisting.
 7. **Playwright** — customer-sponsored only, with a dedicated isolated browser service.
