@@ -114,12 +114,24 @@ try{
  const oidcUrl=new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);oidcUrl.searchParams.set('audience','foundry-native-acceptance-v1');
  const oidcResponse=await fetch(oidcUrl,{headers:{Authorization:'Bearer '+process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN},signal:AbortSignal.timeout(10000)});assert.ok(oidcResponse.ok,'acceptance OIDC unavailable');const oidc=(await oidcResponse.json()).value;
  const response=await fetch(base+'/api/chat/'+c.id+'/turn',{method:'POST',headers:{cookie,'Content-Type':'application/json','X-Foundry-Acceptance-OIDC':oidc},body:JSON.stringify({provider:'managed',model:'openrouter/free',source:'none',prompt:'Reply with a short greeting.'}),signal:AbortSignal.timeout(100000)});
- if(!response.ok){const failure=await response.json().catch(()=>({}));const code=/^[A-Z][A-Z0-9_]{2,100}$/.test(failure.error||'')?failure.error:'UNKNOWN';throw Error('MANAGED_INFERENCE_HTTP_'+response.status+'_'+code)}const events=(await response.text()).split('\n').filter(l=>l.startsWith('data: ')).map(l=>JSON.parse(l.slice(6)));assert.ok(events.some(e=>e.type==='delta'&&e.text));assert.ok(events.some(e=>e.type==='done'));const saved=(await json('/api/chat/'+c.id)).conversation.messages.at(-1);assert.equal(saved.role,'assistant');assert.ok(saved.content);assert.equal(saved.context.agent.id,a.id);assert.equal(saved.context.project.id,project.id);managedInference=true;
- // Use persisted assistant content, not the title, to exercise actual conversation search without another model call.
- const marker=saved.content.trim().slice(-Math.min(24,saved.content.trim().length));
- assert.ok(marker);
- const matches=await json('/api/chat?'+new URLSearchParams({q:marker}));assert.ok(matches.conversations.some(row=>row.id===c.id),'persisted message search');
- console.log(JSON.stringify({classification:'REAL_MANAGED_PROVIDER_INFERENCE_TEST_FIXTURE',commit:deployed,streaming:true,persisted:true,agent_bound:true,model:saved.observed_model||null,actual_provider:saved.actual_provider||null,quota_lane:'acceptance'}));
+ if(!response.ok){
+   const failure=await response.json().catch(()=>({}));
+   const code=/^[A-Z][A-Z0-9_]{2,100}$/.test(failure.error||'')?failure.error:'UNKNOWN';
+   if(response.status===429&&code==='MANAGED_DAILY_LIMIT'){
+    managedInference='budget_gated';
+    console.log(JSON.stringify({classification:'MANAGED_INFERENCE_BUDGET_GATED_NOT_RUN',commit:deployed,reason:code,spend_avoided:true,acceptance:'not_exercised'}));
+   }else throw Error('MANAGED_INFERENCE_HTTP_'+response.status+'_'+code);
+  }else{
+   const events=(await response.text()).split('\n').filter(l=>l.startsWith('data: ')).map(l=>JSON.parse(l.slice(6)));
+   assert.ok(events.some(e=>e.type==='delta'&&e.text));assert.ok(events.some(e=>e.type==='done'));
+   const saved=(await json('/api/chat/'+c.id)).conversation.messages.at(-1);
+   assert.equal(saved.role,'assistant');assert.ok(saved.content);assert.equal(saved.context.agent.id,a.id);assert.equal(saved.context.project.id,project.id);managedInference=true;
+   // Use persisted assistant content, not the title, to exercise actual conversation search without another model call.
+   const marker=saved.content.trim().slice(-Math.min(24,saved.content.trim().length));
+   assert.ok(marker);
+   const matches=await json('/api/chat?'+new URLSearchParams({q:marker}));assert.ok(matches.conversations.some(row=>row.id===c.id),'persisted message search');
+   console.log(JSON.stringify({classification:'REAL_MANAGED_PROVIDER_INFERENCE_TEST_FIXTURE',commit:deployed,streaming:true,persisted:true,agent_bound:true,model:saved.observed_model||null,actual_provider:saved.actual_provider||null,quota_lane:'acceptance'}));
+  }
  }
  console.log(JSON.stringify({classification:'DEPLOYED_TEST_FIXTURE_NOT_CUSTOMER',commit:deployed,project:true,knowledge:true,agent_configuration:true,conversation_binding:true,unauthorized_denial:true,public_mcp_workflow_execution:true,persisted_run:true,model_inference:managedInference,private_provider_operation:false,external_customer:false}));
 }finally{
