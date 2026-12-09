@@ -29,7 +29,7 @@ import {googleAgentRouter,googleAgentMcp} from './google-agent.mjs';
 import {providerGatewayRouter} from './provider-gateway.mjs';
 import {opportunityRouter} from './opportunities.mjs';
 import {prospectRouter,seedProspectAccounts} from './prospects.mjs';
-import {resolveOpenapiInput,openapiPreview} from './openapi.mjs';
+import {resolveOpenapiInput,openapiPreview,openapiWriteCandidates} from './openapi.mjs';
 import {integrationPassport,integrationDoctor,validPublicSlug} from './launch-intelligence.mjs';
 import {outcomeEvidenceRouter} from './outcome-evidence.mjs';
 import {commercialOffers,recommendOffer,commercialDiscoveryText} from './agent-commerce.mjs';
@@ -496,7 +496,8 @@ app.post('/api/servers/:id/preview-openapi',auth,async(req,res)=>{
   const preview=openapiPreview(document,req.body?.baseUrl);
   const count=await q('SELECT count(*)::int AS n FROM tools WHERE server_id=$1',[server.id]);
   const available=Math.max(0,(req.user.plan==='pro'?50:10)-count.rows[0].n);
-  return res.json({...preview,available,origin,note:'Preview only: no server tools or published endpoints changed.'});
+  const writes=req.body?.include_write_candidates===true?openapiWriteCandidates(document,req.body?.baseUrl):undefined;
+  return res.json({...preview,available,origin,...(writes?{write_candidates:writes}:{}),note:'Preview only: no server tools or published endpoints changed.'});
  }catch(e){return j(res,400,String(e?.message||'PREVIEW_FAILED').slice(0,120));}
 });
 app.post('/api/servers/:id/import-openapi',auth,async(req,res)=>{
@@ -506,6 +507,18 @@ app.post('/api/servers/:id/import-openapi',auth,async(req,res)=>{
    const resolved=await resolveOpenapiInput(req.body);
    ({origin}=resolved);
    entries=openapiPreview(resolved.document,req.body?.baseUrl).tools;
+   const policies=req.body?.write_policies;
+   if(policies!==undefined){
+     if(!policies||typeof policies!=='object'||Array.isArray(policies)||Object.keys(policies).length>10)throw Error('INVALID_WRITE_POLICY_SELECTION');
+     const candidates=openapiWriteCandidates(resolved.document,req.body?.baseUrl);
+     for(const [name,write_policy] of Object.entries(policies)){
+       const candidate=candidates.find(t=>t.name===name);
+       if(!candidate)throw Error('SELECTED_WRITE_NOT_IN_SOURCE');
+       const tool={...candidate,write_policy};const invalid=validateTool(tool);
+       if(invalid)throw Error(invalid);
+       entries.push(tool);
+     }
+   }
  }catch(e){return j(res,400,String(e?.message||'IMPORT_FAILED').slice(0,120));}
  const all_supported=entries.length;
  const selectedNames=req.body?.selected_tool_names;
@@ -516,13 +529,13 @@ app.post('/api/servers/:id/import-openapi',auth,async(req,res)=>{
    entries=entries.filter(t=>selectedNames.includes(t.name));
    if(entries.length!==selectedNames.length)return j(res,400,'SELECTED_TOOL_NOT_IN_SOURCE');
  }
- if(!entries.length)return j(res,400,'NO_GET_OPERATIONS_FOUND');
+ if(!entries.length)return j(res,400,'NO_SUPPORTED_OPERATIONS_FOUND');
  let added=0;
  const existing=await q('SELECT count(*)::int n FROM tools WHERE server_id=$1',[server.id]);
  const capacity=Math.max(0,(req.user.plan==='pro'?50:10)-existing.rows[0].n);
  for(const tool of entries.slice(0,capacity)){
    if(validateTool(tool))continue;
-   const out=await q('INSERT INTO tools(id,server_id,name,description,url,params) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(server_id,name) DO NOTHING RETURNING id',[randomUUID(),server.id,tool.name,tool.description,tool.url,JSON.stringify(tool.params)]);
+   const out=await q('INSERT INTO tools(id,server_id,name,description,url,params,method,write_policy) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(server_id,name) DO NOTHING RETURNING id',[randomUUID(),server.id,tool.name,tool.description,tool.url,JSON.stringify(tool.params),tool.method||'GET',tool.write_policy?JSON.stringify(tool.write_policy):null]);
    added+=out.rowCount;
    if(added>= (req.user.plan==='pro'?50:10))break;
  }
