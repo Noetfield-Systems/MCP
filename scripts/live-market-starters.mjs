@@ -57,7 +57,7 @@ try{
  client=new Client({name:'foundry-current-release-world-bank-acceptance',version:'1.0.0'});
  await client.connect(new StreamableHTTPClientTransport(new URL(base+'/mcp/'+server.slug),{requestInit:{headers:{Authorization:'Bearer '+apiKey.secret}}}));
  const listed=await client.listTools();
- assert.deepEqual(listed.tools.map(t=>t.name),['country_facts'],'named client discovers only this owner's published tool');
+ assert.deepEqual(listed.tools.map(t=>t.name),['country_facts'],"named client discovers only this owner's published tool");
  const result=await client.callTool({name:'country_facts',arguments:{country:'CA'}});
  assert.notEqual(result.isError,true,'real upstream MCP tools/call succeeds');
  const upstreamText=result.content?.find(x=>x.type==='text')?.text||'';
