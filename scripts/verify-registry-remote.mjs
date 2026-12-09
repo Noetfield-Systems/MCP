@@ -1,7 +1,7 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-const manifest=JSON.parse(readFileSync(new URL('../server.json',import.meta.url),'utf8'));
+const manifest=JSON.parse(readFileSync(process.argv[2]||new URL('../server.json',import.meta.url),'utf8'));
 const remote=manifest.remotes[0].url;
 assert.equal(remote,'https://mcp.noetfield.com/mcp/foundry');
 const client=new Client({name:'beacon-public-registry-verifier',version:'1.0.0'},{versionNegotiation:{mode:'auto'}});
