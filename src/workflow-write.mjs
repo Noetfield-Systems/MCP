@@ -21,7 +21,7 @@ export async function discoverWorkflowWrites(owner,query=q){
  FROM servers s JOIN tools t ON t.server_id=s.id
  JOIN api_keys k ON k.owner_id=s.owner_id AND ('managed:write:'||s.id::text||':'||t.name)=ANY(k.scopes)
  JOIN server_upstream_keys u ON u.server_id=s.id
- WHERE s.owner_id=$1 AND s.visibility='private' AND s.status='published' AND t.method IN ('POST','PATCH') AND t.write_policy IS NOT NULL
+ WHERE s.owner_id=$1 AND s.visibility='private' AND s.status='published' AND t.method IN ('POST','PUT','PATCH','DELETE') AND t.write_policy IS NOT NULL
  AND k.revoked_at IS NULL AND k.expires_at>now() AND k.oauth_resource IS NULL
  ORDER BY s.name,t.name,k.expires_at DESC LIMIT 100`,[owner]);
  return rows.flatMap(t=>{try{return [{server_id:t.server_id,server_name:t.server_name,tool:t.name,tool_fingerprint:workflowWriteFingerprint(t),method:t.method,params:t.params,grant_id:t.grant_id,grant_label:t.grant_label,expires_at:t.expires_at,side_effect:t.write_policy.side_effect}]}catch{return []}});
