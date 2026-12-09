@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 
-const sessionId = `foundry-${randomUUID()}`;
+const sessionId = randomUUID();
 const env = {...process.env, CHROME_DEVTOOLS_SESSION_ID: sessionId};
 const packageArgs = ['--yes', '--package=chrome-devtools-mcp@1.15.0', 'chrome-devtools'];
 
