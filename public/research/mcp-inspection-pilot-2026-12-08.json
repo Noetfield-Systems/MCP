@@ -1,0 +1,83 @@
+{
+  "schema": "foundry.public-mcp-pilot.v1",
+  "observed_at": "2026-12-09T05:20:08Z",
+  "research_run": "https://github.com/Noetfield-Systems/MCP/actions/runs/48235176459",
+  "source_revision": "8acdbf5125774a46f3cf3c719bd21dfd046f6913",
+  "tokenizer": "tiktoken 0.12.0 / o200k_base",
+  "method": "Sequential documented public HTTPS endpoints; existing Foundry Streamable HTTP SDK transport; requested legacy protocol 2025-11-25; bounded tools/list pagination; no authorization credentials or tools/call. Token counts cover compact JSON array of name, description and inputSchema; not actual model context or billed tokens.",
+  "limitations": [
+    "Convenience sample of four documentation servers, not market representative.",
+    "Single observation per endpoint; elapsed time is discovery latency, not invocation latency.",
+    "Import candidate counts reflect Foundry's current supported schema and annotated-read selection, not provider defects.",
+    "No independent third-party certification, customer demand, task completion, economic savings or comparative superiority established.",
+    "No modern-protocol preference comparison, authenticated provider tests or model-execution benchmark performed."
+  ],
+  "rows": [
+    {
+      "name": "OpenAI Docs",
+      "endpoint": "https://developers.openai.com/mcp",
+      "docs": "https://developers.openai.com/learn/docs-mcp",
+      "negotiated": "2025-11-25",
+      "http_status": 200,
+      "tools": 5,
+      "bytes": 2630,
+      "tokens": 650,
+      "elapsed_ms": 200,
+      "foundry_read_candidates": 5,
+      "schema_property_occurrences": 10,
+      "schema_depth": 3,
+      "sha256": "1b36e62b03b513a6c9366a6808fdda2de56b9e7d996caa709edb0d349e8c6076"
+    },
+    {
+      "name": "Microsoft Learn",
+      "endpoint": "https://learn.microsoft.com/api/mcp",
+      "docs": "https://learn.microsoft.com/en-us/training/support/mcp",
+      "negotiated": "2025-06-18",
+      "http_status": 200,
+      "tools": 3,
+      "bytes": 3806,
+      "tokens": 726,
+      "elapsed_ms": 295,
+      "foundry_read_candidates": 1,
+      "schema_property_occurrences": 4,
+      "schema_depth": 2,
+      "sha256": "d60ee782a278da97b1afd6ce22e93620e71b17fae18dbd5f53ee8e5aa3748c55"
+    },
+    {
+      "name": "Astro Docs",
+      "endpoint": "https://mcp.docs.astro.build/mcp",
+      "docs": "https://docs.astro.build/en/guides/build-with-ai/",
+      "negotiated": "2025-06-18",
+      "http_status": 200,
+      "tools": 1,
+      "bytes": 291,
+      "tokens": 65,
+      "elapsed_ms": 145,
+      "foundry_read_candidates": 0,
+      "schema_property_occurrences": 1,
+      "schema_depth": 2,
+      "sha256": "c7155ac700c3efacd495903724dde430046afa65c85da6c92c962246d46dfbcf"
+    },
+    {
+      "name": "Cloudflare Docs",
+      "endpoint": "https://docs.mcp.cloudflare.com/mcp",
+      "docs": "https://developers.cloudflare.com/changelog/post/2026-10-22-cloudflare-mcp-servers-retire-sse/",
+      "negotiated": "2025-11-25",
+      "http_status": 200,
+      "tools": 2,
+      "bytes": 1003,
+      "tokens": 251,
+      "elapsed_ms": 80,
+      "foundry_read_candidates": 2,
+      "schema_property_occurrences": 1,
+      "schema_depth": 2,
+      "sha256": "bc7c984c492badc4cc09360f0e5ab9054188ecb13b37667cba6cb1a650840012"
+    }
+  ],
+  "missing_descriptions": 0,
+  "identical_description_and_schema_groups": 0,
+  "negative_observations": [
+    "Initial runner failed at npm ci because repository has no committed package lock; fixed to existing npm install convention before measured run.",
+    "Three of eleven advertised tools were not Foundry-compatible read candidates; no provider defect inferred."
+  ]
+}
