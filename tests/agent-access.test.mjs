@@ -4,6 +4,7 @@ import {allows,keyGrant,builderScope,bearerValue} from '../src/agent-access.mjs'
 test('legacy compatible, scoped grants explicit and expiring',()=>{
  assert.deepEqual(keyGrant({}),{scopes:null,expiresIn:null});
  assert.deepEqual(keyGrant({scopes:['builder:read','builder:read']}),{scopes:['builder:read'],expiresIn:604800});
+ assert.deepEqual(keyGrant({scopes:['model:invoke']}),{scopes:['model:invoke'],expiresIn:604800});
  for(const scopes of [[],['admin'],null])assert.throws(()=>keyGrant({scopes}),/INVALID_KEY_SCOPES/);
  for(const n of [0,2592001,1.5])assert.throws(()=>keyGrant({scopes:['builder:read'],expires_in_seconds:n}),/INVALID_KEY_EXPIRY/);
  assert.equal(allows(null,'builder:read'),false);assert.equal(allows({scopes:null},'builder:write'),true);
@@ -26,6 +27,10 @@ test('Studio grants explicit scopes and expiry without creating legacy unrestric
  const js=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
  for(const id of ['key-scope','key-expiry','create-key'])assert.ok(html.includes('id="'+id+'"'));
  assert.match(html,/<option value="read">Builder read and test/);
+ assert.ok(html.includes('value="model"'));
+ assert.ok(html.includes('value="developer"'));
+ assert.ok(js.includes("model:['model:invoke']"));
+ assert.ok(js.includes("developer:['builder:read','managed:invoke','model:invoke']"));
  assert.match(js,/label:\$\('#key-label'\)\.value,scopes,expires_in_seconds/);
  assert.match(js,/clearKeyReveal\(\)/);
 });
