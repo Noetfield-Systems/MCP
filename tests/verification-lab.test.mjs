@@ -70,5 +70,5 @@ test('Verification Lab queries the deployed schema and requires explicit baselin
  assert.match(source,/LEFT JOIN integration_contract_baselines/);
  assert.doesNotMatch(source,/FROM external_tool_calls|FROM tool_errors|t\.accepted_shape/);
  assert.match(source,/export async function acceptVerificationBaseline/);
- assert.match(source,/expectedSchemaHash!==checks\[0\]\.schema_hash/);
+ assert.match(source,/expectedSchemaHash!==checks\.rows\[0\]\.schema_hash/);
 });
