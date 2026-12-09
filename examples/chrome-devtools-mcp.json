@@ -4,8 +4,9 @@
       "command": "npx",
       "args": [
         "--yes",
-        "chrome-devtools-mcp@1.15.0",
+        "chrome-devtools-mcp@1.16.0",
         "--autoConnect",
+        "--devtools-comments",
         "--redact-network-headers",
         "--no-usage-statistics",
         "--no-performance-crux"
