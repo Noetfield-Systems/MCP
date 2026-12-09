@@ -6,7 +6,7 @@ export const CHROME_DEVTOOLS_MCP_VERSION = '1.15.0';
 export function normalizeLoopbackBrowserUrl(value) {
   let url;
   try { url = new URL(value); } catch { throw new Error('INVALID_BROWSER_URL'); }
-  const loopback = new Set(['localhost', '127.0.0.1', '::1']);
+  const loopback = new Set(['localhost', '127.0.0.1', '[::1]']);
   if (url.protocol !== 'http:' || !loopback.has(url.hostname) ||
       url.username || url.password || url.pathname !== '/' ||
       url.search || url.hash) {
@@ -54,7 +54,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     const options = parseArgs(process.argv.slice(2));
     if (options.help) {
-      process.stdout.write('Usage: node scripts/chrome-devtools-mcp-config.mjs [--mode auto-connect|browser-url] [--browser-url http://127.0.0.1:9222]\\n');
+      process.stdout.write('Usage: node scripts/chrome-devtools-mcp-config.mjs [--mode auto-connect|browser-url] [--browser-url http://127.0.0.1:9222]\n');
     } else {
       process.stdout.write(JSON.stringify(buildChromeDevToolsConfig(options), null, 2) + '\\n');
     }
