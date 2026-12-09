@@ -41,7 +41,7 @@ Track outreach sent, replies, qualified conversations, proposals, paid orders, a
 - Persist request-contact consent separately from optional marketing consent. A paid checkout contact without enquiry consent is fulfillment-only, not a marketing lead.
 - Show the consent state and paid-order evidence in the existing Operator Desk.
 - Put a direct path to the existing CA$199 offer on the current homepage.
-- Expose the existing Doctor and Verification Lab through two owner-scoped MCP tools: get_mcp_doctor_report (builder:read) and run_mcp_verification_checks (builder:write). Use the same remote MCP endpoint for Claude Code, Codex CLI and OpenCode; no per-client adapter or new execution engine.
+- Expose the existing Doctor and Verification Lab through three owner-scoped MCP tools: get_mcp_doctor_report (builder:read), run_mcp_verification_checks (builder:write), and accept_mcp_contract_baseline (builder:write). Use the same remote MCP endpoint for Claude Code, Codex CLI and OpenCode; no per-client adapter or new execution engine.
 - Record the caller-reported client label on each verification receipt. It is self-reported, not host fingerprinting; keep the evidence tier at CONFIG_GENERATED until a real named host discovers and invokes the tool.
 - Test valid, mismatched, unpaid, test-mode, duplicate and refund events. Reuse the existing database, webhook, order ledger, operator workflow and deployment.
 
