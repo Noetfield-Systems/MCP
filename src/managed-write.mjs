@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {q} from './db.mjs';
 import {safeRequest,validatedTarget,sha} from './security.mjs';
 import {decryptUpstreamKey} from './upstream.mjs';
+import {outboundProvider,outboundWriteAllowed,outboundAccessToken} from './oauth.mjs';
 import {explicitScope,writeScope} from './agent-access.mjs';
 import {resourceWriteMode,prepareResourceBody,deploymentReadback,verifyDeploymentReadback} from './provider-actions.mjs';
 const primitive=v=>v===null||typeof v==='string'||typeof v==='boolean'||(typeof v==='number'&&Number.isFinite(v));
@@ -59,15 +60,24 @@ export function writeInput(tool,args){
  return {target,readback,body:prepareResourceBody(tool.write_policy.readback_mode,body),expected,requestId:args.request_id};
 }
 export function writeAllowed(server,tool,principal){return server.visibility==='private'&&principal?.id===server.owner_id&&explicitScope(principal,writeScope(server.id,tool.name));}
-export async function executeManagedWrite(server,tool,args,principal,{query=q,request=safeRequest}={}){
+export async function executeManagedWrite(server,tool,args,principal,{query=q,request=safeRequest,accessToken=outboundAccessToken}={}){
  if(!writeAllowed(server,tool,principal))throw Error('MCP_WRITE_SCOPE_REQUIRED');
  const data=writeInput(tool,args);
  const binding=(await query('SELECT hostname,token_cipher,auth_scheme FROM server_upstream_keys WHERE server_id=$1',[server.id])).rows[0];
- const n8n=tool.write_policy.readback_mode==='n8n_workflow_state';
- if((binding?.auth_scheme||'bearer')!==(n8n?'n8n-api-key':'bearer'))throw Error('WRITE_UPSTREAM_AUTH_SCHEME_NOT_SUPPORTED');
- if(!binding||new URL(data.target).hostname!==binding.hostname||new URL(data.readback).hostname!==binding.hostname)throw Error('WRITE_UPSTREAM_CREDENTIAL_REQUIRED');
- if((await query('SELECT 1 FROM server_oauth_bindings WHERE server_id=$1',[server.id])).rowCount)throw Error('WRITE_UPSTREAM_OAUTH_NOT_SUPPORTED');
- const auth={authorization:'Bearer '+decryptUpstreamKey(binding.token_cipher,server.id,binding.hostname),authorizedHost:binding.hostname,...(n8n?{authScheme:'n8n-api-key'}:{})};
+ const oauth=(await query('SELECT provider FROM server_oauth_bindings WHERE server_id=$1',[server.id])).rows[0];
+ if(oauth&&binding)throw Error('CONFLICTING_UPSTREAM_AUTH');
+ let auth;
+ if(oauth){
+  const cfg=outboundProvider(oauth.provider);
+  if(!cfg||!outboundWriteAllowed(oauth.provider,tool,cfg.scope))throw Error('OAUTH_UPSTREAM_WRITE_SCOPE_REQUIRED');
+  const token=await accessToken(server.owner_id,oauth.provider,cfg.writeScopes);
+  auth={authorization:'Bearer '+token,authorizedHost:cfg.apiHost};
+ }else{
+  const n8n=tool.write_policy.readback_mode==='n8n_workflow_state';
+  if((binding?.auth_scheme||'bearer')!==(n8n?'n8n-api-key':'bearer'))throw Error('WRITE_UPSTREAM_AUTH_SCHEME_NOT_SUPPORTED');
+  if(!binding||new URL(data.target).hostname!==binding.hostname||new URL(data.readback).hostname!==binding.hostname)throw Error('WRITE_UPSTREAM_CREDENTIAL_REQUIRED');
+  auth={authorization:'Bearer '+decryptUpstreamKey(binding.token_cipher,server.id,binding.hostname),authorizedHost:binding.hostname,...(n8n?{authScheme:'n8n-api-key'}:{})};
+ }
  const fingerprint=sha(JSON.stringify([tool.method,data.target,data.readback,tool.write_policy,tool.params,data.body]));
  const receiptId=randomUUID(),idempotencyKey=sha(server.id+':'+tool.name+':'+data.requestId);
  // Durable at-most-one dispatch: an uncertain external mutation is not retried.
