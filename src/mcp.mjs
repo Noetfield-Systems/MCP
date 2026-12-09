@@ -140,7 +140,7 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
       }
       // BYO Agent gateway: only explicitly selected read-only tools from the owner's connected MCP sources.
       if(!directoryPlugin&&explicitScope(principal,'managed:invoke')){
-        mcp.registerTool('list_connected_mcp_sources',{title:'List connected MCP sources',description:'List external MCP servers explicitly connected to this Foundry workspace. No source is called.',inputSchema:z.object({}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},guarded(async()=>({sources:await listExternalSources(principal.id)})));
+        mcp.registerTool('list_connected_mcp_sources',{title:'List connected MCP sources',description:'List external MCP servers explicitly connected to this Foundry workspace. No source is called.',inputSchema:z.object({}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},guarded(async()=>({sources:(await listExternalSources(principal.id)).map(s=>({source_id:s.source.slice(9),...s}))})));
         mcp.registerTool('list_connected_mcp_tools',{title:'List connected MCP tools',description:'Revalidate the live contract and list the read-only tools selected for one connected external MCP source. This contacts that source only for tool discovery.',inputSchema:z.object({source_id:z.string().uuid()}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true}},guarded(async({source_id})=>{
           if(!validId(source_id))throw Error('INVALID_EXTERNAL_SOURCE');
           const remote=await openExternalSource(principal.id,'external:'+source_id,AbortSignal.timeout(30000));
@@ -156,7 +156,7 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
             remote=await openExternalSource(principal.id,'external:'+source_id,AbortSignal.timeout(30000));
             if(!remote.tools.some(t=>t.name===tool_name))throw Error('TOOL_NOT_ALLOWED');
             const result=await remote.run(tool_name,args);
-            return ok({source_id,tool_name,verification:'remote_provider_response_only',result});
+            return ok({source_id,tool_name,verification:'remote_mcp_result_not_independent_outcome',remote_result:result});
           }catch(e){return failed(e.message||e);}
           finally{await remote?.close().catch(()=>{});}
         });
