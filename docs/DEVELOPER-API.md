@@ -48,6 +48,25 @@ curl https://mcp.noetfield.com/v1/chat/completions \
 
 For streaming, set `"stream": true`. Foundry requests the provider's final usage frame where supported and relays the SSE stream.
 
+### `POST /responses`
+
+For Codex and other clients that use the OpenAI Responses API, Foundry exposes a provider-native Responses pass-through for the connected OpenAI credential. The model identifier remains provider-qualified (for example, `openai:gpt-4.1`); Foundry strips the prefix and forwards the request to the fixed OpenAI `/v1/responses` endpoint. This route is currently OpenAI-provider only. Other connected providers use Chat Completions.
+
+Codex user-level `config.toml` example:
+
+```toml
+model = "openai:gpt-4.1"
+model_provider = "foundry"
+
+[model_providers.foundry]
+name = "MCP Foundry"
+base_url = "https://mcp.noetfield.com/v1"
+wire_api = "responses"
+env_key = "FOUNDRY_API_KEY"
+```
+
+The environment variable must contain a Foundry API key with `model:invoke`. Keep the key outside project configuration and source control.
+
 ### `GET /usage`
 
 Returns current-calendar-month request counts, prompt/completion/total tokens and provider-reported cost. Missing provider cost is left unestimated.
