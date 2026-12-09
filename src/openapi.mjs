@@ -50,3 +50,39 @@ export function openapiPreview(doc,baseUrl){
   const tools=specTools(doc,baseUrl);
   return {found:tools.length,tools:tools.map(({name,description,url,params})=>({name,description,url,params})),supported_methods:['GET'],max_import:30};
 }
+
+/** Opt-in write candidates use the existing fixed-target managed write contract.
+ * They are not executable until the owner supplies a validated readback policy.
+ * Keep the legacy GET preview/import contract unchanged.
+ */
+export function openapiWriteCandidates(doc,baseUrl){
+  const base=validatedTarget(baseUrl);
+  if(base.search||base.hash)throw Error('INVALID_WRITE_BASE_URL');
+  const candidates=[],names=new Set(specTools(doc,baseUrl).map(t=>t.name));
+  for(const [path,methods] of Object.entries(doc.paths)){
+    if(!/^\/[A-Za-z0-9_./~-]+$/.test(path)||path.includes('..')||path.startsWith('//')||path.length>250)continue;
+    for(const method of ['POST','PUT','PATCH','DELETE']){
+      const op=methods?.[method.toLowerCase()];
+      if(!op||typeof op!=='object'||op.$ref)continue;
+      // The current managed executor supports fixed URLs and flat primitive bodies only.
+      const declared=[...(Array.isArray(methods.parameters)?methods.parameters:[]),...(Array.isArray(op.parameters)?op.parameters:[])];
+      if(declared.some(p=>!p||p.in!=='body')||declared.filter(p=>p?.in==='body').length>1)continue;
+      const swaggerBody=declared.find(p=>p.in==='body');
+      const schema=doc.swagger==='2.0'?swaggerBody?.schema:op.requestBody?.content?.['application/json']?.schema;
+      if(op.requestBody&&!schema||swaggerBody&&!schema||(!schema&&method!=='DELETE'))continue;
+      if(schema&&(schema.$ref||schema.type!=='object'||schema.allOf||schema.oneOf||schema.anyOf||schema.additionalProperties===true||typeof schema.additionalProperties==='object'))continue;
+      const properties=Object.entries(schema?.properties||{}),required=schema?.required||[];
+      if(!Array.isArray(required)||required.some(k=>!Object.hasOwn(schema?.properties||{},k))||properties.length>18)continue;
+      if(properties.some(([k,v])=>!v||!(/^[a-zA-Z_][\w-]{0,63}$/.test(k))||['__proto__','constructor','prototype','request_id'].includes(k)||!['string','integer','number','boolean'].includes(v.type)||v.$ref||v.enum||v.const!==undefined||v.format||v.pattern||v.minimum!==undefined||v.maximum!==undefined||v.minLength!==undefined||v.maxLength!==undefined))continue;
+      const name=String(op.operationId||method.toLowerCase()+'_'+path.replace(/[^a-zA-Z0-9]+/g,'_')).toLowerCase().replace(/[^a-z0-9_]/g,'_').slice(0,60);
+      if(!/^[a-z][a-z0-9_]{1,59}$/.test(name)||names.has(name))continue;
+      const url=validatedTarget(base.href.replace(/\/$/,'')+path).href;
+      if(new URL(url).origin!==base.origin)continue;
+      const params=properties.map(([name,v])=>({name,in:'body',type:v.type,required:required.includes(name)}));
+      candidates.push({name,description:String(op.summary||op.description||method+' upstream operation').slice(0,280),method,url,params});
+      names.add(name);
+      if(candidates.length>=30)return candidates;
+    }
+  }
+  return candidates;
+}
