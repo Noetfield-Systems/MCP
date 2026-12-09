@@ -113,6 +113,8 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
       const ok=data=>({content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data});
       const failed=message=>{const text=String(message).slice(0,250);const code=text==='Server not found in your workspace'?'NOT_FOUND_OR_FORBIDDEN':/already taken|Duplicate tool name/.test(text)?'DUPLICATE_REQUEST':'BUILDER_REQUEST_FAILED';return {isError:true,content:[{type:'text',text}],structuredContent:{code,message:text}};};
       mcp.registerTool('get_authenticated_identity',{description:'Return authenticated account and credential grant without exposing the secret.',inputSchema:z.object({}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async()=>ok({account_id:principal.id,key_id:principal.key_id,scopes:principal.scopes??null,expires_at:principal.expires_at??null,legacy_unscoped:principal.scopes==null}));
+      const scoped=(name,config,fn)=>{if(allows(principal,builderScope(name)))mcp.registerTool(name,config,fn);};
+      const guarded=fn=>async args=>{try{return ok(await fn(args));}catch(e){return failed(e.message||e);}};
       // Shared account-owned context: expose the existing workspace store, never a second memory system.
       if(!directoryPlugin&&explicitScope(principal,'builder:read')){
         mcp.registerTool('list_workspace_projects',{title:'List workspace projects',description:'List projects in the authenticated Foundry workspace. Includes project instructions and archive state; never returns another account’s projects.',inputSchema:z.object({include_archived:z.boolean().default(false)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},guarded(async({include_archived})=>{
@@ -159,8 +161,6 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
           finally{await remote?.close().catch(()=>{});}
         });
       }
-      const scoped=(name,config,fn)=>{if(allows(principal,builderScope(name)))mcp.registerTool(name,config,fn);};
-      const guarded=fn=>async args=>{try{return ok(await fn(args));}catch(e){return failed(e.message||e);}};
       const myServer=async id=>{
         const {rows}=await q('SELECT * FROM servers WHERE id=$1 AND owner_id=$2',[id,principal.id]);
         if(!rows.length)throw Error('Server not found in your workspace');return rows[0];
