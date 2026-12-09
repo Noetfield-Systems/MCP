@@ -93,6 +93,12 @@ test('public discovery reaches all four audiences and actual application routes'
 
 test('flagship hero retains both product entry points and honest live probe',()=>{for(const name of ['index','explore']){const doc=html(name);assert.ok(doc.includes('Integration engineering<br><em>for AI agents.</em>'));assert.ok(doc.includes('data-frontier-probe'));assert.ok(doc.includes('Workbench example · Live health probe'));assert.ok(doc.includes('/frontier-hero.css'));assert.ok(doc.includes('href="/chat"'));assert.ok(doc.includes('href="/developers"'));}const script=readFileSync(new URL('../public/frontier-hero.js',import.meta.url),'utf8');assert.match(script,/fetch\('\/healthz'/);assert.match(script,/r\.ok&&data\.ok===true/)});
 
+test('homepage exposes the exact paid Quickstart without obscuring scope',()=>{
+ const home=html('index');
+ assert.match(home,/href="\\/#quickstart">Buy CA\\$199 Quickstart/);
+ assert.ok(home.includes('Public API Quickstart'));
+ assert.ok(home.includes('one supported public HTTPS API'));
+});
 test('frontier public design covers entire discovery journey and local brand marks',()=>{for(const name of ['index','explore']){const doc=html(name);assert.ok(doc.includes('class="pq-brand-grid"'));assert.ok(doc.includes('class="pq-bento"'));for(const id of ['google','github','shopify','gmail','googlecalendar','googledrive','npm','pypi']){assert.ok(doc.includes('/brand-icons/'+id+'.svg'));assert.match(readFileSync(new URL('../public/brand-icons/'+id+'.svg',import.meta.url),'utf8'),/<svg/);}}const home=html('index');assert.equal((home.match(/class="pq-evidence-visual /g)||[]).length,3);const server=readFileSync(new URL('../src/server.mjs',import.meta.url),'utf8');assert.match(server,/req\.query\.view==='discover'/);assert.match(server,/conformance-%@foundry\.invalid/);assert.match(server,/PARTITION BY lower\(trim\(name\)\)/);assert.match(server,/variant_count/);assert.ok(html('marketplace').includes('Custom implementation')||html('marketplace').includes('CUSTOM IMPLEMENTATION'));});
 
 test('flagship starter explorer opens real starter destinations',()=>{for(const n of ['index','explore']){const h=html(n);for(const id of ['world_bank_countries','github_repository','npm_package'])assert.ok(h.includes('data-wb-source="'+id+'"'));assert.ok(h.includes('id="wb-open-starter"'))}});
