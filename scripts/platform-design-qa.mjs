@@ -5,7 +5,7 @@ import path from 'node:path';
 import {chromium} from 'playwright';
 import {pdfFixture,docxFixture} from './knowledge-fixtures.mjs';
 import {providerCatalog} from '../src/provider-starters.mjs';
-const routes=['/','/solutions','/providers','/readiness','/blueprints','/web3','/collaborate','/marketplace','/channel','/agency','/launch','/passport','/doctor','/lab','/connect','/developers','/team','/oauth','/operator','/order','/privacy','/commerce','/account.html','/judgeme.html','/email-auth.html','/google-workspace','/workspace','/design-system','/chat','/workspace-assets','/workflows','/explore','/signin','/agent-billing'];
+const routes=['/','/solutions','/providers','/readiness','/blueprints','/web3','/collaborate','/marketplace','/channel','/agency','/launch','/passport','/doctor','/lab','/connect','/developers','/team','/oauth','/operator','/order','/privacy','/commerce','/account.html','/judgeme.html','/email-auth.html','/google-workspace','/workspace','/design-system','/chat','/workspace-assets','/workflows','/apps','/explore','/signin','/agent-billing'];
 let server,base=process.env.FOUNDRY_BASE_URL;
 if(!base){
  const dir=path.resolve('public'),mime={'.html':'text/html','.css':'text/css','.js':'application/javascript','.mjs':'application/javascript','.json':'application/json','.svg':'image/svg+xml','.png':'image/png'};
