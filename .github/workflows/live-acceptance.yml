@@ -116,6 +116,7 @@ jobs:
           done
           exit 1
 
+  # Keep this OIDC-authorized acceptance inside the canonical MCP repository: managed-inference verifies the issuer/repository/workflow claims.
   native-workspace:
     permissions:
       contents: read
