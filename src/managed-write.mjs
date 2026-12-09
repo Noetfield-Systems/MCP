@@ -3,6 +3,7 @@ import {q} from './db.mjs';
 import {safeRequest,validatedTarget,sha} from './security.mjs';
 import {decryptUpstreamKey} from './upstream.mjs';
 import {outboundProvider,outboundWriteAllowed,outboundAccessToken} from './oauth.mjs';
+import {managedParamSchema} from './managed-json-schema.mjs';
 import {explicitScope,writeScope} from './agent-access.mjs';
 import {resourceWriteMode,prepareResourceBody,deploymentReadback,verifyDeploymentReadback} from './provider-actions.mjs';
 const primitive=v=>v===null||typeof v==='string'||typeof v==='boolean'||(typeof v==='number'&&Number.isFinite(v));
@@ -33,11 +34,13 @@ export function writeDefinition(tool){
  if(target.hostname!==read.hostname||target.search||(!resourceMode&&read.search)||/%7b|%7d/i.test(target.pathname+read.pathname))throw Error('WRITE_TARGET_AND_READBACK_MUST_BE_FIXED_SAME_HOST');
  const names=new Set();
  for(const x of params){
-  if(!x||!(/^[a-zA-Z_][\w-]{0,63}$/.test(x.name||''))||['__proto__','constructor','prototype','request_id'].includes(x.name)||names.has(x.name)||x.in!=='body'||!['string','integer','number','boolean'].includes(x.type)||typeof x.required!=='boolean')throw Error('INVALID_WRITE_BODY_SCHEMA');
+  if(!x||!(/^[a-zA-Z_][\w-]{0,63}$/.test(x.name||''))||['__proto__','constructor','prototype','request_id'].includes(x.name)||names.has(x.name)||x.in!=='body'||!['string','integer','number','boolean','object','array'].includes(x.type)||typeof x.required!=='boolean')throw Error('INVALID_WRITE_BODY_SCHEMA');
+  managedParamSchema(x);
+  if((resend||resourceMode)&&x.schema!==undefined)throw Error('INVALID_RESOURCE_ACTION_POLICY');
   names.add(x.name);
  }
  const byArg=typeof p.expected_arg==='string';
- if(byArg===Object.hasOwn(p,'expected_value')||(byArg&&!params.some(x=>x.name===p.expected_arg&&x.required))||(!byArg&&!primitive(p.expected_value)))throw Error('INVALID_WRITE_READBACK_EXPECTATION');
+ if(byArg===Object.hasOwn(p,'expected_value')||(byArg&&!params.some(x=>x.name===p.expected_arg&&x.required&&['string','integer','number','boolean'].includes(x.type)))||(!byArg&&!primitive(p.expected_value)))throw Error('INVALID_WRITE_READBACK_EXPECTATION');
  if(Object.keys(p).some(k=>!['side_effect','idempotency','readback_url','readback_pointer','expected_arg','expected_value',...((resend||resourceMode)?['readback_mode']:[])].includes(k)))throw Error('UNKNOWN_WRITE_POLICY_FIELD');
  return {target:target.href,readback:read.href};
 }
@@ -49,13 +52,14 @@ export function writeInput(tool,args){
  for(const p of tool.params){
   const v=args[p.name];
   if(v===undefined){if(p.required)throw Error('MISSING_WRITE_ARGUMENT');continue;}
-  if(p.type==='string'?(typeof v!=='string'||v.length>500):p.type==='integer'?!Number.isSafeInteger(v):p.type==='number'?(typeof v!=='number'||!Number.isFinite(v)):typeof v!=='boolean')throw Error('INVALID_WRITE_ARGUMENT_TYPE');
-  body[p.name]=v;
+  const parsed=managedParamSchema(p).safeParse(v);if(!parsed.success)throw Error('INVALID_WRITE_ARGUMENT_TYPE');
+  body[p.name]=parsed.data;
  }
  if(tool.write_policy.readback_mode==='resend_email'){
   if(!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(body.to)||!body.from.trim()||/[\r\n]/.test(body.from)||!body.subject.trim()||/[\r\n]/.test(body.subject)||!body.text.trim())throw Error('INVALID_RESEND_EMAIL_INPUT');
   body.to=[body.to];
  }
+ if(Buffer.byteLength(JSON.stringify(body),'utf8')>32768)throw Error('WRITE_BODY_TOO_LARGE');
  const expected=tool.write_policy.expected_arg?body[tool.write_policy.expected_arg]:tool.write_policy.expected_value;
  return {target,readback,body:prepareResourceBody(tool.write_policy.readback_mode,body),expected,requestId:args.request_id};
 }
