@@ -13,7 +13,7 @@ export function keyGrant(body={}){
 }
 export function builderScope(name){
  if(['list_my_servers','get_server_usage','test_readonly_tool','inspect_owned_server','get_mcp_doctor_report'].includes(name))return 'builder:read';
- if(['create_server','add_readonly_tool','import_openapi','publish_server','run_mcp_verification_checks'].includes(name))return 'builder:write';
+ if(['create_server','add_readonly_tool','import_openapi','publish_server','run_mcp_verification_checks','accept_mcp_contract_baseline'].includes(name))return 'builder:write';
  throw Error('UNCLASSIFIED_BUILDER_TOOL');
 }
 export function bearerValue(h){return typeof h==='string'&&/^Bearer fdy_[A-Za-z0-9_-]+$/i.test(h)&&h.length<=512?h.slice(7):null;}
