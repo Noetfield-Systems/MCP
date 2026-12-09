@@ -13,6 +13,7 @@ on:
       - "scripts/live-scoped-agent.mjs"
       - "scripts/live-workspace-oauth.mjs"
       - "scripts/live-managed-write.mjs"
+      - "scripts/live-inbound-oauth.mjs"
       - "cloudflare-runtime.mjs"
       - ".github/workflows/live-acceptance.yml"
 jobs:
@@ -63,7 +64,7 @@ jobs:
           done
           exit 1
 
-      - name: Authorized schema-bound POST PATCH with persistent idempotency and readback
+      - name: Authorized GET POST PUT PATCH DELETE with persistent idempotency and readback
         env:
           FOUNDRY_BASE_URL: https://mcp.noetfield.com
         run: |
