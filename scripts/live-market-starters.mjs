@@ -9,7 +9,7 @@ const expected=process.env.FOUNDRY_EXPECTED_SHA||process.env.GITHUB_SHA;
 const id=randomUUID(),email='conformance-market-'+id.slice(0,12)+'@foundry.invalid';
 const password='Foundry-Market!'+randomUUID();
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-let cookie='',created=false,keyId=null,serverId=null,client=null;
+let cookie='',created=false,keyId=null,serverId=null,client=null,preserveReceipt=false;
 
 async function request(path,{method='GET',data,bearer}={}){
  const response=await fetch(base+path,{method,headers:{
@@ -78,12 +78,13 @@ try{
  const labSnapshot=await json('/api/lab/servers/'+server.id);
  const labReceipt=lab.results?.[0];
  assert.ok(labReceipt?.id&&labSnapshot.checks.some(x=>x.id===labReceipt.id&&x.outcome==='passed'),'durable Verification Lab receipt persists');
+ preserveReceipt=true;
  console.log(JSON.stringify({result:'PASS',classification:'CURRENT_RELEASE_REAL_PUBLIC_API_MCP_TEST_FIXTURE',production_sha:deployed,published_revision:published.published_revision,source_api:'World Bank Countries API',operation:'country_facts',named_client:'foundry-current-release-world-bank-acceptance',owner_scoped_discovery:true,unauthorized_rejected:true,upstream_tools_call:'PASS',upstream_response:'Canada',invalid_input_rejected:true,mcp_execution_receipt_id:receipt.id,verification_lab_receipt_id:labReceipt.id,external_customer:false,paid_order:false}));
 }finally{
  if(client)await client.close().catch(()=>{});
  if(created){
   if(keyId)await request('/api/keys/'+keyId,{method:'DELETE'}).catch(()=>{});
-  if(process.env.FOUNDRY_PRESERVE_RECEIPTS==='true'){
+  if(process.env.FOUNDRY_PRESERVE_RECEIPTS==='true'&&preserveReceipt){
    console.log(JSON.stringify({classification:'PERSISTENT_INTERNAL_ACCEPTANCE_FIXTURE_NOT_CUSTOMER',server_id:serverId,private:true,api_key_revoked:true,receipt_retained:true}));
   }else{
    const deleted=await json('/api/account',{method:'DELETE',data:{password}});
