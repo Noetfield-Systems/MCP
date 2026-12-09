@@ -40,3 +40,15 @@ test('Studio revocation renders the actual persisted UUID, not a literal interpo
 });
 
 test('Studio provides dedicated HEAD-AGENT scope and non-secret authenticated owner identifier',()=>{const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');const js=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');assert.ok(html.includes('value="head-agent"'));assert.ok(html.includes('id="head-agent-owner-id"'));assert.ok(js.includes("'head-agent':['head-agent:rehearsal']"));assert.ok(js.includes("owner.textContent=state.user?.id||''"));});
+
+test('explicit publication revocation and all managed operation grants retain resource scope',()=>{
+ const id='2a38eeff-8548-4786-a68b-285017e216d3';
+ const scopes=['studio:server:unpublish:'+id,'managed:write:'+id+':replace_record','managed:write:'+id+':remove_publication'];
+ assert.deepEqual(keyGrant({scopes}).scopes,scopes);
+ assert.throws(()=>keyGrant({scopes:['studio:server:delete:'+id]}),/INVALID_KEY_SCOPES/);
+ const server=readFileSync(new URL('../src/server.mjs',import.meta.url),'utf8');
+ assert.ok(server.includes("method IN ('POST','PUT','PATCH','DELETE')"));
+ assert.ok(server.includes("serverResourceAuth('unpublish'),unpublishServer"));
+ const workflow=readFileSync(new URL('../src/workflow-write.mjs',import.meta.url),'utf8');
+ assert.ok(workflow.includes("t.method IN ('POST','PUT','PATCH','DELETE')"));
+});
