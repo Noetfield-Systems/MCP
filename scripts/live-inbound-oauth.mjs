@@ -20,7 +20,7 @@ async function authorize(clientId,scope,decision='allow'){
  const code=redirect.searchParams.get('code');assert.ok(code);return {grant_type:'authorization_code',client_id:clientId,code,code_verifier:verifier,redirect_uri,resource};
 }
 try{
- const status=await (await req('/api/status')).json();if(process.env.GITHUB_SHA)assert.equal(status.deployment.git_sha,process.env.GITHUB_SHA,'exact live commit');
+ const status=await (await req('/api/status')).json();const expected=process.env.FOUNDRY_EXPECTED_DEPLOY_SHA||process.env.FOUNDRY_EXPECTED_SHA||process.env.GITHUB_SHA;if(expected)assert.equal(status.deployment.git_sha,expected,'exact live application-source commit');
  const denied=await fetch(resource,{method:'POST',headers:{'content-type':'application/json',accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2026-07-28',capabilities:{},clientInfo:{name:'clean',version:'1'}}})});assert.equal(denied.status,401);assert.match(denied.headers.get('www-authenticate'),/resource_metadata/);
  const meta=await (await req('/.well-known/oauth-protected-resource/mcp/authorized')).json();assert.equal(meta.resource,resource);
  const as=await (await req('/.well-known/oauth-authorization-server')).json();assert.ok(as.code_challenge_methods_supported.includes('S256'));
