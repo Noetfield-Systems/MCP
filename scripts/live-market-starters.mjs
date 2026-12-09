@@ -84,6 +84,7 @@ try{
  if(client)await client.close().catch(()=>{});
  if(created){
   if(keyId)await request('/api/keys/'+keyId,{method:'DELETE'}).catch(()=>{});
+  await request('/api/auth/logout',{method:'POST',data:{}}).catch(()=>{});
   if(process.env.FOUNDRY_PRESERVE_RECEIPTS==='true'&&preserveReceipt){
    console.log(JSON.stringify({classification:'PERSISTENT_INTERNAL_ACCEPTANCE_FIXTURE_NOT_CUSTOMER',server_id:serverId,private:true,api_key_revoked:true,receipt_retained:true}));
   }else{
