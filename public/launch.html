@@ -39,7 +39,7 @@
  </section>
  <section class="launch-panel" aria-labelledby="remote-title" style="margin-top:24px">
  <p class="launch-kicker">External MCP / Connect existing capabilities</p><h2 id="remote-title">Import a remote MCP server</h2>
- <p>Discover the actual Streamable HTTP catalog. Select read operations you are authorized to use in Chat, Agents and Workflows. Provider annotations are not proof of read-only behavior.</p>
+ <p>Discover the actual Streamable HTTP catalog. Select read operations you are authorized to use in Chat, Agents and Workflows. Provider annotations are not proof of read-only behavior.</p><p class="hint">Current importer boundary: remote HTTPS Streamable HTTP only. Foundry does not start local stdio processes, provide an SSE fallback, accept arbitrary custom headers or URL query parameters, or run external MCP writes. Import only the exact provider-annotated read operations you are authorized to use; annotations are a discovery filter, not permission. Existing OAuth provider connections can be reused where host configuration matches. Contract changes stop invocation. A provider response is not independent outcome verification. <a href="/developers#external-mcp">Review provider compatibility</a>.</p>
  <form id="external-source-form">
  <label class="launch-field">Source name<input name="name" required maxlength="100" placeholder="Customer API tools"></label>
  <label class="launch-field">MCP HTTPS endpoint<input name="endpoint" type="url" required placeholder="https://api.example.com/mcp"></label>
