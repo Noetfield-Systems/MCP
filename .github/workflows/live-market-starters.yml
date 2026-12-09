@@ -23,7 +23,7 @@ jobs:
       - run: npm install --no-audit --no-fund
       - name: Verify business and crypto source-backed MCP tools against Railway
         env:
-          FOUNDRY_BASE_URL: https://mcp-foundry-web-production.up.railway.app
+          FOUNDRY_BASE_URL: https://mcp.noetfield.com
         run: |
           for attempt in 1 2 3 4 5; do
             if node scripts/live-market-starters.mjs; then exit 0; fi
