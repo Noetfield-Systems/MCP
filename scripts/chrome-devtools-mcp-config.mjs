@@ -56,10 +56,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (options.help) {
       process.stdout.write('Usage: node scripts/chrome-devtools-mcp-config.mjs [--mode auto-connect|browser-url] [--browser-url http://127.0.0.1:9222]\n');
     } else {
-      process.stdout.write(JSON.stringify(buildChromeDevToolsConfig(options), null, 2) + '\\n');
+      process.stdout.write(JSON.stringify(buildChromeDevToolsConfig(options), null, 2) + '\n');
     }
   } catch (error) {
-    process.stderr.write(`${error.message}\\n`);
+    process.stderr.write(`${error.message}\n`);
     process.exitCode = 1;
   }
 }
