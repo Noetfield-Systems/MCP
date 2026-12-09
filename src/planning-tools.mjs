@@ -6,7 +6,7 @@ const descriptions={
  planning_research:'Return specific research requests and evidence gaps for the caller to investigate through authorized tools. Use when current-state facts or sources are missing. Does not browse, retrieve sources or access private systems.',
  planning_compare_options:'Compare caller-supplied alternatives using stated trade-offs, cost basis and rationale. Use after evidence is collected. Does not invent scores, forecasts or market facts, and does not select on the caller’s behalf.',
  planning_create:'Create a canonical advisory candidate from supplied evidence, alternatives, measurable targets and tasks. Use after context inspection and research. A candidate is not authorization or completed execution. Does not execute or authorize tasks.',
- planning_critique:'Validate a supplied candidate for schema, evidence provenance, measurable targets, dependencies, urgency and unsupported completion claims. Use before compile. Structural review is not independent verification or runtime execution.',
+ planning_critique:'Validate a supplied candidate for schema, evidence provenance, measurable targets, dependencies, urgency and unsupported completion claims. Use before compile. Does not independently verify evidence or execute tasks.',
  planning_revise:'Revise a supplied candidate while preserving completed work and its receipts; report attempts to change completed actions. Use after critique. Does not execute or authorize tasks.',
  planning_compile:'Compile structurally valid, ready actions into advisory proposals for the caller’s existing owner-controlled gateway. Use after critique and revision. Does not admit WorkPackets, grant authority or execute tasks.'
 };
