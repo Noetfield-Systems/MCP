@@ -24,6 +24,17 @@ jobs:
           FOUNDRY_BASE_URL: https://mcp.noetfield.com
         run: node scripts/live-smoke.mjs
 
+      - name: Verify reserved test-domain exclusion across public directory surfaces
+        env:
+          FOUNDRY_BASE_URL: https://mcp.noetfield.com
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            if node scripts/live-directory-fixture-exclusion.mjs; then exit 0; fi
+            echo "Production directory release not converged or exclusion failed (${attempt}/6)"
+            sleep 12
+          done
+          exit 1
+
       - name: Native authenticated builder and private tool end-to-end
         env:
           FOUNDRY_BASE_URL: https://mcp.noetfield.com
