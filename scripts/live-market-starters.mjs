@@ -52,7 +52,8 @@ try{
  keyId=apiKey.key.id;assert.ok(apiKey.secret.startsWith('fdy_'));
 
  const denied=await request('/mcp/'+server.slug,{method:'POST',data:{jsonrpc:'2.0',id:1,method:'tools/list',params:{} }});
- assert.equal(denied.status,403,'private server rejects unauthenticated MCP discovery');
+ assert.equal(denied.status,401,'private server rejects unauthenticated MCP discovery');
+ assert.match(denied.headers.get('www-authenticate')||'',/Bearer/,'private server advertises bearer authentication');
 
  client=new Client({name:'foundry-current-release-world-bank-acceptance',version:'1.0.0'});
  await client.connect(new StreamableHTTPClientTransport(new URL(base+'/mcp/'+server.slug),{requestInit:{headers:{Authorization:'Bearer '+apiKey.secret}}}));
@@ -80,18 +81,25 @@ try{
  assert.ok(labReceipt?.id&&labSnapshot.checks.some(x=>x.id===labReceipt.id&&x.outcome==='passed'),'durable Verification Lab receipt persists');
  preserveReceipt=true;
  console.log(JSON.stringify({result:'PASS',classification:'CURRENT_RELEASE_REAL_PUBLIC_API_MCP_TEST_FIXTURE',production_sha:deployed,published_revision:published.published_revision,source_api:'World Bank Countries API',operation:'country_facts',named_client:'foundry-current-release-world-bank-acceptance',owner_scoped_discovery:true,unauthorized_rejected:true,upstream_tools_call:'PASS',upstream_response:'Canada',invalid_input_rejected:true,mcp_execution_receipt_id:receipt.id,verification_lab_receipt_id:labReceipt.id,external_customer:false,paid_order:false}));
+}catch(error){
+ console.error('MARKET_FIXTURE_ACCEPTANCE_FAILED',error?.stack||String(error));
+ throw error;
 }finally{
  if(client)await client.close().catch(()=>{});
  if(created){
   let apiKeyRevoked=!keyId,sessionRevoked=false;
-  if(keyId){try{const r=await request('/api/keys/'+keyId,{method:'DELETE'});apiKeyRevoked=[200,204].includes(r.status);}catch{}}
-  try{const r=await request('/api/auth/logout',{method:'POST',data:{}});sessionRevoked=r.status===200;}catch{}
+  if(process.env.FOUNDRY_PRESERVE_RECEIPTS==='true'&&preserveReceipt&&keyId){
+   try{const r=await request('/api/keys/'+keyId,{method:'DELETE'});const body=await r.json().catch(()=>({}));apiKeyRevoked=r.status===200&&body.revoked===true;}catch{}
+   if(apiKeyRevoked){
+    try{const r=await request('/api/auth/logout',{method:'POST',data:{}});const body=await r.json().catch(()=>({}));sessionRevoked=r.status===200&&body.ok===true;}catch{}
+   }
+  }
   if(process.env.FOUNDRY_PRESERVE_RECEIPTS==='true'&&preserveReceipt&&apiKeyRevoked&&sessionRevoked){
-   console.log(JSON.stringify({classification:'PERSISTENT_INTERNAL_ACCEPTANCE_FIXTURE_NOT_CUSTOMER',server_id:serverId,private:true,api_key_revoked:apiKeyRevoked,session_revoked:sessionRevoked,receipt_retained:true}));
+   console.log(JSON.stringify({classification:'PERSISTENT_INTERNAL_ACCEPTANCE_FIXTURE_NOT_CUSTOMER',server_id:serverId,private:true,api_key_revoked:true,session_revoked:true,receipt_retained:true}));
   }else{
    const deleted=await json('/api/account',{method:'DELETE',data:{password}});
    assert.equal(deleted.deleted,true,'fixture account, private server and execution receipts cleaned up');
-   console.log(JSON.stringify({classification:'MARKET_FIXTURE_ACCOUNT_DELETED',api_key_revoked:apiKeyRevoked,session_revoked:sessionRevoked}));
+   console.log('MARKET_FIXTURE_ACCOUNT_DELETED');
   }
  }
 }
