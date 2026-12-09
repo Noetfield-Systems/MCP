@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {generateClientInstall,generateDocsInstallLink,HOSTS} from '../public/client-config.mjs';
-import {applyPilotWebhook,applyHostedAssessmentWebhook,resolvePilotCheckout} from '../src/expansion.mjs';
+import {applyPilotWebhook,applyQuickstartWebhook,applyHostedAssessmentWebhook,resolvePilotCheckout} from '../src/expansion.mjs';
+import {commercialOffers} from '../src/agent-commerce.mjs';
 
 test('four host installers produce correct stable remote MCP configuration',()=>{
  assert.equal(HOSTS.length,4);
@@ -39,6 +40,48 @@ test('signed pilot webhook handler validates order id, matching session, exact a
  changes.length=0;await applyPilotWebhook(client,event({payment_status:'unpaid'}));assert.equal(changes.length,0,'unpaid checkout does not fulfill');
  changes.length=0;await applyPilotWebhook(client,event({id:'cs_tampered'}));assert.equal(changes.length,0,'mismatched checkout session does not fulfill');
  changes.length=0;await applyPilotWebhook(client,event({metadata:{foundry_pilot_order_id:'invalid'}}));assert.equal(changes.length,0,'unauthorized metadata does not fulfill');
+});
+test('exact live Quickstart payment creates an idempotent paid order without granting contact or marketing consent',async()=>{
+ const offer=commercialOffers().offers.find(x=>x.id==='public-api-quickstart');
+ const lead='6b5d8234-ea0d-474b-a154-b587bcae591b';
+ const statements=[];
+ const client={query:async(sql,args)=>{
+  statements.push({sql,args});
+  return sql.startsWith('SELECT id FROM pilot_leads')?{rows:[{id:lead}],rowCount:1}:{rows:[],rowCount:1};
+ }};
+ const session={id:'cs_live_quickstart',payment_link:offer.purchase.payment_link_id,livemode:true,status:'complete',mode:'payment',
+  payment_status:'paid',currency:'cad',amount_subtotal:offer.price_minor,amount_total:offer.price_minor,payment_intent:'pi_quickstart',
+  metadata:offer.purchase.webhook_metadata,customer_details:{email:'buyer@example.invalid',name:'Quickstart Buyer'},
+  custom_fields:[{key:'public_api',text:{value:'https://api.example.com/docs?token=never-store-this'}}]};
+ const event={type:'checkout.session.completed',livemode:true,data:{object:session}};
+ assert.equal(await applyPilotWebhook(client,event),true);
+ assert.equal(statements.length,3);
+ assert.match(statements[0].sql,/contact_consent,contact_consent_at,marketing_consent/);
+ assert.match(statements[0].sql,/false,NULL,false,'quickstart'/);
+ assert.equal(statements[0].args[1],'buyer@example.invalid');
+ assert.equal(statements[0].args[2],'Quickstart Buyer');
+ assert.match(statements[0].args[3],/https:\/\/api\.example\.com/);
+ assert.ok(!statements[0].args[3].includes('never-store-this'));
+ assert.match(statements[2].sql,/ON CONFLICT\(stripe_checkout_session_id\) DO NOTHING/);
+ assert.equal(statements[2].args[3],19900);
+ assert.equal(statements[2].args[4].startsWith('Paid Public API Quickstart.'),true);
+ assert.equal(statements[2].args[5],session.id);
+ assert.equal(statements[2].args[6],session.payment_intent);
+});
+test('Quickstart webhook rejects wrong link, test mode, unpaid, mismatched amount and missing buyer email',async()=>{
+ const offer=commercialOffers().offers.find(x=>x.id==='public-api-quickstart');
+ const session={id:'cs_live_quickstart',payment_link:offer.purchase.payment_link_id,livemode:true,status:'complete',mode:'payment',
+  payment_status:'paid',currency:'cad',amount_subtotal:offer.price_minor,amount_total:offer.price_minor,payment_intent:'pi_quickstart',
+  metadata:offer.purchase.webhook_metadata,customer_details:{email:'buyer@example.invalid',name:'Buyer'}};
+ const event=(overrides={},live=true)=>({type:'checkout.session.completed',livemode:live,data:{object:{...session,...overrides}}});
+ let writes=0;const client={query:async()=>{writes++;return {rows:[{id:'6b5d8234-ea0d-474b-a154-b587bcae591b'}],rowCount:1};}};
+ assert.equal(await applyQuickstartWebhook(client,event({payment_link:'plink_wrong'})),false);
+ assert.equal(await applyQuickstartWebhook(client,event({},false)),false);
+ assert.equal(await applyQuickstartWebhook(client,event({payment_status:'unpaid'})),false);
+ assert.equal(writes,0);
+ await assert.rejects(()=>applyQuickstartWebhook(client,event({amount_total:19899})),/QUICKSTART_PAYMENT_MISMATCH/);
+ await assert.rejects(()=>applyQuickstartWebhook(client,event({customer_details:{email:'',name:'Buyer'}})),/QUICKSTART_CUSTOMER_EMAIL_REQUIRED/);
+ assert.equal(writes,0);
 });
 test('asynchronous payment failure never upgrades a paid order',async()=>{
  const id='6b5d8234-ea0d-474b-a154-b587bcae591b';
