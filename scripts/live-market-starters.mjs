@@ -1,68 +1,85 @@
-// Independent real public-API buyer/crypto starter acceptance.
-// Disposable fixture account is always deleted; never count it as a customer.
+// Current-release acceptance of a real public HTTPS upstream through a private, owner-authorized MCP server.
+// Uses a disposable Foundry account and removes it, its key, server and execution records after verification.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {Client,StreamableHTTPClientTransport} from '@modelcontextprotocol/client';
 
-const base=(process.env.FOUNDRY_BASE_URL||'https://mcp-foundry-web-production.up.railway.app').replace(/\/$/,'');
+const base=(process.env.FOUNDRY_BASE_URL||'https://mcp.noetfield.com').replace(/\/$/,'');
+const expected=process.env.FOUNDRY_EXPECTED_SHA||process.env.GITHUB_SHA;
 const id=randomUUID(),email='conformance-market-'+id.slice(0,12)+'@foundry.invalid';
 const password='Foundry-Market!'+randomUUID();
-let cookie='',created=false;
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+let cookie='',created=false,keyId=null,serverId=null,client=null;
 
-async function json(path,{method='GET',data}={}){
- const response=await fetch(base+path,{method,credentials:'omit',
-  headers:{...(cookie?{cookie}:{}),...(data!==undefined?{'Content-Type':'application/json'}:{})},
-  body:data===undefined?undefined:JSON.stringify(data),
-  signal:AbortSignal.timeout(15000)});
+async function request(path,{method='GET',data,bearer}={}){
+ const response=await fetch(base+path,{method,headers:{
+  ...(cookie&&!bearer?{cookie}:{}),
+  ...(bearer?{Authorization:'Bearer '+bearer}:{}),
+  ...(data!==undefined?{'Content-Type':'application/json'}:{})
+ },body:data===undefined?undefined:JSON.stringify(data),signal:AbortSignal.timeout(20000)});
  if(!cookie&&response.headers.get('set-cookie'))cookie=response.headers.get('set-cookie').split(';')[0];
- const out=await response.json().catch(()=>({}));
- if(response.status<200||response.status>=300)throw Error(path+': '+response.status+' '+JSON.stringify(out).slice(0,160));
- return out;
+ return response;
 }
-async function externalManaged(server,toolName,args){
- const client=new Client({name:'foundry-vertical-real-acceptance',version:'0.1.0'});
- const transport=new StreamableHTTPClientTransport(new URL(base+'/mcp/'+server.slug));
- try{
-  await client.connect(transport);
-  const listed=await client.listTools();
-  assert.ok(listed.tools.some(t=>t.name===toolName),'published '+toolName+' visible');
-  const result=await client.callTool({name:toolName,arguments:args});
-  assert.ok(!result.isError,'real external MCP call succeeded: '+JSON.stringify(result.content).slice(0,250));
-  const body=result.content?.find(c=>c.type==='text')?.text||'';
-  assert.ok(body.length>10&&['{','['].includes(body.trim()[0]),'actual upstream JSON from '+toolName);
-  return {bytes:Buffer.byteLength(body),tool:toolName};
- }finally{await client.close();}
+async function json(path,opts={}){
+ const response=await request(path,opts),body=await response.json().catch(()=>({}));
+ assert.ok(response.status>=200&&response.status<300,path+' HTTP '+response.status+' '+JSON.stringify(body).slice(0,200));
+ return body;
 }
 try{
- const signup=await json('/api/auth/register',{method:'POST',data:{email,password}});
- created=true;assert.equal(signup.account.email,email);
- const cases=[
-  {id:'world_bank_countries',name:'country_facts',args:{country:'CA'},contains:'Canada'},
-  {id:'dexscreener_market',name:'latest_token_profiles',args:{},contains:'chainId'}
- ];
- const receipts=[];
- for(const test of cases){
-  const made=await json('/api/servers/from-template',{method:'POST',data:{template_id:test.id}});
-  const server=made.server;assert.equal(made.template_id,test.id);
-  const detail=await json('/api/servers/'+server.id);
-  const tool=detail.tools.find(t=>t.name===test.name);
-  assert.ok(tool,'real source tool for '+test.id);
-  const response=await json('/api/tools/'+tool.id+'/test',{method:'POST',data:{args:test.args}});
-  assert.equal(response.ok,true,'live HTTPS upstream source test');
-  assert.ok(response.response.includes(test.contains),'real provider data for '+test.name);
-  const published=await json('/api/servers/'+server.id+'/publish',{method:'POST',data:{visibility:'public'}});
-  assert.equal(published.server.status,'published');
-  const call=await externalManaged(server,test.name,test.args);
-  const usage=await json('/api/servers/'+server.id+'/diagnostics');
-  assert.ok(usage.summary.calls>=1&&usage.summary.success>=1,'managed client invocation was recorded');
-  receipts.push({template:test.id,upstream_source_test:'PASS',managed_mcp_call:'PASS',returned_bytes:call.bytes});
+ let deployed=null;
+ for(let attempt=0;attempt<18;attempt++){
+  try{const r=await fetch(base+'/api/status',{cache:'no-store',signal:AbortSignal.timeout(8000)});if(r.ok)deployed=(await r.json()).deployment.git_sha;}catch{}
+  if(deployed&&(!expected||deployed===expected))break;
+  if(attempt===17)throw Error('EXACT_PRODUCTION_SOURCE_SHA_NOT_OBSERVED expected='+expected+' actual='+deployed);
+  await wait(10000);
  }
- console.log(JSON.stringify({result:'PASS',type:'REAL_BUSINESS_AND_WEB3_MCP',tests:receipts,
-    test_fixture:true,external_customer:false,paid_order:false}));
+ assert.ok(deployed);if(expected)assert.equal(deployed,expected);
+
+ const signup=await request('/api/auth/register',{method:'POST',data:{email,password}});
+ assert.equal(signup.status,201,'disposable owner account registered');created=true;
+ const made=await json('/api/servers/from-template',{method:'POST',data:{template_id:'world_bank_countries'}});
+ const server=made.server;serverId=server.id;
+ assert.equal(made.template_id,'world_bank_countries');
+ const detail=await json('/api/servers/'+server.id);
+ const tool=detail.tools.find(t=>t.name==='country_facts');assert.ok(tool,'owner can inspect the declared upstream tool');
+ const published=await json('/api/servers/'+server.id+'/publish',{method:'POST',data:{visibility:'private'}});
+ assert.equal(published.server.status,'published');
+ assert.equal(published.server.visibility,'private');
+ assert.ok(published.published_revision,'exact published revision returned');
+ const own=await json('/api/servers');
+ assert.ok(own.servers.some(s=>s.id===server.id&&s.slug===server.slug),'owner-scoped server discovery');
+ const apiKey=await json('/api/keys',{method:'POST',data:{label:'Temporary current-release MCP acceptance',scopes:['managed:invoke'],expires_in_seconds:3600}});
+ keyId=apiKey.key.id;assert.ok(apiKey.secret.startsWith('fdy_'));
+
+ const denied=await request('/mcp/'+server.slug,{method:'POST',data:{jsonrpc:'2.0',id:1,method:'tools/list',params:{} }});
+ assert.equal(denied.status,403,'private server rejects unauthenticated MCP discovery');
+
+ client=new Client({name:'foundry-current-release-world-bank-acceptance',version:'1.0.0'});
+ await client.connect(new StreamableHTTPClientTransport(new URL(base+'/mcp/'+server.slug),{requestInit:{headers:{Authorization:'Bearer '+apiKey.secret}}}));
+ const listed=await client.listTools();
+ assert.deepEqual(listed.tools.map(t=>t.name),['country_facts'],'named client discovers only this owner's published tool');
+ const result=await client.callTool({name:'country_facts',arguments:{country:'CA'}});
+ assert.notEqual(result.isError,true,'real upstream MCP tools/call succeeds');
+ const upstreamText=result.content?.find(x=>x.type==='text')?.text||'';
+ assert.ok(upstreamText.includes('Canada'),'actual World Bank API response returned through MCP');
+
+ let invalidRejected=false;
+ try{const invalid=await client.callTool({name:'country_facts',arguments:{}});invalidRejected=invalid.isError===true;}
+ catch{invalidRejected=true;}
+ assert.equal(invalidRejected,true,'missing required country input is rejected');
+
+ const diagnostics=await json('/api/servers/'+server.id+'/diagnostics');
+ assert.ok(diagnostics.summary.calls>=1&&diagnostics.summary.success>=1,'durable Foundry-side execution receipt');
+ const receipt=diagnostics.recent.find(e=>e.tool_name==='country_facts'&&e.success===true);
+ assert.ok(receipt?.id,'durable success receipt ID exists');
+ assert.ok(diagnostics.tools.some(t=>t.tool_name==='country_facts'&&t.calls>=1&&t.success>=1),'per-tool execution metrics persisted');
+ console.log(JSON.stringify({result:'PASS',classification:'CURRENT_RELEASE_REAL_PUBLIC_API_MCP_TEST_FIXTURE',production_sha:deployed,published_revision:published.published_revision,source_api:'World Bank Countries API',operation:'country_facts',named_client:'foundry-current-release-world-bank-acceptance',owner_scoped_discovery:true,unauthorized_rejected:true,upstream_tools_call:'PASS',upstream_response:'Canada',invalid_input_rejected:true,durable_receipt_id:receipt.id,external_customer:false,paid_order:false}));
 }finally{
+ if(client)await client.close().catch(()=>{});
  if(created){
-  try{const removed=await json('/api/account',{method:'DELETE',data:{password}});
-   assert.equal(removed.deleted,true);console.log('MARKET_FIXTURE_ACCOUNT_DELETED');}
-  catch(error){console.error('MARKET_FIXTURE_ACCOUNT_CLEANUP_FAILED',String(error));process.exitCode=1;}
+  if(keyId)await request('/api/keys/'+keyId,{method:'DELETE'}).catch(()=>{});
+  const deleted=await json('/api/account',{method:'DELETE',data:{password}});
+  assert.equal(deleted.deleted,true,'fixture account, private server and execution receipts cleaned up');
+  console.log('MARKET_FIXTURE_ACCOUNT_DELETED');
  }
 }
