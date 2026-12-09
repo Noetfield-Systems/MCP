@@ -50,8 +50,8 @@ export function validateChatCompletion(body,providers=PROVIDERS){
   if(JSON.stringify(body.tools).length>150000)throw Error('TOOL_SCHEMA_TOO_LARGE');
  }
  if(body.stream!==undefined&&typeof body.stream!=='boolean')throw Error('INVALID_STREAM');
- if(body.max_tokens!==undefined&&!int(body.max_tokens,1,8192))throw Error('INVALID_MAX_TOKENS');
- if(body.max_completion_tokens!==undefined&&!int(body.max_completion_tokens,1,8192))throw Error('INVALID_MAX_COMPLETION_TOKENS');
+ if(body.max_tokens!==undefined&&!int(body.max_tokens,1,32768))throw Error('INVALID_MAX_TOKENS');
+ if(body.max_completion_tokens!==undefined&&!int(body.max_completion_tokens,1,32768))throw Error('INVALID_MAX_COMPLETION_TOKENS');
  if(body.max_tokens!==undefined&&body.max_completion_tokens!==undefined)throw Error('AMBIGUOUS_TOKEN_LIMIT');
  if(body.temperature!==undefined&&(typeof body.temperature!=='number'||!Number.isFinite(body.temperature)||body.temperature<0||body.temperature>2))throw Error('INVALID_TEMPERATURE');
  if(body.top_p!==undefined&&(typeof body.top_p!=='number'||!Number.isFinite(body.top_p)||body.top_p<0||body.top_p>1))throw Error('INVALID_TOP_P');
@@ -73,7 +73,7 @@ export function validateResponsesRequest(body,providers=RESPONSES_PROVIDERS){
  if(body.instructions!==undefined&&(typeof body.instructions!=='string'||body.instructions.length>100000))throw Error('INVALID_INSTRUCTIONS');
  if(body.tools!==undefined&&(!Array.isArray(body.tools)||body.tools.length>128||JSON.stringify(body.tools).length>150000))throw Error('INVALID_TOOLS');
  if(body.stream!==undefined&&typeof body.stream!=='boolean')throw Error('INVALID_STREAM');
- if(body.max_output_tokens!==undefined&&!int(body.max_output_tokens,1,8192))throw Error('INVALID_MAX_OUTPUT_TOKENS');
+ if(body.max_output_tokens!==undefined&&!int(body.max_output_tokens,1,32768))throw Error('INVALID_MAX_OUTPUT_TOKENS');
  if(body.temperature!==undefined&&(typeof body.temperature!=='number'||!Number.isFinite(body.temperature)||body.temperature<0||body.temperature>2))throw Error('INVALID_TEMPERATURE');
  if(body.top_p!==undefined&&(typeof body.top_p!=='number'||!Number.isFinite(body.top_p)||body.top_p<0||body.top_p>1))throw Error('INVALID_TOP_P');
  return {...ref,stream:body.stream===true};
