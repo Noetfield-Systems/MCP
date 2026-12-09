@@ -27,7 +27,7 @@ MCP Foundry is Noetfield Systems' integration engineering platform. It combines 
 - Existing authorization-code flow uses PKCE and dynamic client registration, with registered callback restrictions.
 - Owner-scoped Builder operations use grants such as `builder:read` and `builder:write`; private managed invocation requires `managed:invoke`.
 - Compatible standalone clients can use scoped Foundry Bearer keys on the public endpoint.
-- Builder operations create drafts, add GET definitions, import supported OpenAPI GET operations, inspect owned servers, test upstream GETs and publish immutable revisions.
+- The guided Studio/Test Lab supports draft creation, GET definitions, supported OpenAPI GET imports, upstream GET tests and immutable publication. The exact MCP tool set depends on whether the client uses the public endpoint with a scoped Bearer key or the OAuth-protected Directory resource.
 - Configuration inspection is not an upstream test. Publishing a definition is not proof of customer use.
 
 ### External MCP connections
