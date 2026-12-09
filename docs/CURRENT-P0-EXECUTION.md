@@ -62,3 +62,7 @@ At the 9 December 2026 live-account read, the CA$199 Payment Link was active, bu
 - Railway watch patterns are now limited to runtime source/public assets, package manifests and the Neon startup migration script. Documentation, test and acceptance-script-only commits are skipped; the existing service remains running.
 - MCP Foundry CI passes on the current main head. P0-P2 multi-tenant and Real Business/Web3 acceptance passed. Production MCP external acceptance is still exercising the authenticated MCP bridge; do not claim named-host verification until the actual client test and receipt readback pass.
 - No independent paid Quickstart purchase or accepted customer delivery has been verified. The live Payment Link is available, but payment and delivery remain commercial outcomes, not code-deployment outcomes.
+
+
+## Current delivery-control amendment
+The 9 December 2026 execution-order, independent acceptance, WIP, v1.1 and Cloudflare CF349 sequencing rules are governed by [FOUNDER-DELIVERY-CONTROL-AMENDMENT-2026-12-09.md](FOUNDER-DELIVERY-CONTROL-AMENDMENT-2026-12-09.md). This does not change the single commercial P0 or its offer/definition of done.
