@@ -437,8 +437,8 @@ try{
  const optionsResponse=page.waitForResponse(r=>r.url().endsWith('/api/auth/passkeys/register/options')&&r.request().method()==='POST',{timeout:15000});
  const verifyResponse=page.waitForResponse(r=>r.url().endsWith('/api/auth/passkeys/register/verify')&&r.request().method()==='POST',{timeout:15000});verifyResponse.catch(()=>{});
  await page.locator('#enroll-passkey').click();
- const opt=await optionsResponse;assert.equal(opt.status(),200,'actual WebAuthn registration options');
- const verified=await verifyResponse;assert.equal(verified.status(),200,'actual WebAuthn registration verification');
+ const opt=await optionsResponse;assert.equal(opt.status(),200,'actual WebAuthn registration options');const passkeyRegistrationOptions=await opt.json();assert.equal(passkeyRegistrationOptions.options.rp.id,new URL(base).hostname,'WebAuthn relying party must match actual browser origin');
+ let verified;try{verified=await verifyResponse}catch(error){console.error('PASSKEY_BROWSER_DIAGNOSTIC',await page.locator('#identity-error').textContent());throw error;}assert.equal(verified.status(),201,'actual WebAuthn registration created');
  await page.locator('.identity-passkey-row').waitFor({state:'visible',timeout:15000});
  assert.equal((await (await page.request.get(base+'/api/auth/passkeys')).json()).passkeys.length,1);
  await page.request.post(base+'/api/auth/logout',{data:{}});

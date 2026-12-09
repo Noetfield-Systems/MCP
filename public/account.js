@@ -2,7 +2,7 @@ import {authError} from './identity.js?v=2';const $=id=>document.getElementById(
  const status=$('account-status'),content=$('account-content'),login=$('login-link'),errors=$('identity-error');
  status.textContent='Checking your account…';login.hidden=true;
  let me;
- try{me=await api('/api/me')}catch(e){
+ try{me=window.FoundryAccount?.read?{account:await window.FoundryAccount.read()}:await api('/api/me');if(!me.account)throw Error('SESSION_EXPIRED')}catch(e){
   content.hidden=true;
   if(['LOGIN_REQUIRED','SESSION_EXPIRED','UNAUTHORIZED'].includes(e.message)){status.textContent='Sign in to manage your account.';login.hidden=false}
   else{status.textContent='Unable to check your account. Refresh to retry.';errors.textContent=authError(e.message)}
