@@ -1,4 +1,5 @@
 import {hostedAssessments} from './hosted-assessments.mjs';
+import {commercialOffers} from './agent-commerce.mjs';
 import {validateOrderAcceptance,validateOrderStartDate} from './order-acceptance.mjs';
 import express from 'express';
 import {randomUUID,randomBytes,createHash} from 'node:crypto';
@@ -59,6 +60,41 @@ export async function applyHostedAssessmentWebhook(client,event){
  [randomUUID(),lead.id,hash(randomBytes(32).toString('base64url')),spec.amount,brief.slice(0,300),s.id,s.payment_intent,spec.currency]);
  return true;
 }
+export async function applyQuickstartWebhook(client,event){
+ if(!['checkout.session.completed','checkout.session.async_payment_succeeded'].includes(event.type))return false;
+ const s=event.data?.object||{};
+ const offer=commercialOffers().offers.find(x=>x.id==='public-api-quickstart');
+ const linkId=offer?.purchase?.payment_link_id;
+ if(!linkId||s.payment_link!==linkId)return false;
+ if(event.livemode!==true||s.livemode!==true||s.mode!=='payment'||s.status!=='complete'||s.payment_status!=='paid')return false;
+ const expected=offer.purchase.webhook_metadata||{};
+ if(Object.entries(expected).some(([key,value])=>s.metadata?.[key]!==value)||
+   s.currency!=='cad'||s.amount_subtotal!==offer.price_minor||s.amount_total!==offer.price_minor||
+   typeof s.id!=='string'||!/^cs_live_[A-Za-z0-9]+$/.test(s.id)||
+   typeof s.payment_intent!=='string'||!/^pi_[A-Za-z0-9]+$/.test(s.payment_intent))
+   throw Error('QUICKSTART_PAYMENT_MISMATCH');
+ const email=str(s.customer_details?.email||s.customer_email,180).toLowerCase();
+ if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))throw Error('QUICKSTART_CUSTOMER_EMAIL_REQUIRED');
+ const name=str(s.customer_details?.name,120)||email;
+ const rawApi=str(s.custom_fields?.find(f=>f.key==='public_api')?.text?.value,300);
+ let apiHost='not supplied';
+ if(rawApi){
+  try{const parsed=new URL(rawApi);apiHost=parsed.protocol==='https:'&&!parsed.username&&!parsed.password?parsed.origin:'provided; requires secure follow-up';}
+  catch{apiHost='provided; requires secure follow-up';}
+ }
+ const brief='Paid Public API Quickstart. Submitted public API host: '+apiHost+'. Confirm source ownership, eligibility and the exact three-tool read-only scope before execution. No OAuth, private credentials or write actions are included.';
+ // A purchase creates a fulfillment contact, not enquiry or marketing consent.
+ // Existing consent, contact data and sales history are never overwritten.
+ await client.query(`INSERT INTO pilot_leads(id,email,contact_name,company,website,project_brief,contact_consent,contact_consent_at,marketing_consent,service_package)
+  VALUES($1,$2,$3,'','',$4,false,NULL,false,'quickstart') ON CONFLICT(email) DO NOTHING`,
+  [randomUUID(),email,name,brief]);
+ const lead=(await client.query('SELECT id FROM pilot_leads WHERE email=$1',[email])).rows[0];
+ if(!lead)throw Error('QUICKSTART_FULFILLMENT_CONTACT_MISSING');
+ await client.query(`INSERT INTO pilot_orders(id,lead_id,payment_token_hash,amount_cents,currency,description,offer_type,status,stripe_checkout_session_id,stripe_payment_intent_id,completed_at)
+  VALUES($1,$2,$3,$4,'cad',$5,'quickstart','paid',$6,$7,now()) ON CONFLICT(stripe_checkout_session_id) DO NOTHING`,
+  [randomUUID(),lead.id,hash(randomBytes(32).toString('base64url')),offer.price_minor,brief.slice(0,300),s.id,s.payment_intent]);
+ return true;
+}
 export async function applyPilotWebhook(client,event){
  if(!['checkout.session.completed','checkout.session.async_payment_succeeded','checkout.session.async_payment_failed','charge.refunded'].includes(event.type))return false;
  const s=event.data?.object||{};
@@ -73,6 +109,7 @@ export async function applyPilotWebhook(client,event){
   return true;
  }
  if(await applyHostedAssessmentWebhook(client,event))return true;
+ if(await applyQuickstartWebhook(client,event))return true;
  const id=s.metadata?.foundry_pilot_order_id;
  if(!uuid(id)||s.mode!=='payment')return false;
  const item=await client.query('SELECT id,amount_cents,currency,stripe_checkout_session_id,status FROM pilot_orders WHERE id=$1 FOR UPDATE',[id]);
