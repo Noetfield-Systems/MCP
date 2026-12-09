@@ -1,0 +1,293 @@
+{
+  "schema": "foundry.public-mcp-continuation.v1",
+  "classification": "public_metadata_not_customer_evidence",
+  "source_revision": "1eceafb00cf7ccfdc525dbb621191f6148163fb6",
+  "research_run": "https://github.com/Noetfield-Systems/MCP/actions/runs/48238764555",
+  "original_report": "/research/mcp-inspection-pilot-2026-12-08.json",
+  "method": "Documented endpoints, bounded sequential unauthenticated SDK initialize/tools-list; no tool invocations; same pinned tokenizer as original. Eight SDK failures collapsed into generic discovery errors; these are limitations of observation, not provider defects. Retain original outcomes even if diagnostic retests yield more specific results.",
+  "rows": [
+    {
+      "name": "Context7",
+      "endpoint": "https://mcp.context7.com/mcp",
+      "documentation": "https://github.com/upstash/context7/blob/master/server.json",
+      "schema": "foundry.mcp-inspection.v1",
+      "observed_at": "2026-12-09T05:48:21.862Z",
+      "status": "catalog_observed",
+      "negotiation": {
+        "requested": "2025-11-25",
+        "negotiated": "2025-11-25",
+        "http_status": 200
+      },
+      "elapsed_ms": 814,
+      "metrics": {
+        "tool_count": 2,
+        "definition_bytes": 5545,
+        "definition_sha256": "e5fa5c5b71c841a9f81bc070b0f325ca84653478627c4ccd2c5b13adb0efac51",
+        "schema_property_occurrences": 6,
+        "schema_max_json_depth": 2,
+        "missing_descriptions": 0,
+        "short_descriptions": 0,
+        "identical_description_and_schema_groups": [],
+        "foundry_compatible_read_candidates": 2,
+        "compatibility_error": null,
+        "description_quality_note": "Length and exact duplicates are mechanical indicators, not semantic quality or proof of redundancy."
+      },
+      "execution": "not_performed",
+      "independent_certification": false,
+      "recommendations": [
+        "Connect the source with authorized credentials and execute a selected task to establish outcome evidence."
+      ],
+      "tool_definition_tokens": 1209,
+      "tokenizer": "tiktoken 0.12.0 / o200k_base"
+    },
+    {
+      "name": "DeepWiki",
+      "endpoint": "https://mcp.deepwiki.com/mcp",
+      "documentation": "https://github.com/CognitionAI/deepwiki",
+      "schema": "foundry.mcp-inspection.v1",
+      "observed_at": "2026-12-09T05:48:23.609Z",
+      "status": "catalog_observed",
+      "negotiation": {
+        "requested": "2025-11-25",
+        "negotiated": "2025-11-25",
+        "http_status": 200
+      },
+      "elapsed_ms": 244,
+      "metrics": {
+        "tool_count": 3,
+        "definition_bytes": 1148,
+        "definition_sha256": "d7fdbc78a710e124946cd0b786bcfde511dfe035d47937186b016c336d5d70a4",
+        "schema_property_occurrences": 4,
+        "schema_max_json_depth": 5,
+        "missing_descriptions": 0,
+        "short_descriptions": 0,
+        "identical_description_and_schema_groups": [],
+        "foundry_compatible_read_candidates": 0,
+        "compatibility_error": null,
+        "description_quality_note": "Length and exact duplicates are mechanical indicators, not semantic quality or proof of redundancy."
+      },
+      "execution": "not_performed",
+      "independent_certification": false,
+      "recommendations": [
+        "Review unsupported schemas and explicit operation authority in Integration Engineer. This is a Foundry import limitation, not a server defect.",
+        "Connect the source with authorized credentials and execute a selected task to establish outcome evidence."
+      ],
+      "tool_definition_tokens": 256,
+      "tokenizer": "tiktoken 0.12.0 / o200k_base"
+    },
+    {
+      "name": "Hugging Face",
+      "endpoint": "https://huggingface.co/mcp",
+      "documentation": "https://huggingface.co/docs/hub/agents-mcp",
+      "schema": "foundry.mcp-inspection.v1",
+      "observed_at": "2026-12-09T05:48:25.528Z",
+      "status": "catalog_observed",
+      "negotiation": {
+        "requested": "2025-11-25",
+        "negotiated": "2025-11-25",
+        "http_status": 200
+      },
+      "elapsed_ms": 417,
+      "metrics": {
+        "tool_count": 3,
+        "definition_bytes": 6951,
+        "definition_sha256": "bba3feea0bf023fbf0e493abebb790d2442da0f91ea88f26b7772d35e4798d7b",
+        "schema_property_occurrences": 10,
+        "schema_max_json_depth": 6,
+        "missing_descriptions": 0,
+        "short_descriptions": 0,
+        "identical_description_and_schema_groups": [],
+        "foundry_compatible_read_candidates": 1,
+        "compatibility_error": null,
+        "description_quality_note": "Length and exact duplicates are mechanical indicators, not semantic quality or proof of redundancy."
+      },
+      "execution": "not_performed",
+      "independent_certification": false,
+      "recommendations": [
+        "Review unsupported schemas and explicit operation authority in Integration Engineer. This is a Foundry import limitation, not a server defect.",
+        "Connect the source with authorized credentials and execute a selected task to establish outcome evidence."
+      ],
+      "tool_definition_tokens": 1715,
+      "tokenizer": "tiktoken 0.12.0 / o200k_base"
+    },
+    {
+      "name": "Stripe",
+      "endpoint": "https://mcp.stripe.com/",
+      "documentation": "https://github.com/mcp/com.stripe/mcp",
+      "schema": "foundry.mcp-inspection.v1",
+      "observed_at": "2026-12-09T05:48:27.137Z",
+      "status": "catalog_not_observed",
+      "error_code": "NEGOTIATION_OR_DISCOVERY_FAILED",
+      "elapsed_ms": 107,
+      "metrics": null,
+      "execution": "not_performed",
+      "independent_certification": false,
+      "recommendations": [
+        "Review the documented endpoint, supported transport and network reachability; rerun bounded discovery."
+      ],
+      "tool_definition_tokens": null,
+      "tokenizer": "tiktoken 0.12.0 / o200k_base"
+    },
+    {
+      "name": "Notion",
+      "endpoint": "https://mcp.notion.com/mcp",
+      "documentation": "https://www.notion.com/help/notion-mcp",
+      "schema": "foundry.mcp-inspection.v1",
+      "observed_at": "2026-12-09T05:48:28.701Z",
+      "status": "catalog_not_observed",
+      "error_code": "NEGOTIATION_OR_DISCOVERY_FAILED",
+      "elapsed_ms": 63,
+      "metrics": null,
+      "execution": "not_performed",
+      "independent_certification": false,
+      "recommendations": [
+        "Review the documented endpoint, supported transport and network reachability; rerun bounded discovery."
+      ],
+      "tool_definition_tokens": null,
+      "tokenizer": "tiktoken 0.12.0 / o200k_base"
+    },
+    {
+      "name": "Sentry",
+      "endpoint": "https://mcp.sentry.dev/mcp",
+      "documentation": "https://mcp.sentry.dev/",
+      "schema": "foundry.mcp-inspection.v1",
+      "observed_at": "2026-12-09T05:48:30.267Z",
+      "status": "catalog_not_observed",
+      "error_code": "NEGOTIATION_OR_DISCOVERY_FAILED",
+      "elapsed_ms": 66,
+      "metrics": null,
+      "execution": "not_performed",
+      "independent_certification": false,
+      "recommendations": [
+        "Review the documented endpoint, supported transport and network reachability; rerun bounded discovery."
+      ],
+      "tool_definition_tokens": null,
+      "tokenizer": "tiktoken 0.12.0 / o200k_base"
+    },
+    {
+      "name": "Linear",
+      "endpoint": "https://mcp.linear.app/mcp",
+      "documentation": "https://linear.app/docs/mcp",
+      "schema": "foundry.mcp-inspection.v1",
+      "observed_at": "2026-12-09T05:48:31.826Z",
+      "status": "catalog_not_observed",
+      "error_code": "NEGOTIATION_OR_DISCOVERY_FAILED",
+      "elapsed_ms": 57,
+      "metrics": null,
+      "execution": "not_performed",
+      "independent_certification": false,
+      "recommendations": [
+        "Review the documented endpoint, supported transport and network reachability; rerun bounded discovery."
+      ],
+      "tool_definition_tokens": null,
+      "tokenizer": "tiktoken 0.12.0 / o200k_base"
+    },
+    {
+      "name": "Atlassian",
+      "endpoint": "https://mcp.atlassian.com/v2/mcp",
+      "documentation": "https://support.atlassian.com/atlassian-ai-gateway/docs/get-started-with-the-atlassian-remote-mcp-server/",
+      "schema": "foundry.mcp-inspection.v1",
+      "observed_at": "2026-12-09T05:48:33.425Z",
+      "status": "catalog_not_observed",
+      "error_code": "NEGOTIATION_OR_DISCOVERY_FAILED",
+      "elapsed_ms": 99,
+      "metrics": null,
+      "execution": "not_performed",
+      "independent_certification": false,
+      "recommendations": [
+        "Review the documented endpoint, supported transport and network reachability; rerun bounded discovery."
+      ],
+      "tool_definition_tokens": null,
+      "tokenizer": "tiktoken 0.12.0 / o200k_base"
+    },
+    {
+      "name": "GitHub",
+      "endpoint": "https://api.githubcopilot.com/mcp/",
+      "documentation": "https://docs.github.com/en/copilot/how-tos/copilot-in-your-ide/customize-copilot/extend-copilot-with-tools-and-context/set-up-the-github-mcp-server",
+      "schema": "foundry.mcp-inspection.v1",
+      "observed_at": "2026-12-09T05:48:35.224Z",
+      "status": "catalog_not_observed",
+      "error_code": "NEGOTIATION_OR_DISCOVERY_FAILED",
+      "elapsed_ms": 298,
+      "metrics": null,
+      "execution": "not_performed",
+      "independent_certification": false,
+      "recommendations": [
+        "Review the documented endpoint, supported transport and network reachability; rerun bounded discovery."
+      ],
+      "tool_definition_tokens": null,
+      "tokenizer": "tiktoken 0.12.0 / o200k_base"
+    },
+    {
+      "name": "Supabase",
+      "endpoint": "https://mcp.supabase.com/mcp",
+      "documentation": "https://supabase.com/docs/guides/ai-tools/mcp",
+      "schema": "foundry.mcp-inspection.v1",
+      "observed_at": "2026-12-09T05:48:36.800Z",
+      "status": "catalog_not_observed",
+      "error_code": "NEGOTIATION_OR_DISCOVERY_FAILED",
+      "elapsed_ms": 74,
+      "metrics": null,
+      "execution": "not_performed",
+      "independent_certification": false,
+      "recommendations": [
+        "Review the documented endpoint, supported transport and network reachability; rerun bounded discovery."
+      ],
+      "tool_definition_tokens": null,
+      "tokenizer": "tiktoken 0.12.0 / o200k_base"
+    },
+    {
+      "name": "DigitalOcean",
+      "endpoint": "https://mcp.digitalocean.com/mcp",
+      "documentation": "https://docs.digitalocean.com/reference/mcp/configure-mcp/",
+      "schema": "foundry.mcp-inspection.v1",
+      "observed_at": "2026-12-09T05:48:38.509Z",
+      "status": "catalog_not_observed",
+      "error_code": "NEGOTIATION_OR_DISCOVERY_FAILED",
+      "elapsed_ms": 209,
+      "metrics": null,
+      "execution": "not_performed",
+      "independent_certification": false,
+      "recommendations": [
+        "Review the documented endpoint, supported transport and network reachability; rerun bounded discovery."
+      ],
+      "tool_definition_tokens": null,
+      "tokenizer": "tiktoken 0.12.0 / o200k_base"
+    },
+    {
+      "name": "Google Kubernetes Engine",
+      "endpoint": "https://container.googleapis.com/mcp",
+      "documentation": "https://docs.cloud.google.com/kubernetes-engine/docs/reference/mcp",
+      "schema": "foundry.mcp-inspection.v1",
+      "observed_at": "2026-12-09T05:48:40.469Z",
+      "status": "catalog_observed",
+      "negotiation": {
+        "requested": "2025-11-25",
+        "negotiated": "2025-11-25",
+        "http_status": 200
+      },
+      "elapsed_ms": 459,
+      "metrics": {
+        "tool_count": 27,
+        "definition_bytes": 23509,
+        "definition_sha256": "1fda0577b0b97305a877b48388c65b11a3520c67d2ba3fe58738a99e97c35f1a",
+        "schema_property_occurrences": 89,
+        "schema_max_json_depth": 3,
+        "missing_descriptions": 0,
+        "short_descriptions": 0,
+        "identical_description_and_schema_groups": [],
+        "foundry_compatible_read_candidates": 13,
+        "compatibility_error": null,
+        "description_quality_note": "Length and exact duplicates are mechanical indicators, not semantic quality or proof of redundancy."
+      },
+      "execution": "not_performed",
+      "independent_certification": false,
+      "recommendations": [
+        "Review unsupported schemas and explicit operation authority in Integration Engineer. This is a Foundry import limitation, not a server defect.",
+        "Connect the source with authorized credentials and execute a selected task to establish outcome evidence."
+      ],
+      "tool_definition_tokens": 5085,
+      "tokenizer": "tiktoken 0.12.0 / o200k_base"
+    }
+  ]
+}
