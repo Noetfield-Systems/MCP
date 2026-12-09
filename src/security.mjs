@@ -140,8 +140,10 @@ export function throttle({now=Date.now,publicFiles=new Map()}={}){
   const read=req.method==='GET'||req.method==='HEAD';
   const classified=read?publicFiles.get(req.path):undefined;
   // Exact session introspection has its own finite per-IP budget. It cannot consume write/operation capacity.
-  const kind=read&&req.path==='/api/me'?'identity':classified==='asset'||classified==='page'?classified:'operation';
-  const key=(req.ip||'unknown')+'|'+kind,time=now(),limit={asset:900,page:360,identity:120,operation:180}[kind];
+  const commerce=(read&&req.path==='/api/agent-commerce')||(req.method==='POST'&&req.path==='/api/agent-commerce/recommend');
+  const registration=req.method==='POST'&&req.path==='/api/auth/register';
+  const kind=read&&req.path==='/api/me'?'identity':commerce?'commerce':registration?'registration':classified==='asset'||classified==='page'?classified:'operation';
+  const key=(req.ip||'unknown')+'|'+kind,time=now(),limit={asset:900,page:360,identity:120,commerce:180,registration:180,operation:180}[kind];
   const previous=slots.get(key);
   const state=!previous||previous.expires<=time?{n:0,expires:time+60000}:previous;
   state.n++;slots.set(key,state);
