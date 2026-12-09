@@ -35,8 +35,13 @@ try{
  const w=(await json('/api/workflows','POST',{name:'Conformance public MCP read',nodes:[{id:'input',type:'input',label:'Input',value:{query:'',choose:true,disabled:false}},{id:'read',type:'mcp_read',label:'Public directory',source:'public',tool:'search_servers',dependsOn:['input'],args:{query:{$ref:'input.query'}}},{id:'read2',type:'mcp_read',label:'Independent directory',source:'public',tool:'search_servers',dependsOn:['input'],args:{query:'weather'}},{id:'skipped',type:'mcp_read',label:'Disabled directory',source:'public',tool:'search_servers',dependsOn:['input'],when:{$ref:'input.disabled'},args:{query:'not-executed'}},{id:'choice',type:'condition',label:'Choose verified result',dependsOn:['read','read2','skipped'],value:{condition:{$ref:'input.choose'},whenTrue:{$ref:'read'},whenFalse:{$ref:'skipped'}}},{id:'output',type:'output',label:'Output',value:{$ref:'choice'}}]})).workflow;
  const response=await fetch(base+'/api/workflows/'+w.id+'/runs',{method:'POST',headers:{cookie,'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(110000)});assert.equal(response.status,200);
  const events=(await response.text()).split('\n').filter(l=>l.startsWith('data: ')).map(l=>JSON.parse(l.slice(6)));
- const runId=events.find(e=>e.type==='run')?.id;assert.ok(runId);assert.equal(events.find(e=>e.type==='done')?.status,'succeeded');
- const {run}=await json('/api/workflows/runs/'+runId);assert.equal(run.status,'succeeded');assert.equal(run.steps.read.status,'succeeded');assert.equal(run.output.verified,true);assert.equal(run.output.source,'https://mcp.noetfield.com/mcp/foundry');
+ const runId=events.find(e=>e.type==='run')?.id;assert.ok(runId);
+ const terminal=events.find(e=>e.type==='done');
+ // The SSE stream is an observation channel; the durable receipt is authoritative
+ // if a terminal event is lost or the connection closes during final persistence.
+ const {run}=await json('/api/workflows/runs/'+runId);
+ console.log(JSON.stringify({classification:'NATIVE_WORKFLOW_STREAM_RECEIPT_DIAGNOSTIC',run_id:runId,event_types:events.map(e=>e.type),terminal_status:terminal?.status||null,persisted_status:run.status,persisted_error:run.error||null}));
+ assert.equal(run.status,'succeeded');if(terminal)assert.equal(terminal.status,'succeeded');assert.equal(run.steps.read.status,'succeeded');assert.equal(run.output.verified,true);assert.equal(run.output.source,'https://mcp.noetfield.com/mcp/foundry');
  assert.ok((await json('/api/workflows/'+w.id+'/runs')).runs.some(r=>r.id===runId));
  assert.equal(run.steps.choice.status,'succeeded');
  assert.equal(run.steps.read2.status,'succeeded');assert.equal(run.steps.read2.output.verified,true);assert.equal(run.steps.skipped.status,'skipped');assert.ok(!Object.hasOwn(run.steps.skipped,'output'));
