@@ -13,7 +13,7 @@ export const PROVIDERS=Object.freeze({
  openrouter:'https://openrouter.ai/api/v1/chat/completions',
  huggingface:'https://router.huggingface.co/v1/chat/completions'
 });
-const MODEL_URLS=Object.freeze({openai:'https://api.openai.com/v1/models',deepseek:'https://api.deepseek.com/models',openrouter:'https://openrouter.ai/api/v1/models',huggingface:'https://router.huggingface.co/v1/models'});
+export const MODEL_URLS=Object.freeze({openai:'https://api.openai.com/v1/models',deepseek:'https://api.deepseek.com/models',openrouter:'https://openrouter.ai/api/v1/models',huggingface:'https://router.huggingface.co/v1/models'});
 const validProvider=p=>typeof p==='string'&&Object.hasOwn(PROVIDERS,p);
 const keyContext=owner=>'chat:'+owner;
 export function sealProviderKey(key,owner,provider){if(!validProvider(provider)||!allowedBearer(key)||key.length>512)throw Error('INVALID_PROVIDER_KEY');return encryptUpstreamKey(key,keyContext(owner),provider)}
@@ -28,7 +28,7 @@ export function modelCatalog(payload){
  if(!Array.isArray(payload?.data))throw Error('INVALID_MODEL_CATALOG');
  return payload.data.filter(x=>typeof x?.id==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$/.test(x.id)).slice(0,3000).map(x=>({id:x.id,name:typeof x.name==='string'?x.name.slice(0,200):x.id,context_length:Number.isSafeInteger(x.context_length)?x.context_length:null,input_modalities:Array.isArray(x.architecture?.input_modalities)?x.architecture.input_modalities.filter(v=>typeof v==='string').slice(0,10):null,output_modalities:Array.isArray(x.architecture?.output_modalities)?x.architecture.output_modalities.filter(v=>typeof v==='string').slice(0,10):null,tool_calling:Array.isArray(x.supported_parameters)?x.supported_parameters.includes('tools'):null}));
 }
-async function fetchCatalog(provider,key){
+export async function fetchCatalog(provider,key){
  const res=await fetch(MODEL_URLS[provider],{headers:{Authorization:'Bearer '+key},redirect:'error',signal:AbortSignal.timeout(12000)});
  if(!res.ok){await res.body?.cancel();throw Error('PROVIDER_HTTP_'+res.status)}
  if(!res.body)throw Error('EMPTY_MODEL_CATALOG');
