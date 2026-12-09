@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 const base=(process.env.FOUNDRY_BASE_URL||'https://mcp.noetfield.com').replace(/\/$/,'');
-const expected=process.env.GITHUB_SHA;
+const expected=process.env.FOUNDRY_EXPECTED_SHA||process.env.GITHUB_SHA;
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 let deployed;
 for(let i=0;i<18;i++){
