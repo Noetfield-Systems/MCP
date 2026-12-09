@@ -87,9 +87,9 @@ export function normalizeClientLabelSource(value='product_ui'){
 export async function verificationLabSnapshot(server){
  const [tools,checks,errors,external]=await Promise.all([
   q('SELECT id,name,description,params FROM tools WHERE server_id=$1 ORDER BY name',[server.id]),
-  q('SELECT r.id,r.tool_id,r.tool_name,r.outcome,r.error_code,r.duration_ms,r.shape,r.schema_hash,r.baseline_hash,r.drift,r.client_label,r.client_label_source,r.created_at,t.name AS current_name,t.accepted_shape FROM integration_test_receipts r LEFT JOIN tools t ON t.id=r.tool_id WHERE r.server_id=$1 ORDER BY r.created_at DESC LIMIT 30',[server.id]),
-  q("SELECT error_code,count(*)::int AS calls FROM tool_errors WHERE server_id=$1 AND created_at>now()-interval '30 days' GROUP BY error_code ORDER BY calls DESC LIMIT 8",[server.id]),
-  q("SELECT count(*)::int AS calls,count(*) FILTER(WHERE outcome='succeeded')::int AS succeeded FROM external_tool_calls WHERE server_id=$1 AND created_at>now()-interval '30 days'",[server.id])
+  q('SELECT r.id,r.tool_id,r.tool_name,r.outcome,r.error_code,r.duration_ms,r.shape,r.schema_hash,r.baseline_hash,r.drift,r.client_label,r.client_label_source,r.created_at,t.name AS current_name,b.shape AS accepted_shape FROM integration_test_receipts r LEFT JOIN tools t ON t.id=r.tool_id LEFT JOIN integration_contract_baselines b ON b.tool_id=r.tool_id AND b.server_id=r.server_id WHERE r.server_id=$1 ORDER BY r.created_at DESC LIMIT 30',[server.id]),
+  q("SELECT error_code,count(*)::int AS calls FROM tool_events WHERE server_id=$1 AND success=false AND error_code IS NOT NULL AND created_at>now()-interval '30 days' GROUP BY error_code ORDER BY calls DESC LIMIT 8",[server.id]),
+  q("SELECT count(*)::int AS calls,count(*) FILTER(WHERE success=true)::int AS succeeded FROM tool_events WHERE server_id=$1 AND created_at>now()-interval '30 days'",[server.id])
  ]);
  return {server:{id:server.id,name:server.name,status:server.status,visibility:server.visibility,has_unpublished_changes:server.has_unpublished_changes,published_revision:server.published_revision},tools:tools.rows,checks:checks.rows,external_calls_30d:external.rows[0]||{calls:0,succeeded:0},doctor:doctorReport(server,{errors:errors.rows,checks:checks.rows}),caveat:'Owner-run checks record bounded GET evidence only; they do not independently certify an external host or prove write-operation safety.'};
 }
@@ -105,6 +105,8 @@ export async function runVerificationChecks(server,user,suite,{clientLabel='web_
   if(!rows.length)throw Error('TOOL_NOT_FOUND');
   const tool=rows[0];
   if(String(tool.method||'GET').toUpperCase()!=='GET')throw Error('READONLY_TEST_REQUIRES_GET');
+  const {rows:baselineRows}=await q('SELECT shape,schema_hash FROM integration_contract_baselines WHERE tool_id=$1 AND server_id=$2',[tool.id,server.id]);
+  const baseline=baselineRows[0]||null;
   const started=Date.now();let outcome='passed',errorCode=null,shape=null,fingerprint=null;
   try{
    const target=toolUrl(tool,entry.args);
@@ -114,8 +116,8 @@ export async function runVerificationChecks(server,user,suite,{clientLabel='web_
   const duration=Math.max(0,Date.now()-started);
   await q(`INSERT INTO integration_test_receipts(id,server_id,tool_id,tool_name,outcome,error_code,duration_ms,shape,schema_hash,baseline_hash,drift,definition_hash,auth_binding,client_label,client_label_source)
    VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13,$14,$15)`,
-   [randomUUID(),server.id,tool.id,tool.name,outcome,errorCode,duration,shape?JSON.stringify(shape):null,fingerprint,tool.accepted_shape_hash||null,!!(fingerprint&&tool.accepted_shape_hash&&fingerprint!==tool.accepted_shape_hash),definitionHash(tool),tool.auth_binding||'none',label,labelSource]);
-  results.push({tool_id:tool.id,tool_name:tool.name,outcome,error_code:errorCode,duration_ms:duration,contract_status:fingerprint?(tool.accepted_shape_hash?(fingerprint===tool.accepted_shape_hash?'matches_baseline':'drift_detected'):'baseline_not_accepted'):'unavailable',schema_hash:fingerprint,definition_hash:definitionHash(tool),client_label:label,client_label_source:labelSource});
+   [randomUUID(),server.id,tool.id,tool.name,outcome,errorCode,duration,shape?JSON.stringify(shape):null,fingerprint,baseline?.schema_hash||null,!!(fingerprint&&baseline&&fingerprint!==baseline.schema_hash),definitionHash(tool),tool.auth_binding||'none',label,labelSource]);
+  results.push({tool_id:tool.id,tool_name:tool.name,outcome,error_code:errorCode,duration_ms:duration,contract_status:fingerprint?(baseline?(fingerprint===baseline.schema_hash?'matches_baseline':'drift_detected'):'baseline_not_accepted'):'unavailable',schema_hash:fingerprint,definition_hash:definitionHash(tool),client_label:label,client_label_source:labelSource});
  }
  return {results,all_passed:results.every(x=>x.outcome==='passed'),client_label:label,client_label_source:labelSource,independent_host_compatibility:'not_tested',note:'The suite records owner-authorized GET checks and response-shape evidence. It does not certify external client compatibility, writes, or production safety.'};
 }
