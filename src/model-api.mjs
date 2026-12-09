@@ -1,6 +1,5 @@
 import express from 'express';
 import {randomUUID} from 'node:crypto';
-import {once} from 'node:events';
 import {q} from './db.mjs';
 import {PROVIDERS,storedKey,fetchCatalog} from './native-chat.mjs';
 import {explicitScope} from './agent-access.mjs';
