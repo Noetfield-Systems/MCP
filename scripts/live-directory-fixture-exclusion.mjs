@@ -56,6 +56,13 @@ try{
  assert.equal((await api('/api/marketplace/'+serverSlug)).status,404,'fixture Marketplace detail is hidden');
  assert.equal((await api('/api/passport/'+serverSlug)).status,404,'fixture public Integration Passport is hidden');
  assert.equal((await api('/api/doctor/'+serverSlug)).status,404,'fixture public Doctor record is hidden');
+ const directMcp=await fetch(base+'/mcp/'+serverSlug,{
+  method:'POST',
+  headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream'},
+  body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list',params:{}}),
+  signal:AbortSignal.timeout(15000)
+ });
+ assert.equal(directMcp.status,404,'reserved-domain fixture MCP endpoint is not publicly invokable by slug');
 
  const sdk=new Client({name:'foundry-directory-fixture-acceptance',version:'0.1.0'});
  const transport=new StreamableHTTPClientTransport(new URL(base+'/mcp/foundry'));
