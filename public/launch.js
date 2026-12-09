@@ -78,3 +78,96 @@ publish.addEventListener('click',async()=>{
  finally{busy=false;enable();}
 });
 bootstrap();
+const engineer={plan:null,input:null,draft:null,tools:[],tested:null,busy:false};
+const eStatus=(id,message)=>{$(id).textContent=message};
+const eChoice=()=>[...document.querySelectorAll('[data-engineer-choice]:checked')].map(x=>x.value);
+const eEnable=()=>{
+ $('engineer-build').disabled=engineer.busy||!engineer.plan||!eChoice().length;
+ $('engineer-test').disabled=engineer.busy||!engineer.draft||!engineer.tools.length;
+ $('engineer-publish').disabled=engineer.busy||!engineer.tested;
+};
+const eRun=async(id,work)=>{
+ if(engineer.busy)return;engineer.busy=true;eEnable();
+ try{await work()}catch(e){eStatus(id,e.message)}finally{engineer.busy=false;eEnable()}
+};
+async function eLoadDrafts(){
+ try{
+ const d=await api('/api/servers'),select=$('engineer-existing'),current=select.value;
+ select.replaceChildren(new Option('Create a new draft',''));
+ for(const s of d.servers.filter(s=>s.status==='draft'&&s.visibility==='private'))select.append(new Option(s.name,s.id));
+ if([...select.options].some(o=>o.value===current))select.value=current;
+ }catch{}
+}
+const contract=tools=>JSON.stringify(tools.map(t=>({id:t.id,name:t.name,method:t.method,url:t.url,params:t.params,write_policy:t.write_policy})));
+$('engineer-source').addEventListener('submit',e=>{
+ e.preventDefault();void eRun('engineer-plan',async()=>{
+  const fields=new FormData(e.target);
+  const input={baseUrl:String(fields.get('baseUrl')).trim()},source=String(fields.get('spec_url')).trim(),doc=String(fields.get('document_text')).trim();
+  if(source)input.spec_url=source;if(doc)input.document_text=doc;
+  engineer.plan=null;engineer.input=null;engineer.tested=null;engineer.draft=null;engineer.tools=[];$('engineer-tests').replaceChildren();$('engineer-links').replaceChildren();
+  $('engineer-tools').replaceChildren();
+  eStatus('engineer-plan','Reading source specification…');
+  const plan=await api('/api/openapi/plan',jsonBody(input));
+  if(plan.source.spec_url)input.spec_url=plan.source.spec_url;
+  engineer.plan=plan;engineer.input=input;
+  const recommended=new Set(plan.recommendations.filter(r=>!r.manual_review).slice(0,3).map(r=>r.name));
+  eStatus('engineer-plan',plan.tools.length+' supported GET operations · '+plan.write_candidates.length+' write candidates available in Studio.\nDeclared authentication: '+(plan.declared_authentication.map(x=>x.name+' ('+x.type+')').join(', ')||'none documented; not independently verified')+'\nSelect up to five operations.');
+  for(const t of plan.tools){
+   const row=document.createElement('label');row.className='launch-field';
+   const check=document.createElement('input');check.type='checkbox';check.dataset.engineerChoice='true';check.value=t.name;check.checked=recommended.has(t.name);check.addEventListener('change',eEnable);
+   row.append(check,document.createTextNode(' '+t.name+' — '+t.description));$('engineer-tools').append(row);
+  }
+  await eLoadDrafts();
+ });
+});
+$('engineer-build').addEventListener('click',()=>void eRun('engineer-result',async()=>{
+ const selected=eChoice();if(!selected.length||selected.length>5)throw Error('Select one to five operations.');
+ engineer.tested=null;engineer.tools=[];$('engineer-tests').replaceChildren();$('engineer-links').replaceChildren();
+ let id=engineer.draft?.id||$('engineer-existing').value;
+ if(!id){
+  const host=new URL(engineer.plan.source.base_url).hostname;
+  const suffix=crypto.randomUUID().slice(0,8);
+  const created=await api('/api/servers',jsonBody({name:host.slice(0,75)+' integration',slug:'api-'+suffix,description:'Source-planned integration for '+host}));
+  id=created.server.id;engineer.draft=created.server;
+ }
+ const d=await api('/api/servers/'+encodeURIComponent(id));
+ if(d.server.status!=='draft')throw Error('Select an editable draft rather than a published server.');
+ engineer.draft=d.server;
+ await api('/api/servers/'+encodeURIComponent(id)+'/import-openapi',jsonBody({...engineer.input,selected_tool_names:selected,expected_preview_hash:engineer.plan.preview_sha256}));
+ const observed=await api('/api/servers/'+encodeURIComponent(id));
+ // Verify exact imported contracts, never treat an old same-named tool as the new source.
+ const same=(a,b)=>a&&a.name===b.name&&a.url===b.url&&a.method==='GET'&&JSON.stringify(a.params.map(p=>[p.name,p.in,p.type,p.required]))===JSON.stringify(b.params.map(p=>[p.name,p.in,p.type,p.required]));
+ const tools=selected.map(n=>observed.tools.find(t=>t.name===n));
+ if(tools.some((t,i)=>!same(t,engineer.plan.tools.find(x=>x.name===selected[i]))))throw Error('Selected definitions differ from saved draft. Inspect in Studio; no tests or publication requested.');
+ if(observed.tools.length!==selected.length)throw Error('The reused draft contains additional tools. Review all operations in Studio before publishing.');
+ engineer.tools=tools;engineer.draft=observed.server;
+ for(const t of tools){
+  const label=document.createElement('label');label.className='launch-field';label.textContent=t.name+' — test arguments (JSON object)';
+  const input=document.createElement('textarea');input.dataset.engineerArgs=t.id;input.value='{}';input.rows=3;input.spellcheck=false;input.addEventListener('input',()=>{engineer.tested=null;eEnable()});label.append(input);$('engineer-tests').append(label)
+ }
+ $('engineer-links').append(anchor('Inspect or connect draft in Studio','/#studio'),anchor('Authorize provider','/oauth'),anchor('Verification Lab','/lab?id='+encodeURIComponent(id)));
+ eStatus('engineer-result','Saved '+tools.length+' actual operation definitions. Configure upstream authorization if needed; supply test arguments and run checks.');
+}));
+$('engineer-test').addEventListener('click',()=>void eRun('engineer-result',async()=>{
+ engineer.tested=null;
+ const id=engineer.draft.id;
+ const before=await api('/api/servers/'+encodeURIComponent(id));
+ if(contract(before.tools)!==contract(engineer.tools.slice().sort((a,b)=>a.name.localeCompare(b.name))))throw Error('Draft changed. Build or review it again.');
+ const checks=engineer.tools.map(t=>({tool_id:t.id,args:JSON.parse(document.querySelector('[data-engineer-args="'+CSS.escape(t.id)+'"]').value)}));
+ const result=await api('/api/lab/servers/'+encodeURIComponent(id)+'/checks',jsonBody({checks}));
+ eStatus('engineer-result',result.results.map(r=>r.tool_name+' · '+r.outcome+' · '+r.contract_status+' · receipt '+r.id+(r.error_code?' · '+r.error_code:'')).join('\n'));
+ if(result.all_passed)engineer.tested=contract(before.tools);
+}));
+$('engineer-publish').addEventListener('click',()=>void eRun('engineer-result',async()=>{
+ const id=engineer.draft.id;
+ const d=await api('/api/servers/'+encodeURIComponent(id));
+ if(!engineer.tested||engineer.tested!==contract(d.tools)||d.server.status!=='draft')throw Error('Draft changed since the source checks. Test the current definitions.');
+ const p=await api('/api/servers/'+encodeURIComponent(id)+'/publish',jsonBody({visibility:'private'}));
+ if(!p.endpoint)throw Error('Publication not confirmed.');
+ engineer.tested=null;
+ $('engineer-links').replaceChildren(anchor('Private connection settings','/#studio'),anchor('Evidence and repair','/lab?id='+encodeURIComponent(id)),anchor('Native AI workspace','/chat'));
+ eStatus('engineer-result','Private endpoint published: '+p.endpoint+'\nRevision '+p.published_revision+'. Independent named-client invocation remains to be verified.');
+ engineer.draft=null;engineer.tools=[];await eLoadDrafts();
+}));
+$('engineer-existing').addEventListener('change',()=>{engineer.draft=null;engineer.tools=[];engineer.tested=null;$('engineer-tests').replaceChildren();eEnable()});
+void eLoadDrafts();

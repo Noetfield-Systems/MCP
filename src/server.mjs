@@ -30,6 +30,7 @@ import {providerGatewayRouter} from './provider-gateway.mjs';
 import {opportunityRouter} from './opportunities.mjs';
 import {prospectRouter,seedProspectAccounts} from './prospects.mjs';
 import {resolveOpenapiInput,openapiPreview,openapiWriteCandidates} from './openapi.mjs';
+import {planIntegration,previewFingerprint} from './integration-engineer.mjs';
 import {integrationPassport,integrationDoctor,validPublicSlug} from './launch-intelligence.mjs';
 import {outcomeEvidenceRouter} from './outcome-evidence.mjs';
 import {commercialOffers,recommendOffer,commercialDiscoveryText} from './agent-commerce.mjs';
@@ -489,6 +490,10 @@ app.post('/api/servers/:id/tools',auth,async(req,res)=>{
   await markDraftChanged(server.id);await recordActivation('tool_added',req.user.id,server.id);res.status(201).json({tool:rows[0]});
  }catch(e){return j(res,e.code==='23505'?409:500,e.code==='23505'?'DUPLICATE_TOOL_NAME':'TOOL_SAVE_FAILED');}
 });
+app.post('/api/openapi/plan',auth,async(req,res)=>{
+ try{res.set('Cache-Control','no-store');return res.json(await planIntegration(req.body));}
+ catch(e){return j(res,400,String(e?.message||'SOURCE_PLAN_FAILED').slice(0,120))}
+});
 app.post('/api/servers/:id/preview-openapi',auth,async(req,res)=>{
  const server=await ownedServer(req.params.id,req.user.id);if(!server)return j(res,404,'SERVER_NOT_FOUND');
  try{
@@ -507,6 +512,7 @@ app.post('/api/servers/:id/import-openapi',auth,async(req,res)=>{
    const resolved=await resolveOpenapiInput(req.body);
    ({origin}=resolved);
    entries=openapiPreview(resolved.document,req.body?.baseUrl).tools;
+   if(req.body?.expected_preview_hash!==undefined&&req.body.expected_preview_hash!==previewFingerprint(entries))throw Error('SOURCE_PLAN_CHANGED_REPREVIEW');
    const policies=req.body?.write_policies;
    if(policies!==undefined){
      if(!policies||typeof policies!=='object'||Array.isArray(policies)||Object.keys(policies).length>10)throw Error('INVALID_WRITE_POLICY_SELECTION');
