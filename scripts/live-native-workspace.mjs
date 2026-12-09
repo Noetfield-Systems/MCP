@@ -119,7 +119,8 @@ try{
    const code=/^[A-Z][A-Z0-9_]{2,100}$/.test(failure.error||'')?failure.error:'UNKNOWN';
    if(response.status===429&&code==='MANAGED_DAILY_LIMIT'){
     managedInference='budget_gated';
-    console.log(JSON.stringify({classification:'MANAGED_INFERENCE_BUDGET_GATED_NOT_RUN',commit:deployed,reason:code,spend_avoided:true,acceptance:'not_exercised'}));
+    const quota=failure.quota&&typeof failure.quota==='object'?{reason:failure.quota.reason||null,remaining:Number.isFinite(failure.quota.remaining)?failure.quota.remaining:null,account_remaining:Number.isFinite(failure.quota.account_remaining)?failure.quota.account_remaining:null,account_limit:Number.isFinite(failure.quota.account_limit)?failure.quota.account_limit:null,resets_at:failure.quota.resets_at||null}:null;
+    console.log(JSON.stringify({classification:'MANAGED_INFERENCE_BUDGET_GATED_NOT_RUN',commit:deployed,reason:code,quota,spend_avoided:true,acceptance:'not_exercised'}));
    }else throw Error('MANAGED_INFERENCE_HTTP_'+response.status+'_'+code);
   }else{
    const events=(await response.text()).split('\n').filter(l=>l.startsWith('data: ')).map(l=>JSON.parse(l.slice(6)));
