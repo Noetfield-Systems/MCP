@@ -7,7 +7,7 @@ async function api(path,method='GET',data,headers={}){
 }
 const status=s=>{$('apps-status').textContent=s};
 const workflow=()=>state.workflows.find(w=>w.id===$('apps-workflow').value);
-const compatible=w=>w.name===appName&&w.nodes?.length===3&&w.nodes[0].id==='input'&&w.nodes[0].type==='input'&&w.nodes[1].type==='mcp_read'&&w.nodes[1].tool==='country_facts'&&/^owned:[a-f0-9-]{36}$/i.test(w.nodes[1].source)&&w.nodes[1].args?.country?.$ref==='input.trigger.country'&&w.nodes[2].type==='output'&&w.nodes[2].value?.$ref==='read';
+const compatible=w=>w.name===appName&&w.nodes?.length===3&&w.nodes[0].id==='input'&&w.nodes[0].type==='input'&&w.nodes[1].id==='read'&&w.nodes[1].type==='mcp_read'&&w.nodes[1].tool==='country_facts'&&/^owned:[a-f0-9-]{36}$/i.test(w.nodes[1].source)&&Object.keys(w.nodes[1].args||{}).length===1&&w.nodes[1].args?.country?.$ref==='input.trigger.country'&&!w.nodes[1].when&&w.nodes[2].id==='output'&&w.nodes[2].type==='output'&&w.nodes[2].value?.$ref==='read';
 function controls(){
  const enabled=state.signed&&!state.busy;
  for(const id of ['apps-source','apps-workflow','apps-country','apps-history'])$(id).disabled=!enabled;
@@ -46,6 +46,10 @@ async function history(id){
  if(d.runs.some(r=>r.id===selected)){$('apps-history').value=selected;await showRun(selected)}else clearReceipt();
 }
 async function showRun(id){if(!id){clearReceipt();return}const {run}=await api('/api/workflows/runs/'+encodeURIComponent(id));if(run.workflow_id!==workflow()?.id)throw Error('RUN_WORKFLOW_MISMATCH');renderReceipt(run)}
+async function checkSource(source){
+ const d=await api('/api/servers/'+source.slice(6));const tools=d.server?.published_snapshot?.tools||[];
+ if(d.server.status!=='published'||!tools.some(t=>t.name==='country_facts'&&t.method==='GET'&&t.url==='https://api.worldbank.org/v2/country/{country}?format=json'&&t.params?.length===1&&t.params[0].name==='country'&&t.params[0].in==='path'&&t.params[0].type==='string'&&t.params[0].required===true))throw Error('SOURCE_CONTRACT_CHANGED_USE_STUDIO');
+}
 $('apps-starter').onclick=()=>task(async()=>{
  status('Creating the existing World Bank starter…');
  const created=await api('/api/servers/from-template','POST',{template_id:'world_bank_countries'});
@@ -54,8 +58,7 @@ $('apps-starter').onclick=()=>task(async()=>{
 });
 $('apps-compose').onclick=()=>task(async()=>{
  const source=$('apps-source').value;if(!source.startsWith('owned:'))throw Error('SELECT_INTEGRATION');
- const d=await api('/api/servers/'+source.slice(6));const tools=d.server?.published_snapshot?.tools||[];
- if(d.server.status!=='published'||!tools.some(t=>t.name==='country_facts'&&t.method==='GET'&&t.url==='https://api.worldbank.org/v2/country/{country}?format=json'))throw Error('SOURCE_CONTRACT_MISMATCH');
+ await checkSource(source);
  const existing=state.workflows.find(w=>w.nodes[1].source===source);
  const w=existing||(await api('/api/workflows','POST',{name:appName,nodes:[{id:'input',type:'input',label:'Country request',value:{}},{id:'read',type:'mcp_read',label:'World Bank country facts',source,tool:'country_facts',args:{country:{$ref:'input.trigger.country'}}},{id:'output',type:'output',label:'Observed country record',value:{$ref:'read'}}]})).workflow;
  await loadWorkflows(w.id);historyReplace(w.id);await history();status('Saved native workflow. Ready to run a country lookup.');
@@ -67,6 +70,7 @@ $('apps-refresh').onclick=()=>task(()=>history());
 $('apps-run-form').onsubmit=e=>{e.preventDefault();void task(async()=>{
  const w=workflow(),country=$('apps-country').value.trim().toUpperCase();
  if(!w||!(/^[A-Z]{2}$/.test(country)))throw Error('SELECT_WORKFLOW_AND_VALID_COUNTRY');
+ const {workflows}=await api('/api/workflows');const current=workflows.find(x=>x.id===w.id);if(!current||current.version!==w.version||!compatible(current))throw Error('WORKFLOW_CHANGED_RELOAD');await checkSource(w.nodes[1].source);
  clearReceipt();status('Executing the saved workflow with the supplied country code…');
  const triggers=(await api('/api/workflows/'+w.id+'/triggers')).triggers;
  const t=triggers.find(t=>t.enabled&&t.kind==='event')||(await api('/api/workflows/'+w.id+'/triggers','POST',{kind:'event'})).trigger;
