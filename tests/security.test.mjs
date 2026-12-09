@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validatedTarget,toolUrl,specTools,passwordHash,passwordMatches,pinnedPublicLookup,throttle,safeRequest} from '../src/security.mjs';
+import {validatedTarget,toolUrl,specTools,passwordHash,passwordMatches,pinnedPublicLookup,throttle,safeRequest,publicFileKind} from '../src/security.mjs';
 
 test('public HTTPS host required, internal and literal IP blocked',()=>{
   assert.equal(validatedTarget('https://api.example.com/v1').hostname,'api.example.com');
@@ -63,3 +63,18 @@ test('actual public assets and pages cannot exhaust the execution budget',()=>{
 });
 
 test('PUT and DELETE require authorized schema-bound idempotent requests before network access',async()=>{for(const method of ['PUT','DELETE']){await assert.rejects(safeRequest('https://api.example.com/record/1',{method,body:{}}),/WRITE_AUTH_AND_SCHEMA_REQUIRED/);await assert.rejects(safeRequest('https://api.example.com/record/1',{method,authorization:'Bearer valid-example-token',authorizedHost:'other.example.com',idempotencyKey:'a'.repeat(64),body:{}}),/UPSTREAM_AUTH_HOST_OR_TOKEN_INVALID/);}});
+
+test('enumerated static JSON design assets use asset budget without permitting arbitrary API paths',()=>{
+ assert.equal(publicFileKind('/design-system-tokens.json'),'asset');
+ assert.equal(publicFileKind('/privacy.html'),'page');
+ for(const p of ['/api/me.json','/mcp/example.json','/oauth/token.json','/agent-kit/example.json','/.well-known/example.json','/private.txt'])assert.equal(publicFileKind(p),undefined);
+ const publicFiles=new Map([['/design-system-tokens.json',publicFileKind('/design-system-tokens.json')]]);
+ const middleware=throttle({now:()=>1000,publicFiles});
+ const call=(path,method='GET')=>{let status=200;const res={setHeader(){},status(n){status=n;return this},json(){return this}};middleware({path,method,ip:'203.0.113.2'},res,()=>{});return status};
+ for(let i=0;i<200;i++)assert.equal(call('/design-system-tokens.json'),200);
+ for(let i=0;i<180;i++)assert.equal(call('/api/me'),200);
+ assert.equal(call('/api/me'),429);
+ assert.equal(call('/missing.json'),429);
+ assert.equal(call('/design-system-tokens.json','POST'),429);
+ assert.equal(call('/design-system-tokens.json'),200);
+});
