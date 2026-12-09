@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b1121">
+<meta name="description" content="Use MCP Foundry's OpenAI-compatible BYOK model API and account-scoped workspace context gateway.">
+<link rel="canonical" href="https://mcp.noetfield.com/model-api">
+<title>Model API & Agent Gateway — MCP Foundry</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css?v=74"><link rel="stylesheet" href="/premium.css?v=74"><link rel="stylesheet" href="/expansion.css?v=74"><link rel="stylesheet" href="/ui-system.css?v=74"><link rel="stylesheet" href="/foundry-shell.css?v=16"><link rel="stylesheet" href="/product-quality.css?v=75">
+<script src="/foundry-shell.js?v=16"></script>
+</head>
+<body>
+<a class="skip-link foundry-skip" href="#main">Skip to content</a>
+<header class="nav foundry-nav">
+ <a href="/" class="foundry-brand" aria-label="MCP Foundry home"><span class="foundry-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>MCP <b>Foundry</b></span></a>
+ <nav aria-label="Primary navigation" id="primary-nav"><a href="/explore">Product</a><a href="/marketplace">Marketplace</a><a href="/solutions">Solutions</a><a href="/commerce">Business</a><a href="/developers">Developers</a><a href="/collaborate">Partners</a></nav>
+ <div class="nav-actions"><a class="foundry-launch" href="/chat">Open AI Workspace <span aria-hidden="true">↗</span></a></div>
+ <button class="menu-toggle" type="button" id="menu-toggle" aria-label="Open navigation" aria-controls="primary-nav" aria-expanded="false"><span class="nav-hamburger" aria-hidden="true"></span></button>
+</header>
+<main id="main" class="wrap docs-page">
+ <div class="section-kicker">DEVELOPER PLATFORM <span>MODEL API · BYOK · MCP CONTEXT</span></div>
+ <div class="docs-hero"><div><div class="eyebrow">OPENAI-COMPATIBLE · PROVIDER-OWNED BILLING</div><h1>One API.<br><em>Your model provider.</em></h1><p>Route OpenAI-style Chat Completions through Foundry using provider credentials you control. Pair the model endpoint with the same scoped MCP gateway for account-owned context and approved read-only integrations.</p><div class="hero-actions"><a class="btn btn-primary btn-large" href="/chat">Connect a model provider ↗</a><a class="btn btn-outline btn-large" href="/developers">MCP setup guide ↗</a></div></div><div class="docs-hero-status"><span class="plan-type">CANONICAL BASE URL</span><code>https://mcp.noetfield.com/v1</code><span class="status published">BYOK model access</span><p>Inference is billed by your connected provider. Foundry records usage and reports provider cost only when the provider supplies it.</p></div></div>
+ <div class="docs-layout"><aside class="docs-nav"><span class="workspace-eyebrow">QUICK NAVIGATION</span><a href="#setup">01 · Setup</a><a href="#models">02 · Models</a><a href="#completions">03 · Chat Completions</a><a href="#responses">04 · Responses API / Codex</a><a href="#context">05 · Workspace context</a><a href="#usage">06 · Usage</a><a href="#security">07 · Security & limits</a></aside>
+ <div class="docs-body">
+  <section id="setup" class="docs-section"><span class="section-kicker">01 / SETUP</span><h2>Connect once. <em>Scope access.</em></h2><div class="docs-steps"><div><b>01</b><p><strong>Connect your provider.</strong> In <a href="/chat">AI Workspace</a>, add an OpenAI, DeepSeek, OpenRouter or Hugging Face credential. Foundry stores it encrypted against your account.</p></div><div><b>02</b><p><strong>Create a key.</strong> In Studio → API keys, choose <em>Model API only</em> or <em>Developer access</em>. The key must include <code>model:invoke</code>.</p></div><div><b>03</b><p><strong>Use the base URL.</strong> Set your client base URL to <code>https://mcp.noetfield.com/v1</code> and the API key as <code>FOUNDRY_API_KEY</code>.</p></div></div><p class="docs-note">The Developer key preset grants <code>builder:read</code>, <code>managed:invoke</code> and <code>model:invoke</code>. It does not grant <code>builder:write</code>.</p></section>
+  <section id="models" class="docs-section"><span class="section-kicker">02 / MODELS</span><h2>Provider-qualified <em>model IDs.</em></h2><p>Call <code>GET /models</code> to list only models available through provider credentials connected to your account. Use the returned IDs exactly as supplied.</p><pre><code>curl https://mcp.noetfield.com/v1/models \
+  -H "Authorization: Bearer $FOUNDRY_API_KEY"</code></pre><p>Model IDs use <code>provider:model-id</code>, for example <code>openai:gpt-4.1</code>, <code>deepseek:deepseek-chat</code>, <code>openrouter:anthropic/claude-3.7-sonnet</code> or <code>huggingface:Qwen/Qwen3.5-9B</code>.</p></section>
+  <section id="completions" class="docs-section"><span class="section-kicker">03 / CHAT COMPLETIONS</span><h2>One request <em>shape.</em></h2><p><code>POST /chat/completions</code> accepts OpenAI Chat Completions messages, function/tool schemas and tool-call messages, streaming SSE, sampling controls and a bounded token limit.</p><pre><code>curl https://mcp.noetfield.com/v1/chat/completions \
+  -H "Authorization: Bearer $FOUNDRY_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "openai:gpt-4.1",
+    "messages": [{"role":"user","content":"Explain this function."}],
+    "stream": false,
+    "max_tokens": 2048
+  }'</code></pre><p>Set <code>"stream": true</code> for server-sent events. Foundry requests a final usage frame where the provider supports it. The client remains responsible for executing returned tool calls.</p></section>
+  <section id="responses" class="docs-section"><span class="section-kicker">04 / CODEX RESPONSES API</span><h2>Codex uses <em>Responses.</em></h2><p>Codex custom model providers use the OpenAI Responses protocol. Foundry exposes <code>POST /responses</code> for the connected OpenAI provider and forwards it to OpenAI's fixed Responses endpoint. Other connected providers remain available through Chat Completions.</p><pre><code>model = "openai:gpt-4.1"
+model_provider = "foundry"
+
+[model_providers.foundry]
+name = "MCP Foundry"
+base_url = "https://mcp.noetfield.com/v1"
+wire_api = "responses"
+env_key = "FOUNDRY_API_KEY"</code></pre><p>Set <code>FOUNDRY_API_KEY</code> outside the repository. The key must carry <code>model:invoke</code>. See the <a href="/developers">Codex setup guide ↗</a>.</p></section>
+  <section id="context" class="docs-section"><span class="section-kicker">04 / UNIVERSAL CONTEXT & AGENT GATEWAY</span><h2>Reuse the <em>existing workspace.</em></h2><p>Connect the same developer key to <code>https://mcp.noetfield.com/mcp/foundry</code>. With <code>builder:read</code>, external agents can list projects, search project knowledge, read a selected document and assemble project context. With <code>managed:invoke</code>, they can inspect connected MCP sources and invoke only explicitly selected read-only tools.</p><p>External source contracts are revalidated before invocation. The gateway returns the remote result; it does not claim independent verification of an external system's outcome.</p><p><a href="/connect">Generate a client configuration ↗</a> · <a href="/developers#native">Read the MCP gateway guide ↗</a></p></section>
+  <section id="usage" class="docs-section"><span class="section-kicker">05 / USAGE</span><h2>Measured, <em>not guessed.</em></h2><p>Call <code>GET /usage</code> to inspect current-calendar-month requests, prompt tokens, completion tokens, total tokens and provider-reported cost. If a provider does not return cost, Foundry leaves it unestimated.</p><pre><code>curl https://mcp.noetfield.com/v1/usage \
+  -H "Authorization: Bearer $FOUNDRY_API_KEY"</code></pre></section>
+  <section id="security" class="docs-section"><span class="section-kicker">06 / SECURITY & LIMITS</span><h2>Explicit boundaries.</h2><div class="docs-tool-grid"><div><b>BYOK</b><small>Provider usage is billed by your connected provider account.</small></div><div><b>Scoped keys</b><small>Model invocation requires <code>model:invoke</code>.</small></div><div><b>Text-first contract</b><small>Image and audio content parts are not supported by this API version.</small></div><div><b>Bounded output</b><small>Maximum requested completion limit: 32,768 tokens.</small></div><div><b>Read-only external MCP</b><small>No external write operations are exposed through the agent gateway.</small></div><div><b>No code sandbox</b><small>The client owns its execution environment; Foundry is the model and tool gateway.</small></div></div><p class="docs-note">This is a provider proxy, not a Foundry-managed inference subscription. Do not place API keys in prompts, browser-visible code, public repositories or screenshots. Revoke keys from Studio when no longer needed.</p></section>
+ </div></div>
+ <footer class="docs-footer"><a href="/developers">Developer documentation ↗</a><span>·</span><a href="/privacy">Privacy & data ↗</a><span>·</span><a href="/chat">Open Workspace ↗</a></footer>
+</main>
+</body>
+</html>

@@ -5,7 +5,19 @@ import {chromium} from 'playwright';
 const base='https://mcp.noetfield.com',api='/api/integrations/google-agent',email='workspace-qa-'+randomUUID()+'@foundry.invalid',password='Foundry-QA!'+randomUUID();
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
 const context=await browser.newContext({viewport:{width:1440,height:900}}),page=await context.newPage();
-let registered=false;const errors=[];page.on('pageerror',e=>errors.push(e.message));
+let registered=false;
+async function deleteAccountWithRetry(){
+ let response;
+ for(let attempt=0;attempt<4;attempt++){
+  response=await context.request.delete(base+'/api/account',{data:{password}});
+  if(response.status()!==429||attempt===3)return response;
+  const seconds=Number(response.headers()['retry-after']||0);
+  const delay=Math.max(1000,Math.min(60000,seconds>0?seconds*1000:5000*(attempt+1)));
+  console.log('TEMP_ACCOUNT_CLEANUP_RETRY_AFTER_MS '+delay);
+  await new Promise(resolve=>setTimeout(resolve,delay));
+ }
+ return response;
+}const errors=[];page.on('pageerror',e=>errors.push(e.message));
 try{
  await mkdir('artifacts',{recursive:true});
  assert.equal((await page.goto(base+'/google-workspace')).status(),200);
@@ -52,4 +64,4 @@ try{
  await page.locator('#send-feedback').click();await page.waitForFunction(()=>document.querySelector('#experience-status').textContent.includes('Feedback recorded:'));
  const duplicate=await context.request.post(base+api+'/feedback',{data:{rating:4,category:'design',note:'Synthetic browser QA'}});assert.equal(duplicate.status(),429);
  assert.deepEqual(errors,[]);console.log('WORKSPACE_BROWSER_ACTIVATION_AND_FEEDBACK_PASS_SYNTHETIC_ONLY');
-}finally{if(registered){const r=await context.request.delete(base+'/api/account',{data:{password}});assert.equal(r.status(),200);console.log('TEMPORARY_ACCOUNT_AND_CASCADED_FEEDBACK_DELETED')}await browser.close()}
+}finally{if(registered){const r=await deleteAccountWithRetry();assert.equal(r.status(),200);console.log('TEMPORARY_ACCOUNT_AND_CASCADED_FEEDBACK_DELETED')}await browser.close()}

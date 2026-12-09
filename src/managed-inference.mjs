@@ -4,6 +4,7 @@ export const MANAGED_MODEL='openrouter/free';
 export const MANAGED_ENDPOINT='https://openrouter.ai/api/v1/chat/completions';
 export const MANAGED_DAILY_TURNS=12;
 export const MANAGED_ACCOUNT_DAILY_TURNS=3;
+export const MANAGED_ACCEPTANCE_DAILY_TURNS=32;
 const keyValue=v=>typeof v==='string'&&v.trim().length>=8?v.trim():null;
 export function managedRoutes(env=process.env){
  const routes=[],openrouter=keyValue(env.FOUNDRY_MANAGED_OPENROUTER_KEY),deepseek=keyValue(env.FOUNDRY_MANAGED_DEEPSEEK_KEY),cf=keyValue(env.FOUNDRY_MANAGED_CF_TOKEN);
@@ -83,7 +84,7 @@ export async function initManagedInference(){
 }
 function quotaPolicy(lane,fabric){
  if(!['customer','acceptance'].includes(lane))throw Error('INVALID_MANAGED_LANE');
- return {table:lane==='acceptance'?'chat_managed_acceptance_daily':fabric?'chat_managed_fabric_daily':'chat_managed_daily',globalLimit:lane==='acceptance'?(fabric?16:4):MANAGED_DAILY_TURNS,ownerLimit:lane==='acceptance'?1:MANAGED_ACCOUNT_DAILY_TURNS};
+ return {table:lane==='acceptance'?'chat_managed_acceptance_daily':fabric?'chat_managed_fabric_daily':'chat_managed_daily',globalLimit:lane==='acceptance'?(fabric?MANAGED_ACCEPTANCE_DAILY_TURNS:4):MANAGED_DAILY_TURNS,ownerLimit:lane==='acceptance'?1:MANAGED_ACCOUNT_DAILY_TURNS};
 }
 // Read-only advisory snapshot; admission remains atomic in reserveManagedTurn.
 export async function managedQuota(owner,query=q,lane='customer',fabric=false,now=Date.now()){

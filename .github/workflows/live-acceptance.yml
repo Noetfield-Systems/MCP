@@ -16,6 +16,9 @@ on:
       - "scripts/live-inbound-oauth.mjs"
       - "cloudflare-runtime.mjs"
       - ".github/workflows/live-acceptance.yml"
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   live-mcp:
     runs-on: ubuntu-latest
@@ -111,19 +114,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Verify exact deployed commit and native Cloudflare runtime marker
+      - name: Verify exact deployed release and record the active origin
         run: |
           for attempt in $(seq 1 18); do
             if curl -fsS --max-time 10 -H 'Cache-Control: no-cache' -D runtime-headers.txt https://mcp.noetfield.com/api/status -o runtime-status.json; then
-              if node -e 'const s=JSON.parse(require("fs").readFileSync("runtime-status.json"));process.exit(s.deployment.git_sha===process.env.GITHUB_SHA?0:1)'; then
-                if grep -qiE '^x-foundry-runtime:[[:space:]]*cloudflare[[:space:]]*$' runtime-headers.txt; then
-                  echo "CANONICAL_CLOUDFLARE_RUNTIME_AND_EXACT_RELEASE_PASS"
-                  exit 0
-                fi
-                echo "Exact release observed; native Cloudflare runtime marker absent"
+              if node -e 'const fs=require("fs");const s=JSON.parse(fs.readFileSync("runtime-status.json"));const h=fs.readFileSync("runtime-headers.txt","utf8");const m=h.match(/^x-foundry-runtime:\s*([a-z0-9_-]+)\s*$/im);const runtime=(m?.[1]||"railway-origin").toLowerCase();process.exit(s.deployment.git_sha===process.env.GITHUB_SHA&&["cloudflare","railway","railway-origin"].includes(runtime)?0:1)'; then
+                runtime=$(node -e 'const h=require("fs").readFileSync("runtime-headers.txt","utf8");const m=h.match(/^x-foundry-runtime:\s*([a-z0-9_-]+)\s*$/im);process.stdout.write((m?.[1]||"railway-origin").toLowerCase())')
+                echo "CANONICAL_RELEASE_PASS runtime=$runtime sha=$GITHUB_SHA"
+                exit 0
               fi
             fi
             sleep 10
           done
-          echo "::error::Canonical native Cloudflare runtime not verified for exact commit"
+          echo "::error::Exact production release and recognized runtime not verified"
           exit 1

@@ -5,6 +5,18 @@ import {chromium} from 'playwright';
 const base='https://mcp.noetfield.com',email='frontier-qa-'+randomUUID()+'@foundry.invalid',password='Frontier-QA!'+randomUUID(),slug='frontier-'+randomUUID().slice(0,12);
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
 const context=await browser.newContext({viewport:{width:1440,height:900},colorScheme:'dark'}),page=await context.newPage();let registered=false;
+async function deleteAccountWithRetry(){
+ let response;
+ for(let attempt=0;attempt<4;attempt++){
+  response=await context.request.delete(base+'/api/account',{data:{password}});
+  if(response.status()!==429||attempt===3)return response;
+  const seconds=Number(response.headers()['retry-after']||0);
+  const delay=Math.max(1000,Math.min(60000,seconds>0?seconds*1000:5000*(attempt+1)));
+  console.log('TEMP_ACCOUNT_CLEANUP_RETRY_AFTER_MS '+delay);
+  await new Promise(resolve=>setTimeout(resolve,delay));
+ }
+ return response;
+}
 const errors=[];page.on('pageerror',e=>errors.push(e.message));
 try{
  await mkdir('artifacts',{recursive:true});assert.equal((await page.goto(base+'/workspace')).status(),200);await page.waitForFunction(()=>document.querySelector('#session-state')?.textContent==='Sign in required');assert.ok(await page.locator('#signin').isVisible());assert.equal(await page.locator('#metric-servers').innerText(),'—');
@@ -44,4 +56,4 @@ try{
  assert.equal((await context.request.post(base+'/api/auth/login',{data:{email,password}})).status(),200);
  console.log('MOBILE_HEADER_ACCOUNT_AND_SIGNOUT_PASS_SYNTHETIC_ACCOUNT_ONLY');
  assert.deepEqual(errors,[]);console.log('FRONTIER_AUTHENTICATED_DRAFT_REVOKE_READBACK_RESPONSIVE_PASS_SYNTHETIC_ACCOUNT_ONLY');
-}finally{if(registered){assert.equal((await context.request.delete(base+'/api/account',{data:{password}})).status(),200);console.log('FRONTIER_TEMPORARY_ACCOUNT_DELETED')}await browser.close()}
+}finally{if(registered){assert.equal((await deleteAccountWithRetry()).status(),200);console.log('FRONTIER_TEMPORARY_ACCOUNT_DELETED')}await browser.close()}

@@ -23,3 +23,10 @@ Never mark the migration complete before the canonical readback and Railway serv
 ## Reconciled candidate
 
 The current candidate retains the original qualified adapter while incorporating current main. Re-run live qualification for the exact new source revision; the previous 19/19 result is historical, not qualification of this revision. Keep workers.dev and preview URLs disabled by default. Preserve configured OpenAI domain verification and redirect configuration, managed-inference providers and agent billing price identifiers: OPENAI_APPS_CHALLENGE, FOUNDRY_OPENAI_PLUGIN_REDIRECT_URI, FOUNDRY_MANAGED_DEEPSEEK_KEY, FOUNDRY_MANAGED_CF_TOKEN, FOUNDRY_MANAGED_CF_ACCOUNT_ID, STRIPE_LEAD_STARTER_PRICE_ID, STRIPE_LEAD_PROFESSIONAL_PRICE_ID, STRIPE_LEAD_BUSINESS_PRICE_ID, STRIPE_SALES_STARTER_PRICE_ID, STRIPE_SALES_PROFESSIONAL_PRICE_ID, STRIPE_SALES_BUSINESS_PRICE_ID, STRIPE_COMBINED_PROFESSIONAL_PRICE_ID. Set FOUNDRY_RELEASE_SHA to the exact deployed revision. Do not copy one-shot commission flags or secrets into Git or logs. Before retiring Railway, seed the durable recovery alarm using the existing authenticated private kick mechanism and verify pending schedules survive a container restart.
+
+
+## Acceptance split
+
+The normal `live-acceptance.yml` workflow now verifies that the canonical host serves the exact deployed commit and records whether the current origin is the Railway origin or Cloudflare. It does not mislabel the current Railway deployment as a Cloudflare cutover.
+
+After the owner-managed Cloudflare bindings and route are activated, run **Actions → Cloudflare production cutover verification → Run workflow**. That dedicated workflow requires both the exact current release SHA and the `x-foundry-runtime: cloudflare` response header. It is a verification workflow only; it does not create or configure Cloudflare resources and does not accept secrets pasted into chat.
