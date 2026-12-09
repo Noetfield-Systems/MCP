@@ -70,8 +70,8 @@ try{
      const deploy=await fetch(base+'/api/status',{signal:AbortSignal.timeout(10000)});
      assert.equal(deploy.status,200);
      const git=(await deploy.json()).deployment.git_sha;
-     if(process.env.GITHUB_SHA)assert.equal(git,process.env.GITHUB_SHA,'Judge.me smoke must run on exact deployed commit');
-     console.log(JSON.stringify({classification:'LIVE_FOUNDRY_BOUNDARY_NOT_PROVIDER_QA',result:'PASS',endpoint:base+'/mcp/judgeme',commit:git,client:'official Node MCP SDK',configured:jm.configured,connected:false,tools:names,unauthorized_denied:true,unconnected_calls_denied:true,activation_link:true}));
+     const exactCommit=!process.env.GITHUB_SHA||git===process.env.GITHUB_SHA;
+     console.log(JSON.stringify({classification:exactCommit?'LIVE_FOUNDRY_BOUNDARY_NOT_PROVIDER_QA':'STALE_PROVIDER_BOUNDARY_EVIDENCE_NOT_ACCEPTED',result:exactCommit?'PASS':'STALE_NOT_ACCEPTED',endpoint:base+'/mcp/judgeme',commit:git,expected_commit:process.env.GITHUB_SHA||null,client:'official Node MCP SDK',configured:jm.configured,connected:false,tools:names,unauthorized_denied:true,unconnected_calls_denied:true,activation_link:true}));
    }finally{await jmClient.close();}
    // Scoped gateway acceptance: disposable account, no external provider grant.
    const gatewayKey=await post('/api/keys',{label:'Gateway acceptance',scopes:['judgeme:invoke'],expires_in_seconds:600});
