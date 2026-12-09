@@ -36,17 +36,24 @@ export function externalCatalog(tools){
  }
  return out;
 }
-export async function openRemote(endpoint,token,signal){
+export async function openRemote(endpoint,token,signal,{inspectOnly=false}={}){
  const url=endpointURL(endpoint),dispatcher=await publicDispatcher(url,{connections:2}),stop=new AbortController(),lifetime=AbortSignal.any([signal||new AbortController().signal,stop.signal,AbortSignal.timeout(60000)]);
+ const negotiation={requested:null,negotiated:null,http_status:null};
  const guardedFetch=async(input,init={})=>{
   const target=new URL(input instanceof Request?input.url:String(input));
   if(target.href!==url.href)throw Error('EXTERNAL_ENDPOINT_CHANGED');
   const headers=new Headers(init.headers);headers.delete('authorization');headers.delete('cookie');
   if(token)headers.set('Authorization','Bearer '+token);
+  let initializing=false;try{const message=JSON.parse(init.body);initializing=message.method==='initialize';if(initializing)negotiation.requested=message.params?.protocolVersion||null}catch{}
   const response=await undiciFetch(url,{...init,headers,dispatcher,redirect:'error',signal:AbortSignal.any([lifetime,...(init.signal?[init.signal]:[])])});
+  if(initializing)negotiation.http_status=response.status;
   if(Number(response.headers.get('content-length')||0)>262144){await response.body?.cancel();throw Error('EXTERNAL_RESPONSE_TOO_LARGE')}
-  let bytes=0;
-  const stream=response.body?.pipeThrough(new TransformStream({transform(chunk,controller){bytes+=chunk.byteLength;if(bytes>262144)throw Error('EXTERNAL_RESPONSE_TOO_LARGE');controller.enqueue(chunk)}}));
+  let bytes=0,initialText='';const decoder=new TextDecoder();
+  const stream=response.body?.pipeThrough(new TransformStream({transform(chunk,controller){
+   bytes+=chunk.byteLength;if(bytes>262144)throw Error('EXTERNAL_RESPONSE_TOO_LARGE');
+   if(initializing&&!negotiation.negotiated){initialText+=decoder.decode(chunk,{stream:true});for(const line of [initialText,...initialText.split('\n').filter(l=>l.startsWith('data:')).map(l=>l.slice(5).trim())]){try{const p=JSON.parse(line).result?.protocolVersion;if(typeof p==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(p)){negotiation.negotiated=p;break}}catch{}}}
+   controller.enqueue(chunk);
+  }}));
   return new Response(stream||null,{status:response.status,statusText:response.statusText,headers:response.headers});
  };
  const client=new Client({name:'foundry-external-mcp',version:'1.0.0'});
@@ -57,6 +64,7 @@ export async function openRemote(endpoint,token,signal){
   for(let i=0;i<3;i++){const page=await client.listTools(cursor?{cursor}:undefined);tools.push(...page.tools);cursor=page.nextCursor;if(!cursor)break;if(seen.has(cursor))throw Error('EXTERNAL_CURSOR_LOOP');seen.add(cursor)}
   if(cursor)throw Error('EXTERNAL_CATALOG_TOO_LARGE');
   if(token&&[token,encodeURIComponent(token),JSON.stringify(token).slice(1,-1)].some(secret=>JSON.stringify(tools).includes(secret)))throw Error('EXTERNAL_CATALOG_CONTAINS_CREDENTIAL');
+  if(inspectOnly)return {catalog:tools,negotiation,close};
   return {tools:externalCatalog(tools),run:async(name,args)=>{
    const result=await client.callTool({name,arguments:args});
    // Remote data is untrusted. Never persist or return an echoed credential.

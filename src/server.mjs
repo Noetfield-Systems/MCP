@@ -20,6 +20,7 @@ import {upstreamKeyRouter,upstreamEncryptionReady,allowedBearer,encryptUpstreamK
 import {providerCatalog,resolveProviderStarter} from './provider-starters.mjs';
 import {listOwnedSources} from './owned-read-source.mjs';
 import {listExternalSources,externalSourceRouter} from './external-mcp.mjs';
+import {inspectMcp,inspectionRemedies} from './mcp-inspection.mjs';
 import {publicTemplates,findTemplate} from './templates.mjs';
 import {recordActivation} from './activation.mjs';
 import {expansionRouter,attachReferral,snapshotServer,applyPilotWebhook} from './expansion.mjs';
@@ -331,6 +332,7 @@ app.use(judgemeRouter({auth}));
 app.use(googleAgentRouter({auth,operator}));
 app.use(providerGatewayRouter({auth}));
 app.use(externalSourceRouter({auth}));
+app.post('/api/doctor/external',auth,async(req,res)=>{try{res.set('Cache-Control','no-store');const report=await inspectMcp(req.body?.endpoint);res.json({...report,recommendations:inspectionRemedies(report)})}catch{return j(res,400,'INVALID_EXTERNAL_ENDPOINT')}});
 app.use(outcomeEvidenceRouter({operator,stripe}));
 app.get('/llms.txt',(_req,res)=>res.type('text/plain').set('Cache-Control','public, max-age=300').send(commercialDiscoveryText()));
 app.get('/llms-full.txt',(_req,res)=>res.type('text/plain').set('Cache-Control','public, max-age=300').send(commercialDiscoveryText()+'\n## Technical integration\n- Remote MCP: https://mcp.noetfield.com/mcp/foundry (initialize and tools/list with a compatible client; do not infer tool success from an HTTP GET).\n- Registry metadata: https://mcp.noetfield.com/server.json\n- Connection instructions: https://mcp.noetfield.com/developers\n- Published integrations: https://mcp.noetfield.com/marketplace\n- Current configuration: https://mcp.noetfield.com/api/status\n- Inspect endpoints: https://mcp.noetfield.com/doctor\n- Integration passport: https://mcp.noetfield.com/passport\n- Managed execution and private workspaces require the applicable authorization.\n- Use the current commercial catalog and existing purchase paths; do not infer payment or delivery from an offer.\n'));
