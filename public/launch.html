@@ -8,8 +8,27 @@
 </header><main class="launch-wrap">
  <a href="/" style="color:#95d7cd;text-decoration:none">MCP Foundry / Platform</a>
  <p class="launch-kicker">Verified workflow · Live APIs · No placeholder success</p>
- <h1>From public API<br>to an agent-ready tool.</h1>
+ <h1>Your integration<br>engineering workspace.</h1>
  <p class="intro">A guided, source-backed launch. Create an isolated draft from a real starter, test actual upstream responses, publish only after successful tests, then share your installation guide and evidence passport.</p>
+ <section class="launch-panel" aria-labelledby="engineer-title" style="margin-top:28px">
+ <p class="launch-kicker">Integration Engineer / Source to operational endpoint</p>
+ <h2 id="engineer-title">Bring your own API</h2>
+ <p>Inspect an actual public OpenAPI document or paste its JSON/YAML. Choose supported operations, build or reuse a private draft, connect existing credentials where required, and save test evidence.</p>
+ <form id="engineer-source">
+ <label class="launch-field">API base HTTPS URL<input name="baseUrl" required type="url" placeholder="https://api.example.com/v1"></label>
+ <label class="launch-field">OpenAPI specification URL or API origin<input name="spec_url" type="url" placeholder="https://api.example.com/openapi.json"></label>
+ <label class="launch-field">Or paste OpenAPI JSON / YAML<textarea name="document_text" rows="5" maxlength="262144" spellcheck="false"></textarea></label>
+ <button class="launch-button" type="submit">Discover &amp; plan integration</button>
+ </form>
+ <div id="engineer-plan" class="launch-message" role="status">Choose a source. No API operation will be executed during planning.</div>
+ <div id="engineer-tools"></div>
+ <div class="launch-actions"><button class="launch-button" id="engineer-build" type="button" disabled>Build selected operations</button><a href="/oauth">Connect provider</a><a href="/chat">Ask Native AI</a></div>
+ <label class="launch-field">Reuse an existing private draft (optional)<select id="engineer-existing"><option value="">Create a new draft</option></select></label>
+ <div id="engineer-tests"></div>
+ <div class="launch-actions"><button class="launch-button secondary" id="engineer-test" type="button" disabled>Run actual GET checks</button><button class="launch-button secondary" id="engineer-publish" type="button" disabled>Publish privately</button></div>
+ <div id="engineer-result" class="launch-message" role="status"></div>
+ <div id="engineer-links" class="launch-links"></div>
+ </section>
  <div class="launch-grid"><section class="launch-panel" aria-labelledby="launch-title">
  <h2 id="launch-title">Start a working integration</h2>
  <label class="launch-field">Choose a documented public API starter<select id="launch-template"><option value="">Loading actual sources…</option></select></label>
@@ -36,4 +55,4 @@
  <div><strong>RESOURCES</strong><a href="/developers">Developer docs</a><a href="/team">Teams</a><a href="/oauth">OAuth</a><a href="/privacy">Privacy &amp; data</a></div>
  </div></div>
  <div class="foundry-footer-bottom"><span>© 2026 MCP Foundry · An independent Noetfield Systems Inc. product.</span><span><a href="https://github.com/Noetfield-Systems/MCP" target="_blank" rel="noopener noreferrer">GitHub</a> &nbsp;·&nbsp; <a href="https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Noetfield-Systems%2Fmcp-foundry/versions/0.1.0" target="_blank" rel="noopener noreferrer">MCP Registry</a></span></div>
-</footer><script src="/site-shell.js?v=20261118-b" defer></script><script type="module" src="/launch.js"></script></body></html>
+</footer><script src="/site-shell.js?v=20261118-b" defer></script><script type="module" src="/launch.js?v=2"></script></body></html>
