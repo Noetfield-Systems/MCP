@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {parseOpenapi,openapiPreview,resolveOpenapiInput} from '../src/openapi.mjs';
+import {parseOpenapi,openapiPreview,resolveOpenapiInput,openapiWriteCandidates} from '../src/openapi.mjs';
 
 const sample=readFileSync(new URL('../public/examples/hacker-news.openapi.yaml',import.meta.url),'utf8');
 test('YAML public example imports exactly two real read-only GET operations',()=>{
@@ -38,4 +38,26 @@ test('source loader accepts file/paste and blocks conflicting remote document in
  assert.equal(p.found,2);
  await assert.rejects(()=>resolveOpenapiInput({spec_url:'https://example.com/openapi.yaml',document_text:sample}),/CHOOSE_SPEC_URL_OR_DOCUMENT/);
  await assert.rejects(()=>resolveOpenapiInput({spec_url:'http://localhost/spec.yaml'}));
+});
+
+test('write import candidates are opt-in and preserve methods and body schemas',()=>{
+ const body={content:{'application/json':{schema:{type:'object',properties:{name:{type:'string'},active:{type:'boolean'}},required:['name']}}}};
+ const doc=parseOpenapi({openapi:'3.1.0',paths:{
+  '/record':{get:{operationId:'get_record'},post:{operationId:'create_record',requestBody:body},put:{operationId:'replace_record',requestBody:body},patch:{operationId:'update_record',requestBody:body},delete:{operationId:'delete_record'}},
+  '/record/{id}':{delete:{operationId:'delete_dynamic'}},
+  '/nested':{post:{operationId:'nested',requestBody:{content:{'application/json':{schema:{type:'object',properties:{nested:{type:'object'}}}}}}}}
+ }});
+ assert.deepEqual(openapiPreview(doc,'https://api.example.com').tools.map(x=>x.name),['get_record']);
+ const writes=openapiWriteCandidates(doc,'https://api.example.com/v1');
+ assert.deepEqual(writes.map(x=>x.method),['POST','PUT','PATCH','DELETE']);
+ assert.equal(writes[0].url,'https://api.example.com/v1/record');
+ assert.deepEqual(writes[0].params,[{name:'name',in:'body',type:'string',required:true},{name:'active',in:'body',type:'boolean',required:false}]);
+ assert.deepEqual(writes[3].params,[]);
+ assert.ok(writes.every(x=>!Object.hasOwn(x,'write_policy')));
+});
+test('write import skips ambiguous or unsupported upstream definitions',()=>{
+ const schema={type:'object',properties:{state:{type:'string',enum:['active','paused']}}};
+ const doc=parseOpenapi({openapi:'3.1.0',paths:{'/status':{post:{operationId:'update_status',requestBody:{content:{'application/json':{schema}}}}},'//other.example.com':{delete:{operationId:'cross_host'}},'/resource':{delete:{operationId:'delete_resource',parameters:[{name:'id',in:'query'}]}}}});
+ assert.deepEqual(openapiWriteCandidates(doc,'https://api.example.com'),[]);
+ assert.throws(()=>openapiWriteCandidates(doc,'http://localhost'));
 });
