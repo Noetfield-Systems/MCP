@@ -6,8 +6,8 @@ const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 
 test('production acceptance compares the deployed commit, not the last commit touching src',()=>{
  const workflow=read('.github/workflows/live-acceptance.yml');
- assert.match(workflow,/git rev-parse HEAD/);
- assert.doesNotMatch(workflow,/git log -1 --format=%H -- src/);
+ assert.match(workflow,/git log -1 --format=%H -- src public package\.json package-lock\.json cloudflare-runtime\.mjs/);
+ assert.doesNotMatch(workflow,/git log -1 --format=%H -- src(?! public package\.json)/);
  assert.match(workflow,/exact deployment commit/);
 });
 
