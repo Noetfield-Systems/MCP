@@ -78,6 +78,13 @@ DATABASE_URL='postgresql://...' PORT=3000 npm start
 
 The backend does not silently substitute an in-memory customer database. Secrets belong in the deployment environment, never in Git.
 
+## Historical execution references
+
+These are source archives from the earlier GA program, not a list of current launch blockers:
+- [Historical 100-action execution ledger](docs/GA-100-EXECUTION-LEDGER.md)
+- [Historical release execution plan](docs/GA-RELEASE-EXECUTION-2026-11-18.md)
+- [Production incident #47](https://github.com/Noetfield-Systems/MCP/issues/47) — retain for incident history and regression context.
+
 ## Architecture and operations
 
 - [Architecture](docs/ARCHITECTURE.md)
