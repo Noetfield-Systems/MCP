@@ -89,6 +89,8 @@ function indexPublicFiles(dir,prefix=''){
  }
 }
 indexPublicFiles(ROOT);
+// The dynamic, cacheable discovery document is a public page, not an API operation.
+publicFiles.set('/llms.txt','page');
 app.use(throttle({publicFiles}));
 const j=(res,code,error)=>res.status(code).json({error});
 const string=(v,max=240)=>typeof v==='string'?v.trim().slice(0,max):'';
