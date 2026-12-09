@@ -27,7 +27,7 @@ jobs:
           from pathlib import Path
           s=json.loads(Path('server.json').read_text())
           assert s['name']=='io.github.Noetfield-Systems/mcp-foundry'
-          assert s['version']=='0.1.1'
+          assert s['version']=='0.2.0'
           assert s['repository']['url']=='https://github.com/Noetfield-Systems/MCP'
           assert s['remotes']==[{'type':'streamable-http','url':'https://mcp.noetfield.com/mcp/foundry'}]
           print('SERVER_MANIFEST_CONSISTENT')
@@ -88,7 +88,7 @@ jobs:
           python3 - <<'PY'
           import json,time,urllib.parse,urllib.request
           name='io.github.Noetfield-Systems/mcp-foundry'
-          version='0.1.1'
+          version='0.2.0'
           uri='https://registry.modelcontextprotocol.io/v0.1/servers/'+urllib.parse.quote(name,safe='')+'/versions/'+version
           failure='NOT_RETRIEVED'
           for attempt in range(1,16):
@@ -101,6 +101,8 @@ jobs:
                 remote.get('url')=='https://mcp.noetfield.com/mcp/foundry'
                 for remote in remotes
               ):
+                with open('registry-readback.json','w') as output:
+                  json.dump(server,output)
                 print('OFFICIAL_REGISTRY_READBACK_PASS',name,version)
                 print('OFFICIAL_REGISTRY_URI',uri)
                 break
@@ -111,3 +113,6 @@ jobs:
             if attempt==15:raise SystemExit('OFFICIAL_REGISTRY_NOT_VERIFIED '+failure)
             time.sleep(8)
           PY
+
+      - name: Verify tools from published registry remote
+        run: node scripts/verify-registry-remote.mjs registry-readback.json
