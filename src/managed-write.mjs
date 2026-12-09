@@ -5,6 +5,7 @@ import {decryptUpstreamKey} from './upstream.mjs';
 import {outboundProvider,outboundWriteAllowed,outboundAccessToken} from './oauth.mjs';
 import {explicitScope,writeScope} from './agent-access.mjs';
 import {resourceWriteMode,prepareResourceBody,deploymentReadback,verifyDeploymentReadback} from './provider-actions.mjs';
+import {definitionHash} from './owner-passport.mjs';
 const primitive=v=>v===null||typeof v==='string'||typeof v==='boolean'||(typeof v==='number'&&Number.isFinite(v));
 const pointerOk=s=>typeof s==='string'&&/^\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+$/.test(s)&&s.length<=250;
 function pointer(data,path){return path.slice(1).split('/').reduce((v,k)=>v!==null&&typeof v==='object'&&Object.hasOwn(v,k)?v[k]:undefined,data);}
@@ -88,7 +89,7 @@ export async function executeManagedWrite(server,tool,args,principal,{query=q,re
   if(old.state==='verified')return {...old.receipt,replayed:true};
   return {receipt_id:old.receipt_id,state:'outcome_unknown',verified:false,replayed:true};
  }
- const receipt={receipt_id:receiptId,state:'outcome_unknown',verified:false,side_effect:tool.write_policy.side_effect,request_id:data.requestId};
+ const receipt={schema:'foundry.managed-write-receipt.v2',definition_hash:definitionHash(tool),published_revision:server.published_revision??null,auth_binding:oauth?'oauth':'upstream_key',receipt_id:receiptId,state:'outcome_unknown',verified:false,side_effect:tool.write_policy.side_effect,request_id:data.requestId};
  try{
   const write=await request(data.target,{...auth,method:tool.method,body:data.body,idempotencyKey});
   receipt.write_status=write.status;
