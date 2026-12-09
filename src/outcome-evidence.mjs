@@ -51,7 +51,7 @@ export function nativePaymentEvidence(rows){
   generated_at:new Date().toISOString(),currency_groups:amounts,
   evidence_state:'SOURCE_RECORDED_CHECKOUT_PAYMENT_NOT_PROVIDER_RECONCILED',
   provider_reconciled_revenue:null,provider_live_mode_confirmed:false,
-  standalone_payment_link_included:false,customer_records_included:false,read_only:true};
+  standalone_payment_link_included:true,standalone_payment_link_ingestion:'exact live Quickstart link via signed webhook; new sessions only',historical_standalone_sessions_backfilled:false,customer_records_included:false,read_only:true};
 }
 
 export function nativeEvidenceAuthorized(header,expected){
