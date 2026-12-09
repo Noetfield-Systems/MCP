@@ -7,6 +7,7 @@ import {managedParamSchema} from './managed-json-schema.mjs';
 import {explicitScope,writeScope} from './agent-access.mjs';
 import {resourceWriteMode,prepareResourceBody,deploymentReadback,verifyDeploymentReadback} from './provider-actions.mjs';
 import {definitionHash} from './owner-passport.mjs';
+import {resourcePath,resolveResourcePath} from './resource-path.mjs';
 const primitive=v=>v===null||typeof v==='string'||typeof v==='boolean'||(typeof v==='number'&&Number.isFinite(v));
 const pointerOk=s=>typeof s==='string'&&/^\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+$/.test(s)&&s.length<=250;
 function pointer(data,path){return path.slice(1).split('/').reduce((v,k)=>v!==null&&typeof v==='object'&&Object.hasOwn(v,k)?v[k]:undefined,data);}
@@ -32,29 +33,34 @@ export function writeDefinition(tool){
  const resourceMode=resourceWriteMode(tool,target,read);
  // A DELETE must have an independent positive state readback, not a read of the deleted resource.
  if(tool.method==='DELETE'&&target.href===read.href)throw Error('DELETE_REQUIRES_DISTINCT_READBACK');
- if(target.hostname!==read.hostname||target.search||(!resourceMode&&read.search)||/%7b|%7d/i.test(target.pathname+read.pathname))throw Error('WRITE_TARGET_AND_READBACK_MUST_BE_FIXED_SAME_HOST');
+ if(target.hostname!==read.hostname||target.search||(!resourceMode&&read.search))throw Error('WRITE_TARGET_AND_READBACK_MUST_BE_FIXED_SAME_HOST');
+ const targetVars=resourcePath(tool.url).vars,readVars=resourceMode?[]:resourcePath(p.readback_url).vars;
+ if((resend||resourceMode)&&(targetVars.length||readVars.length))throw Error('INVALID_RESOURCE_ACTION_POLICY');
+ if(targetVars.length!==readVars.length||targetVars.some(n=>!readVars.includes(n)))throw Error('WRITE_READBACK_RESOURCE_MISMATCH');
  const names=new Set();
  for(const x of params){
-  if(!x||!(/^[a-zA-Z_][\w-]{0,63}$/.test(x.name||''))||['__proto__','constructor','prototype','request_id'].includes(x.name)||names.has(x.name)||x.in!=='body'||!['string','integer','number','boolean','object','array'].includes(x.type)||typeof x.required!=='boolean')throw Error('INVALID_WRITE_BODY_SCHEMA');
+  if(!x||!(/^[a-zA-Z_][\w-]{0,63}$/.test(x.name||''))||['__proto__','constructor','prototype','request_id'].includes(x.name)||names.has(x.name)||!['body','path'].includes(x.in)||!['string','integer','number','boolean','object','array'].includes(x.type)||typeof x.required!=='boolean')throw Error('INVALID_WRITE_BODY_SCHEMA');
   managedParamSchema(x);
+  if(x.in==='path'&&(!x.required||!['string','integer'].includes(x.type)||!targetVars.includes(x.name)))throw Error('INVALID_WRITE_RESOURCE_PARAMETER');
   if((resend||resourceMode)&&x.schema!==undefined)throw Error('INVALID_RESOURCE_ACTION_POLICY');
   names.add(x.name);
  }
+ if(targetVars.some(n=>!params.some(x=>x.name===n&&x.in==='path')))throw Error('MISSING_WRITE_RESOURCE_PARAMETER');
  const byArg=typeof p.expected_arg==='string';
- if(byArg===Object.hasOwn(p,'expected_value')||(byArg&&!params.some(x=>x.name===p.expected_arg&&x.required&&['string','integer','number','boolean'].includes(x.type)))||(!byArg&&!primitive(p.expected_value)))throw Error('INVALID_WRITE_READBACK_EXPECTATION');
+ if(byArg===Object.hasOwn(p,'expected_value')||(byArg&&!params.some(x=>x.name===p.expected_arg&&x.in==='body'&&x.required&&['string','integer','number','boolean'].includes(x.type)))||(!byArg&&!primitive(p.expected_value)))throw Error('INVALID_WRITE_READBACK_EXPECTATION');
  if(Object.keys(p).some(k=>!['side_effect','idempotency','readback_url','readback_pointer','expected_arg','expected_value',...((resend||resourceMode)?['readback_mode']:[])].includes(k)))throw Error('UNKNOWN_WRITE_POLICY_FIELD');
  return {target:target.href,readback:read.href};
 }
 export function writeInput(tool,args){
  const {target,readback}=writeDefinition(tool);
  if(!args||typeof args!=='object'||Array.isArray(args)||typeof args.request_id!=='string'||! /^[A-Za-z0-9_-]{12,100}$/.test(args.request_id))throw Error('IDEMPOTENCY_REQUEST_ID_REQUIRED');
- const body={};const names=new Set(tool.params.map(p=>p.name));
+ const body={},pathArgs={};const names=new Set(tool.params.map(p=>p.name));
  if(Object.keys(args).some(k=>k!=='request_id'&&!names.has(k)))throw Error('UNDECLARED_WRITE_ARGUMENT');
  for(const p of tool.params){
   const v=args[p.name];
   if(v===undefined){if(p.required)throw Error('MISSING_WRITE_ARGUMENT');continue;}
   const parsed=managedParamSchema(p).safeParse(v);if(!parsed.success)throw Error('INVALID_WRITE_ARGUMENT_TYPE');
-  body[p.name]=parsed.data;
+  if(p.in==='path')pathArgs[p.name]=parsed.data;else body[p.name]=parsed.data;
  }
  if(tool.write_policy.readback_mode==='resend_email'){
   if(!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(body.to)||!body.from.trim()||/[\r\n]/.test(body.from)||!body.subject.trim()||/[\r\n]/.test(body.subject)||!body.text.trim())throw Error('INVALID_RESEND_EMAIL_INPUT');
@@ -62,7 +68,9 @@ export function writeInput(tool,args){
  }
  if(Buffer.byteLength(JSON.stringify(body),'utf8')>32768)throw Error('WRITE_BODY_TOO_LARGE');
  const expected=tool.write_policy.expected_arg?body[tool.write_policy.expected_arg]:tool.write_policy.expected_value;
- return {target,readback,body:prepareResourceBody(tool.write_policy.readback_mode,body),expected,requestId:args.request_id};
+ const resolvedTarget=resolveResourcePath(target,pathArgs),resolvedReadback=tool.write_policy.readback_mode?readback:resolveResourcePath(readback,pathArgs);
+ if(tool.method==='DELETE'&&resolvedTarget===resolvedReadback)throw Error('DELETE_REQUIRES_DISTINCT_READBACK');
+ return {target:resolvedTarget,readback:resolvedReadback,body:prepareResourceBody(tool.write_policy.readback_mode,body),expected,requestId:args.request_id};
 }
 export function writeAllowed(server,tool,principal){return server.visibility==='private'&&principal?.id===server.owner_id&&explicitScope(principal,writeScope(server.id,tool.name));}
 export async function executeManagedWrite(server,tool,args,principal,{query=q,request=safeRequest,accessToken=outboundAccessToken}={}){
