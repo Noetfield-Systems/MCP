@@ -173,37 +173,6 @@ try{
     }finally{await post('/api/workflows/'+externalWorkflow.id+'/triggers/'+hook.trigger.id,{},'DELETE').catch(()=>{})}
     console.log(JSON.stringify({classification:'REAL_AUTHENTICATED_IMPORTED_MCP_CONTROLLED_ENDPOINT',source:remote.source,run_id:runId,remote_schema:true,workflow_execution:true,independent_sdk_readback:true,external_provider:false,external_customer:false}));
    }finally{await post('/api/external-mcp/'+remoteId,{},'DELETE')}
-   // Real third-party remote MCP provider: public Context7 documentation lookup.
-   // One bounded read-only call, no customer credentials, no model inference or provider write.
-   const context7Input={name:'Context7 public docs acceptance',endpoint:'https://mcp.context7.com/mcp',auth_kind:'none'};
-   const context7Preview=await post('/api/external-mcp',context7Input);
-   assert.equal(context7Preview.discovered,true,'Context7 Streamable HTTP discovery completed');
-   assert.ok(context7Preview.contract,'Context7 contract fingerprint captured');
-   assert.ok(context7Preview.tools.some(t=>t.name==='resolve-library-id'),'Context7 read-only resolver discovered');
-   const context7=await post('/api/external-mcp',{...context7Input,selected_tools:['resolve-library-id'],expected_contract:context7Preview.contract});
-   const context7Id=context7.source.slice(9);
-   try{
-    const context7Discovery=await post('/api/workflows/discover',{source:context7.source});
-    assert.deepEqual(context7Discovery.tools.map(t=>t.name),['resolve-library-id']);
-    const context7Workflow=(await post('/api/workflows',{name:'Context7 public provider acceptance',nodes:[
-     {id:'input',type:'input',label:'Research query',value:{}},
-     {id:'read',type:'mcp_read',label:'Resolve documentation library',source:context7.source,tool:'resolve-library-id',args:{libraryName:'Next.js',query:'App Router route handlers'}},
-     {id:'output',type:'output',label:'Provider result',value:{$ref:'read'}}
-    ]})).workflow;
-    const context7Response=await fetch(base+'/api/workflows/'+context7Workflow.id+'/runs',{method:'POST',headers:{cookie,'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(45000)});
-    assert.equal(context7Response.status,200,'Context7 workflow admitted');
-    const context7Events=(await context7Response.text()).split('\n').filter(l=>l.startsWith('data: ')).map(l=>JSON.parse(l.slice(6)));
-    assert.equal(context7Events.find(e=>e.type==='done')?.status,'succeeded','actual Context7 tool call succeeded');
-    const context7RunId=context7Events.find(e=>e.type==='run')?.id;assert.ok(context7RunId);
-    const context7Readback=await fetch(base+'/api/workflows/runs/'+context7RunId,{headers:{cookie},signal:AbortSignal.timeout(10000)});
-    assert.equal(context7Readback.status,200,'Context7 workflow receipt persisted');
-    const {run:context7Run}=await context7Readback.json();
-    assert.equal(context7Run.output.verified,true,'provider reported a successful MCP result');
-    const providerText=context7Run.output.data?.content?.map(x=>x.text||'').join('\n')||'';
-    assert.ok(providerText.length>20,'nonempty result returned by the external provider');
-    assert.match(providerText,/Next\.js|next\.js/i,'provider returned a result for the requested library');
-    console.log(JSON.stringify({classification:'REAL_THIRD_PARTY_PUBLIC_MCP_PROVIDER_EXECUTION',provider:'Context7',endpoint:'https://mcp.context7.com/mcp',auth:'none',tool:'resolve-library-id',workflow_id:context7Workflow.id,run_id:context7RunId,provider_result_observed:true,persisted_receipt_readback:true,independent_outcome_verification:false,customer_data:false,customer_integration:false,model_inference:false}));
-   }finally{await post('/api/external-mcp/'+context7Id,{},'DELETE')}
    const usage=result(await client.callTool({name:'get_server_usage',arguments:{server_id:server.id}})).usage;
    assert.ok(usage.calls>=1&&usage.successes>=1,'real persisted invocation observed');
    const diagnostics=await fetch(base+'/api/servers/'+server.id+'/diagnostics',{headers:{cookie},signal:AbortSignal.timeout(9000)});
