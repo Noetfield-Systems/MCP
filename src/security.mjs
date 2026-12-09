@@ -40,11 +40,12 @@ export function pinnedPublicLookup(address){
     else cb(null,address,4);
   };
 }
-export async function publicDispatcher(target){
+export async function publicDispatcher(target,{connections=1}={}){
+ if(![1,2].includes(connections))throw Error('INVALID_DISPATCHER_CONNECTIONS');
  const u=validatedTarget(target);
  const answers=await dns.lookup(u.hostname,{all:true,family:4,verbatim:true});
  if(!answers.length||answers.some(a=>blockedIp(a.address)))throw Error('Endpoint DNS is not a public IPv4 address');
- return new Agent({connect:{lookup:pinnedPublicLookup(answers[0].address)},connections:1,pipelining:0});
+ return new Agent({connect:{lookup:pinnedPublicLookup(answers[0].address)},connections,pipelining:0});
 }
 export function upstreamCredentialHeaders(authorization,authScheme='bearer',method='GET',target){
  if(!['bearer','n8n-api-key'].includes(authScheme)||(authScheme==='n8n-api-key'&&(!authorization||(method!=='GET'&&!(method==='POST'&&target instanceof URL&&!target.search&&/^\/api\/v1\/workflows\/[A-Za-z0-9_-]{1,100}\/(activate|deactivate)$/.test(target.pathname))))))throw Error('UNSUPPORTED_UPSTREAM_AUTH_SCHEME');

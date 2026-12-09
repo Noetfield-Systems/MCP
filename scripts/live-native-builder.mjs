@@ -122,6 +122,26 @@ try{
    const pubTools=await privateClient.listTools();assert.ok(pubTools.tools.some(t=>t.name==='max_hn_item'));
    const value=await privateClient.callTool({name:'max_hn_item',arguments:{}});
    assert.equal(value.isError,undefined);assert.ok(Number.isInteger(Number(value.content[0].text))&&Number(value.content[0].text)>0);
+   // Real authenticated remote transport through the new import adapter.
+   // This is a controlled same-product endpoint, not a third-party provider or customer.
+   const remoteInput={name:'Disposable authenticated remote',endpoint:base+'/mcp/'+slug,auth_kind:'bearer',api_key:key.secret};
+   const remotePreview=await post('/api/external-mcp',remoteInput);
+   assert.equal(remotePreview.discovered,true);assert.ok(remotePreview.tools.some(t=>t.name==='max_hn_item'),'actual remote schema discovered');
+   const remote=await post('/api/external-mcp',{...remoteInput,selected_tools:['max_hn_item'],expected_contract:remotePreview.contract});
+   const remoteId=remote.source.slice(9);
+   try{
+    const discover=await post('/api/workflows/discover',{source:remote.source});assert.deepEqual(discover.tools.map(t=>t.name),['max_hn_item']);
+    const externalWorkflow=(await post('/api/workflows',{name:'Authenticated imported MCP test',nodes:[{id:'input',type:'input',label:'Input',value:{}},{id:'read',type:'mcp_read',label:'Remote call',source:remote.source,tool:'max_hn_item',args:{}},{id:'output',type:'output',label:'Output',value:{$ref:'read'}}]})).workflow;
+    const runResponse=await fetch(base+'/api/workflows/'+externalWorkflow.id+'/runs',{method:'POST',headers:{cookie,'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(110000)});
+    assert.equal(runResponse.status,200);
+    const events=(await runResponse.text()).split('\n').filter(l=>l.startsWith('data: ')).map(l=>JSON.parse(l.slice(6)));
+    assert.equal(events.find(e=>e.type==='done')?.status,'succeeded');
+    const runId=events.find(e=>e.type==='run')?.id;assert.ok(runId);
+    const stored=await fetch(base+'/api/workflows/runs/'+runId,{headers:{cookie},signal:AbortSignal.timeout(10000)});assert.equal(stored.status,200);
+    const {run}=await stored.json();assert.equal(run.output.verified,true);assert.ok(Number.isInteger(Number(run.output.data.content[0].text))&&Number(run.output.data.content[0].text)>0);
+    const readback=await privateClient.callTool({name:'max_hn_item',arguments:{}});assert.ok(Number.isInteger(Number(readback.content[0].text))&&Number(readback.content[0].text)>0);
+    console.log(JSON.stringify({classification:'REAL_AUTHENTICATED_IMPORTED_MCP_CONTROLLED_ENDPOINT',source:remote.source,run_id:runId,remote_schema:true,workflow_execution:true,independent_sdk_readback:true,external_provider:false,external_customer:false}));
+   }finally{await post('/api/external-mcp/'+remoteId,{},'DELETE')}
    const usage=result(await client.callTool({name:'get_server_usage',arguments:{server_id:server.id}})).usage;
    assert.ok(usage.calls>=1&&usage.successes>=1,'real persisted invocation observed');
    const diagnostics=await fetch(base+'/api/servers/'+server.id+'/diagnostics',{headers:{cookie},signal:AbortSignal.timeout(9000)});
