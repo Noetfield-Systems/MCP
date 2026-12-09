@@ -48,6 +48,7 @@ import {passkeyRouter,passkeyOrigin} from './passkeys.mjs';
 import {emailIdentityRouter,emailConfig} from './email-identity.mjs';
 import {initManagedInference} from './managed-inference.mjs';
 import {nativeChatRouter,initNativeChat} from './native-chat.mjs';
+import {modelApiRouter,initModelApi} from './model-api.mjs';
 import {workspaceAssetsRouter,initWorkspaceAssets} from './workspace-assets.mjs';
 
 const app=express(),port=Number(process.env.PORT||3000);
@@ -108,7 +109,7 @@ app.get('/.well-known/openai-apps-challenge',(req,res)=>{
  return res.set('Cache-Control','no-store').type('text/plain').send(token);
 });
 app.get('/healthz',async(_req,res)=>{try{await q('SELECT 1');res.json({ok:true,product:'MCP Foundry',store:'postgres',protocol:'2026-07-28'});}catch{res.status(503).json({ok:false,error:'DATABASE_UNAVAILABLE'});}});
-app.get('/api/status',(_req,res)=>res.json({product:'MCP Foundry',protocol:'2026-07-28',features:{builder:true,openapi:true,directory:true,managed_mcp:true,billing_configured:!!(stripe&&process.env.STRIPE_PRICE_ID&&process.env.STRIPE_WEBHOOK_SECRET),custom_checkout_available:!!(stripe&&process.env.STRIPE_WEBHOOK_SECRET),agent_subscription_checkout_configured:!!(stripe&&agentCatalog()&&process.env.STRIPE_WEBHOOK_SECRET&&process.env.PUBLIC_URL),published_revisions:true,private_upstream_key_configured:upstreamEncryptionReady()},deployment:{git_sha:process.env.RAILWAY_GIT_COMMIT_SHA||process.env.GIT_COMMIT_SHA||null}}));
+app.get('/api/status',(_req,res)=>res.json({product:'MCP Foundry',protocol:'2026-07-28',features:{builder:true,openapi:true,directory:true,managed_mcp:true,model_api:true,workspace_context_gateway:true,external_mcp_gateway:true,billing_configured:!!(stripe&&process.env.STRIPE_PRICE_ID&&process.env.STRIPE_WEBHOOK_SECRET),custom_checkout_available:!!(stripe&&process.env.STRIPE_WEBHOOK_SECRET),agent_subscription_checkout_configured:!!(stripe&&agentCatalog()&&process.env.STRIPE_WEBHOOK_SECRET&&process.env.PUBLIC_URL),published_revisions:true,private_upstream_key_configured:upstreamEncryptionReady()},deployment:{git_sha:process.env.RAILWAY_GIT_COMMIT_SHA||process.env.GIT_COMMIT_SHA||null}}));
 
 // Mount MCP endpoints BEFORE JSON body parsing. The official SDK owns HTTP content parsing.
 app.all('/mcp/google-workspace',async(req,res,next)=>{try{const p=await readKey(req.get('authorization'),workspaceOAuthResource());if(!p){res.set('WWW-Authenticate',workspaceOAuthChallenge());return j(res,401,'MCP_AUTHORIZATION_REQUIRED')}if(!explicitScope(p,'google-workspace:read')){res.set('WWW-Authenticate',workspaceOAuthChallenge()+', error="insufficient_scope"');return j(res,403,'MCP_INSUFFICIENT_SCOPE')}return googleAgentMcp(p)(req,res,next)}catch(e){next(e)}});
@@ -152,6 +153,10 @@ app.all('/mcp/:slug',async(req,res,next)=>{
     return managedMcp(server,tools,principal)(req,res,next);
   }catch(e){next(e);}
 });
+
+// OpenAI-compatible BYOK model API. The API key must carry model:invoke.
+app.use('/v1',express.json({limit:'2mb'}));
+app.use('/v1',modelApiRouter({readKey}));
 
 app.post('/api/stripe/webhook',express.raw({type:'application/json'}),async(req,res)=>{
   if(!process.env.STRIPE_WEBHOOK_SECRET)return j(res,503,'BILLING_NOT_CONFIGURED');
@@ -728,6 +733,7 @@ if(process.env.HEAD_AGENT_OWNER_LOOKUP_GOOGLE_SUBJECT&&!process.env.HEAD_AGENT_O
   try{const {lookupHeadOwner}=await import('./head-agent-owner-lookup.mjs');const result=await lookupHeadOwner(q,process.env);console.log(JSON.stringify({event:'HEAD_AGENT_OWNER_LOOKUP',...result}));}catch{console.log(JSON.stringify({event:'HEAD_AGENT_OWNER_LOOKUP',status:'LOOKUP_FAILED'}));}
 }
 await initNativeChat();
+await initModelApi();
 await initManagedInference();
 await initWorkspaceAssets();
 await initWorkflows();
