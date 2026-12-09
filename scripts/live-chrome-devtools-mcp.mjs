@@ -64,12 +64,12 @@ try {
   assert.ok(Number.isInteger(pageId), `Could not identify example.com page ID:\n${pages.slice(-5000)}`);
 
   const snapshot = run(['take_snapshot', String(pageId), '--output-format=json'], 'full DOM accessibility snapshot');
-  assert.match(snapshot, /Example Domain/i, 'full snapshot contains the real fixture page title/content');
+  assert.match(snapshot, /This domain is for use in documentation examples/i, 'full snapshot contains the live fixture page content');
 
   const scopedSnapshot = run([
-    'take_snapshot', String(pageId), '--selector=body', '--output-format=json'
+    'take_snapshot', String(pageId), '--selector=a', '--output-format=json'
   ], 'element-scoped accessibility snapshot');
-  assert.match(scopedSnapshot, /Example Domain/i, 'scoped snapshot contains the fixture body content');
+  assert.match(scopedSnapshot, /Learn more/i, 'scoped snapshot contains the selected fixture link');
 
   const network = run(['list_network_requests', String(pageId), '--output-format=json'], 'network inspection');
   assert.match(network, /example\.com/i, 'network inspection contains the fixture origin');
