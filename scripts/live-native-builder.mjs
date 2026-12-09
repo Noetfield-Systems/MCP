@@ -188,7 +188,7 @@ try{
     assert.equal(context7Run.output.verified,true,'provider reported a successful MCP result');
     const providerText=context7Run.output.data?.content?.map(x=>x.text||'').join('\n')||'';
     assert.ok(providerText.length>20,'nonempty result returned by the external provider');
-    assert.match(providerText,/Next\\.js|next\\.js/i,'provider returned a result for the requested library');
+    assert.match(providerText,/Next\.js|next\.js/i,'provider returned a result for the requested library');
     console.log(JSON.stringify({classification:'REAL_THIRD_PARTY_PUBLIC_MCP_PROVIDER_EXECUTION',provider:'Context7',endpoint:'https://mcp.context7.com/mcp',auth:'none',tool:'resolve-library-id',workflow_id:context7Workflow.id,run_id:context7RunId,provider_result_observed:true,persisted_receipt_readback:true,independent_outcome_verification:false,customer_data:false,customer_integration:false,model_inference:false}));
    }finally{await post('/api/external-mcp/'+context7Id,{},'DELETE')}
    const usage=result(await client.callTool({name:'get_server_usage',arguments:{server_id:server.id}})).usage;
