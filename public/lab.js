@@ -70,13 +70,13 @@ function renderDrift(checks){
 }
 async function loadDetails(){
  const id=$('owner-server').value;state.server=null;state.report=null;
- $('run-tests').disabled=true;$('rank-tools').disabled=true;$('reload-owner').disabled=!id;
+ $('run-tests').disabled=true;$('rank-tools').disabled=true;$('export-owner-passport').disabled=true;$('reload-owner').disabled=!id;
  $('tool-lab').replaceChildren();
  if(!id){$('owner-report').textContent='Select a server';$('distribution-output').textContent='Choose a server';$('drift-output').textContent='Choose a server';return;}
  reportStatus('Reading tenant-scoped records from PostgreSQL…');
  try{
   const d=await api('/api/lab/servers/'+encodeURIComponent(id));
-  state.server=d.server;state.report=d;
+  state.server=d.server;state.report=d;$('export-owner-passport').disabled=false;
   const stats=d.external_calls_30d||{};
   $('owner-report').innerHTML='<h3>'+esc(d.server.name)+'</h3>'+
    '<p><span class="launch-badge">'+esc(d.server.status)+'</span> <span class="launch-badge">'+esc(d.server.visibility)+'</span> <span class="launch-badge">Revision '+esc(d.server.published_revision??'none')+'</span></p>'+
@@ -268,3 +268,13 @@ $('repair-apply').addEventListener('click',async()=>{
  }catch(error){repairMessage('Draft repair not applied: '+error.message+'; preview the current state again.');clearRepair();}
 });
 $('owner-server').addEventListener('change',clearRepair);
+
+$('export-owner-passport').addEventListener('click',async()=>{
+ if(!state.server)return;const button=$('export-owner-passport');button.disabled=true;
+ try{
+  const p=await api('/api/lab/servers/'+encodeURIComponent(state.server.id)+'/passport');
+  const url=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)+'\n'],{type:'application/json'}));
+  const a=document.createElement('a');a.href=url;a.download='foundry-owner-passport.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  reportStatus('Owner Integration Passport exported. It is not an independent host certification.');
+ }catch(e){reportStatus('Passport unavailable: '+e.message,true)}finally{button.disabled=!state.server}
+});

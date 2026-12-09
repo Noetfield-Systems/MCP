@@ -4,6 +4,7 @@ import {q,ownedServer} from './db.mjs';
 import {toolUrl} from './security.mjs';
 import {guardedManagedGet} from './oauth.mjs';
 import {classifyToolError} from './diagnostics.mjs';
+import {definitionHash,ownerPassport} from './owner-passport.mjs';
 
 // Foundry's owner-initiated checks are evidence of a specific upstream GET,
 // not independent MCP host compatibility or third-party certification.
@@ -101,6 +102,18 @@ export function verificationLabRouter({auth}){
       doctor:doctorReport(server,{errors:errors.rows,checks:checks.rows}),
       caveat:'Owner-initiated test receipts are not third-party host executions. Managed tool executions are not unique users or verified sales.'});
   });
+  router.get('/api/lab/servers/:id/passport',auth,async(req,res)=>{
+    const server=await owned(req,res);if(!server)return;
+    const [tools,checks,writes,source,bindings]=await Promise.all([
+      q('SELECT name,method,url,params,write_policy FROM tools WHERE server_id=$1 ORDER BY name',[server.id]),
+      q('SELECT DISTINCT ON (tool_name) id,tool_name,outcome,error_code,schema_hash,baseline_hash,drift,definition_hash,auth_binding,created_at FROM integration_test_receipts WHERE server_id=$1 ORDER BY tool_name,created_at DESC,id DESC',[server.id]),
+      q('SELECT DISTINCT ON (tool_name) tool_name,receipt_id,state,receipt,updated_at FROM managed_write_receipts WHERE server_id=$1 ORDER BY tool_name,updated_at DESC,receipt_id DESC',[server.id]),
+      q('SELECT baseline_signature,last_sha256,checked_at,drift_observations FROM openapi_spec_baselines WHERE server_id=$1 AND owner_id=$2',[server.id,req.user.id]),
+      q("SELECT EXISTS(SELECT 1 FROM server_oauth_bindings WHERE server_id=$1) AS oauth, EXISTS(SELECT 1 FROM server_upstream_keys WHERE server_id=$1) AS byok",[server.id])
+    ]);
+    const b=bindings.rows[0];res.setHeader('Cache-Control','no-store');
+    return res.json(ownerPassport(server,tools.rows,checks.rows,writes.rows,source.rows[0],b.oauth&&b.byok?'conflicting':b.oauth?'oauth':b.byok?'upstream_key':'none'));
+  });
   router.post('/api/lab/servers/:id/checks',auth,async(req,res)=>{
     const server=await owned(req,res);if(!server)return;
     const suite=req.body?.checks;
@@ -113,10 +126,12 @@ export function verificationLabRouter({auth}){
     for(const entry of suite){
       const {rows}=await q('SELECT id,name,params,url,method FROM tools WHERE id=$1 AND server_id=$2',[entry.tool_id,server.id]);
       if(!rows.length)return error(res,404,'TOOL_NOT_FOUND');
-      const tool=rows[0],started=Date.now();
+      const tool=rows[0],started=Date.now(),definition=definitionHash(tool);
       if(tool.method!=='GET')return error(res,400,'READONLY_TEST_REQUIRES_GET');
-      let outcome='passed',code=null,shape=null,fingerprint=null,baselineHash=null,drift=false;
+      let outcome='passed',code=null,shape=null,fingerprint=null,baselineHash=null,drift=false,authBinding=null;
       try{
+        const binding=(await q("SELECT EXISTS(SELECT 1 FROM server_oauth_bindings WHERE server_id=$1) AS oauth, EXISTS(SELECT 1 FROM server_upstream_keys WHERE server_id=$1) AS byok",[server.id])).rows[0];
+        authBinding=binding.oauth&&binding.byok?'conflicting':binding.oauth?'oauth':binding.byok?'upstream_key':'none';
         const target=toolUrl(tool,entry.args);
         const result=await guardedManagedGet(server,req.user,target);
         shape=reviewShape(result.body);fingerprint=sha(shape);
@@ -127,11 +142,11 @@ export function verificationLabRouter({auth}){
       }catch(e){outcome='failed';code=classifyToolError(e);}
       const duration=Math.max(0,Date.now()-started);
       const id=randomUUID();
-      await q('INSERT INTO integration_test_receipts(id,server_id,tool_id,tool_name,outcome,error_code,duration_ms,shape,schema_hash,baseline_hash,drift) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11)',
-        [id,server.id,tool.id,tool.name,outcome,code,duration,shape?JSON.stringify(shape):null,fingerprint,baselineHash,drift]);
+      await q('INSERT INTO integration_test_receipts(id,server_id,tool_id,tool_name,outcome,error_code,duration_ms,shape,schema_hash,baseline_hash,drift,definition_hash,auth_binding) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13)',
+        [id,server.id,tool.id,tool.name,outcome,code,duration,shape?JSON.stringify(shape):null,fingerprint,baselineHash,drift,definition,authBinding]);
       results.push({id,tool_id:tool.id,tool_name:tool.name,outcome,error_code:code,duration_ms:duration,
         contract_status:outcome==='failed'?'untested':drift?'changed':'matches_baseline',
-        baseline_hash:baselineHash,current_schema_hash:fingerprint,source:'owner_initiated_upstream_GET'});
+        baseline_hash:baselineHash,current_schema_hash:fingerprint,definition_sha256:definition,source:'owner_initiated_upstream_GET'});
     }
     res.setHeader('Cache-Control','no-store');
     return res.json({results,all_passed:results.every(r=>r.outcome==='passed'&&r.contract_status==='matches_baseline'),
