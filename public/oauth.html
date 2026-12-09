@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0b1121"><title>OAuth Connections — MCP Foundry</title>
-<meta name="description" content="Connect a GitHub account to a private MCP Foundry server through OAuth authorization-code PKCE, with encrypted server-side credentials."><link rel="stylesheet" href="/style.css?v=74"><link rel="stylesheet" href="/premium.css?v=74"><link rel="stylesheet" href="/expansion.css?v=74"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"><link rel="stylesheet" href="/ui-system.css?v=74"><link rel="stylesheet" href="/foundry-shell.css?v=16"><script src="/foundry-shell.js?v=16"></script></head>
+<meta name="description" content="Connect supported operator-configured upstream OAuth providers to private MCP servers using authorization-code PKCE and encrypted credentials."><link rel="stylesheet" href="/style.css?v=74"><link rel="stylesheet" href="/premium.css?v=74"><link rel="stylesheet" href="/expansion.css?v=74"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"><link rel="stylesheet" href="/ui-system.css?v=74"><link rel="stylesheet" href="/foundry-shell.css?v=16"><script src="/foundry-shell.js?v=16"></script></head>
 <body><a class="skip-link foundry-skip" href="#main">Skip to content</a><header class="nav foundry-nav">
  <a href="/" class="foundry-brand" aria-label="MCP Foundry home"><span class="foundry-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>MCP <b>Foundry</b></span></a>
  <nav aria-label="Primary navigation" id="primary-nav"><a href="/explore">Product</a><a href="/marketplace">Marketplace</a><a href="/solutions">Solutions</a><a href="/commerce">Business</a><a href="/developers">Developers</a><a href="/collaborate">Partners</a></nav>
@@ -37,7 +37,7 @@
  </form>
  <p class="status-readout" id="byok-feedback" role="status">Sign in to see available servers.</p>
  <button class="btn btn-outline btn-small" id="byok-revoke" type="button" disabled>Revoke stored upstream key</button>
- <p class="expansion-note">After saving, test one private tool and explicitly republish. Replacing or removing a key intentionally unpublishes its endpoint until retested. This does not enable OAuth, write operations or third-party customer access.</p>
+ <p class="expansion-note">After saving, test one private tool and explicitly republish. Replacing or removing a key intentionally unpublishes its endpoint until retested. An API key is distinct from OAuth. Managed writes require supported operation definitions, explicit scopes and verification policies; saving a key alone does not grant third-party access.</p>
 </section>
 </main><footer class="foundry-footer">
  <div class="foundry-footer-inner">
@@ -48,5 +48,5 @@
  <div><strong>SOLUTIONS</strong><a href="/solutions">For API businesses</a><a href="/web3">For Web3</a><a href="/#quickstart">Public API Quickstart</a><a href="/collaborate">Work with us</a></div>
  <div><strong>RESOURCES</strong><a href="/developers">Developer docs</a><a href="/team">Teams</a><a href="/oauth">OAuth</a><a href="/privacy">Privacy &amp; data</a></div>
  </div></div>
- <div class="foundry-footer-bottom"><span>© 2026 MCP Foundry · An independent Noetfield Systems Inc. product.</span><span><a href="https://github.com/Noetfield-Systems/MCP" target="_blank" rel="noopener noreferrer">GitHub</a> &nbsp;·&nbsp; <a href="https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Noetfield-Systems%2Fmcp-foundry/versions/0.1.0" target="_blank" rel="noopener noreferrer">MCP Registry</a></span></div>
+ <div class="foundry-footer-bottom"><span>© 2026 MCP Foundry · An independent Noetfield Systems Inc. product.</span><span><a href="https://github.com/Noetfield-Systems/MCP" target="_blank" rel="noopener noreferrer">GitHub</a> &nbsp;·&nbsp; <a href="https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Noetfield-Systems%2Fmcp-foundry/versions/0.2.0" target="_blank" rel="noopener noreferrer">MCP Registry</a></span></div>
 </footer><script type="module" src="/oauth.js?v=3"></script><script src="/site-shell.js?v=20261118-b" defer></script></body></html>
