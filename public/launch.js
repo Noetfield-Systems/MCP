@@ -104,7 +104,7 @@ $('engineer-source').addEventListener('submit',e=>{
   const fields=new FormData(e.target);
   const input={baseUrl:String(fields.get('baseUrl')).trim()},source=String(fields.get('spec_url')).trim(),doc=String(fields.get('document_text')).trim();
   if(source)input.spec_url=source;if(doc)input.document_text=doc;
-  engineer.plan=null;engineer.input=null;engineer.tested=null;
+  engineer.plan=null;engineer.input=null;engineer.tested=null;engineer.draft=null;engineer.tools=[];$('engineer-tests').replaceChildren();$('engineer-links').replaceChildren();
   $('engineer-tools').replaceChildren();
   eStatus('engineer-plan','Reading source specification…');
   const plan=await api('/api/openapi/plan',jsonBody(input));
