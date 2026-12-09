@@ -25,6 +25,11 @@ test('implementation enquiries persist request-contact consent separately from m
   assert.match(operator,/lead\.contact_consent===true/);
   assert.match(operator,/Marketing opt-in: no/);
 });
+test('privacy notice distinguishes paid fulfillment contact from enquiry and marketing consent',()=>{
+  const privacy=read('public/privacy.html');
+  assert.match(privacy,/transactional fulfillment record does not grant enquiry-contact or marketing consent/);
+  assert.match(privacy,/Foundry does not store card details/);
+});
 test('readiness assessment has real consented enquiry, not an invented purchase',()=>{
   const html=read('public/readiness.html');
   const script=read('public/readiness.js');
