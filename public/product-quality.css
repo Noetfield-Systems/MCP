@@ -123,3 +123,6 @@ html[data-foundry-theme] .pq-public .frontier-mast h1{font-weight:640!important;
 .pq-public .frontier-workbench .preview-top .right:has([data-health=offline]) i{background:#d5786c!important}
 .pq-public .pq-source-picker button{min-height:36px}.pq-public .frontier-terminal button{min-height:32px}
 @media(max-width:560px){.pq-public .pq-product-index{gap:4px;padding:10px}.pq-product-index .pq-index-label{width:100%;padding:3px 5px}.pq-product-index>a{padding:8px 7px;font-size:11px}.pq-public .frontier-nodes strong,.pq-public .frontier-core strong{font-size:10px}.pq-public .frontier-nodes small,.pq-public .frontier-core small{font-size:9px}.pq-public .frontier-workbench .tabline button{min-height:38px}.pq-public .frontier-workbench .codebox{font-size:11px!important}}
+
+/* Application SDK examples must stay within the documentation column at narrow widths. */
+#app-workflows{min-width:0;max-width:100%;overflow-wrap:anywhere}#app-workflows pre{max-width:100%;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}#app-workflows code{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}

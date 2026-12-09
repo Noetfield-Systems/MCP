@@ -380,6 +380,20 @@ try{
  const labViewport=await page.evaluate(()=>({screen:innerWidth,content:document.documentElement.scrollWidth}));
  assert.ok(labViewport.content<=labViewport.screen+3,'Lab mobile layout has no horizontal overflow: '+JSON.stringify(labViewport));
  await page.screenshot({path:'artifacts/foundry-lab-mobile.png',fullPage:true,animations:'disabled'});
+ // First Foundry Apps template: use the same disposable account and actual upstream.
+ const appsPage=await page.goto(base+'/apps',{waitUntil:'domcontentloaded',timeout:20000});assert.equal(appsPage.status(),200);
+ await page.locator('#apps-starter').waitFor({state:'visible'});await page.waitForFunction(()=>!document.querySelector('#apps-starter').disabled,undefined,{timeout:15000});
+ await page.locator('#apps-starter').click();await page.waitForFunction(()=>!document.querySelector('#apps-compose').disabled,undefined,{timeout:25000});
+ await page.locator('#apps-compose').click();await page.waitForFunction(()=>!document.querySelector('#apps-run').disabled,undefined,{timeout:25000});
+ await page.locator('#apps-country').fill('CA');await page.locator('#apps-run').click();
+ await page.waitForFunction(()=>document.querySelector('#apps-result-status').textContent.startsWith('succeeded')&&document.querySelector('#apps-country-result').textContent.includes('Canada'),undefined,{timeout:65000});
+ const appReceipt=JSON.parse(await page.locator('#apps-receipt').textContent());assert.equal(appReceipt.status,'succeeded');assert.equal(appReceipt.output.verified,true);
+ const actualCountry=JSON.parse(appReceipt.output.data.content[0].text)[1][0];assert.equal(actualCountry.iso2Code,'CA');assert.equal(actualCountry.name,'Canada');
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+3),'Apps mobile no overflow');
+ await page.reload({waitUntil:'domcontentloaded'});await page.waitForFunction(()=>document.querySelector('#apps-country-result').textContent.includes('Canada'),undefined,{timeout:25000});
+ assert.equal(JSON.parse(await page.locator('#apps-receipt').textContent()).id,appReceipt.id,'actual persisted receipt restored after reload');
+ await page.screenshot({path:'artifacts/foundry-apps-mobile.png',fullPage:true,animations:'disabled'});
+ console.log(JSON.stringify({classification:'REAL_BROWSER_FOUNDRY_APP_CONTROLLED_ACCOUNT',workflow_id:appReceipt.workflow_id,run_id:appReceipt.id,country:'CA',source_execution:true,persisted_readback:true,mobile:true,external_customer:false}));
  // Judge.me activation: test the actual account handoff without claiming merchant consent.
  await page.request.post(base+'/api/auth/logout',{data:{}});
  await page.goto(base+'/judgeme.html',{waitUntil:'domcontentloaded',timeout:20000});

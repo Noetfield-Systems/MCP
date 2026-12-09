@@ -14,7 +14,13 @@ The guided [Agent Launch Kit](/launch) reuses existing authenticated APIs for re
 
 # MCP FOUNDRY
 
-**Your API. Everywhere AI Works.** An independent commercial developer platform for building, hosting, testing, publishing, operating, and ultimately selling real Model Context Protocol integrations.
+**Make software agent-ready.** Foundry builds, connects, executes, verifies and maintains integrations for AI agents and applications within one platform.
+
+- [Foundry Integrations](https://mcp.noetfield.com/launch): guided source discovery, managed integration construction, remote MCP and evidence.
+- [Foundry Agents](https://mcp.noetfield.com/workspace-assets#agents): persistent agent configurations, Native AI and authorized sources.
+- [Foundry Apps](https://mcp.noetfield.com/apps): first guided country-intelligence application template and server-side workflow SDK. General-purpose application generation and named app-builder interoperability remain development objectives, not verified adoption.
+
+[Application workflow integration guide](https://mcp.noetfield.com/developers#app-workflows). All three surfaces use the existing Foundry account, Neon database, provider and workflow execution infrastructure. No separate application builder platform or partner agreement is implied.
 
 [Production application](https://mcp.noetfield.com) · [Public directory MCP](https://mcp.noetfield.com/mcp/foundry) · [Product strategy](docs/PRODUCT.md) · [Architecture](docs/ARCHITECTURE.md) · [Strategy V3: commercial and execution priorities](docs/STRATEGY-PRIORITIES-2026-11-18.md) · [legacy 100-initiative backlog](docs/GROWTH-AND-ROADMAP.md)
 

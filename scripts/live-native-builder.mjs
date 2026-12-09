@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
+import {workflowClient} from '../public/examples/foundry-workflow-client.mjs';
 import {Client,StreamableHTTPClientTransport} from '@modelcontextprotocol/client';
 
 const base=(process.env.FOUNDRY_BASE_URL||'https://mcp-foundry-web-production.up.railway.app').replace(/\/$/,'');
@@ -140,6 +141,23 @@ try{
     const stored=await fetch(base+'/api/workflows/runs/'+runId,{headers:{cookie},signal:AbortSignal.timeout(10000)});assert.equal(stored.status,200);
     const {run}=await stored.json();assert.equal(run.output.verified,true);assert.ok(Number.isInteger(Number(run.output.data.content[0].text))&&Number(run.output.data.content[0].text)>0);
     const readback=await privateClient.callTool({name:'max_hn_item',arguments:{}});assert.ok(Number.isInteger(Number(readback.content[0].text))&&Number(readback.content[0].text)>0);
+    // The same workflow is callable by an independently hosted server-side app.
+    // Preserve original webhook permissions: only opt-in triggers expose own run receipts.
+    const hook=await post('/api/workflows/'+externalWorkflow.id+'/triggers',{kind:'webhook',receipt_access:true});
+    const webhook=workflowClient({triggerId:hook.trigger.id,secret:hook.secret,request:(url,init)=>fetch(base+new URL(url).pathname,init)});
+    const eventId=randomUUID();
+    try{
+     assert.equal(hook.trigger.receipt_access,true);
+     const admitted=await webhook.invoke({test:'application-fixture'},eventId);
+     const replay=await webhook.invoke({test:'application-fixture'},eventId);assert.equal(replay.id,admitted.id);assert.equal(replay.replayed,true);
+     await assert.rejects(webhook.receipt(runId),e=>e.status===404);
+     let appRun;for(let i=0;i<40;i++){appRun=await webhook.receipt(admitted.id);if(appRun.status!=='running')break;await new Promise(r=>setTimeout(r,1500))}
+     assert.equal(appRun.status,'succeeded');assert.equal(appRun.output.verified,true);assert.ok(Number.isInteger(Number(appRun.output.data.content[0].text)));
+     const denied=await fetch(base+hook.webhook_path+'/runs/'+admitted.id,{signal:AbortSignal.timeout(10000)});assert.equal(denied.status,404);
+     await post('/api/workflows/'+externalWorkflow.id+'/triggers/'+hook.trigger.id,{},'DELETE');
+     await assert.rejects(webhook.receipt(admitted.id),e=>e.status===404);
+     console.log(JSON.stringify({classification:'REAL_SERVER_SIDE_APPLICATION_SDK_CONTROLLED_FIXTURE',workflow_id:externalWorkflow.id,run_id:admitted.id,authenticated_webhook:true,replayed:true,persisted_result:true,unrelated_run_denied:true,anonymous_denied:true,revocation:true,external_platform:false,external_customer:false}));
+    }finally{await post('/api/workflows/'+externalWorkflow.id+'/triggers/'+hook.trigger.id,{},'DELETE').catch(()=>{})}
     console.log(JSON.stringify({classification:'REAL_AUTHENTICATED_IMPORTED_MCP_CONTROLLED_ENDPOINT',source:remote.source,run_id:runId,remote_schema:true,workflow_execution:true,independent_sdk_readback:true,external_provider:false,external_customer:false}));
    }finally{await post('/api/external-mcp/'+remoteId,{},'DELETE')}
    const usage=result(await client.callTool({name:'get_server_usage',arguments:{server_id:server.id}})).usage;
