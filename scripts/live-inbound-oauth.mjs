@@ -37,8 +37,18 @@ try{
  const independent=await req('/api/servers/'+record.id,'GET',undefined,false,true);assert.equal(independent.status,200);assert.equal((await independent.json()).server.id,record.id);
  const added=await client.callTool({name:'add_readonly_tool',arguments:{server_id:record.id,name:'max_hn_item',description:'Real Hacker News item maximum',url:'https://hacker-news.firebaseio.com/v0/maxitem.json',params:[]}});assert.ok(!added.isError);
  const pub=await client.callTool({name:'publish_server',arguments:{server_id:record.id,visibility:'private'}});assert.ok(!pub.isError);
- const owned=await client.callTool({name:'list_owned_read_tools',arguments:{}});assert.ok(owned.structuredContent.servers.some(s=>s.server_id===record.id));
- const read=await client.callTool({name:'invoke_owned_read_tool',arguments:{server_id:record.id,tool_name:'max_hn_item',arguments_json:'{}'}});assert.ok(!read.isError);assert.ok(Number(read.content[0].text)>0);
+ if(new URL(base).hostname==='mcp.noetfield.com'){
+  const names=(await client.listTools()).tools.map(t=>t.name);
+  assert.ok(names.includes('inspect_owned_server'));assert.ok(!names.includes('invoke_owned_read_tool'),'submitted directory contract must remain unchanged');
+  const inspected=await client.callTool({name:'inspect_owned_server',arguments:{server_id:record.id}});assert.ok(!inspected.isError);assert.equal(inspected.structuredContent.configuration.get_operations,1);
+  const keyResponse=await req('/api/keys','POST',{label:'Disposable native acceptance',scopes:['managed:invoke'],expires_in_seconds:3600},false,true);assert.equal(keyResponse.status,201);
+  const {secret}=await keyResponse.json();
+  const native=new Client({name:'canonical-managed-read-acceptance',version:'1.0.0'});
+  try{await native.connect(new StreamableHTTPClientTransport(new URL(base+'/mcp/'+slug),{requestInit:{headers:{Authorization:'Bearer '+secret}}}));const read=await native.callTool({name:'max_hn_item',arguments:{}});assert.ok(!read.isError);assert.ok(Number(read.content[0].text)>0);}finally{await native.close();}
+ }else{
+  const owned=await client.callTool({name:'list_owned_read_tools',arguments:{}});assert.ok(owned.structuredContent.servers.some(s=>s.server_id===record.id));
+  const read=await client.callTool({name:'invoke_owned_read_tool',arguments:{server_id:record.id,tool_name:'max_hn_item',arguments_json:'{}'}});assert.ok(!read.isError);assert.ok(Number(read.content[0].text)>0);
+ }
  const wrongResource=await fetch(base+'/mcp/foundry',{method:'POST',headers:{Authorization:'Bearer '+tokens.access_token,'content-type':'application/json',accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list',params:{}})});assert.equal(wrongResource.status,401);
  const refresh=await req('/oauth/token','POST',{grant_type:'refresh_token',client_id:clientId,resource,refresh_token:tokens.refresh_token},true);assert.equal(refresh.status,200);const next=await refresh.json();assert.ok(next.access_token&&next.refresh_token);
  await client.close();client=await connect(next.access_token);assert.equal((await identity(client)).account_id,owner.id);
