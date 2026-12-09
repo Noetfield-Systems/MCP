@@ -1,0 +1,25 @@
+name: Production scheduler execution acceptance
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/live-scheduler-acceptance.mjs"
+      - ".github/workflows/schedule-live-acceptance.yml"
+jobs:
+  scheduler:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact production source and execute a real scheduled workflow
+        env:
+          FOUNDRY_BASE_URL: https://mcp.noetfield.com
+        run: |
+          export FOUNDRY_EXPECTED_DEPLOY_SHA="$(git log -1 --format=%H -- src public package.json package-lock.json cloudflare-runtime.mjs)"
+          node scripts/live-scheduler-acceptance.mjs
