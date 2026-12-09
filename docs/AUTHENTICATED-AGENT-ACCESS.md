@@ -35,3 +35,17 @@ Use the authenticated endpoint /mcp/authorized (public /mcp/foundry and its exis
 
 ## Managed write contract
 Owner session POST /api/servers/:id/tools may explicitly register POST/PATCH with scalar body params, fixed same-origin HTTPS write and GET readback URLs, side_effect internal_write or external_write, idempotency required, readback_pointer and exactly one expected_arg or expected_value. No automatic write import or unrestricted URL/header/body forwarding. Private publication requires the existing encrypted, host-pinned upstream credential. Issue explicit managed:invoke plus managed:write:<server_uuid>:<tool_name> grants; legacy unrestricted and general managed keys cannot execute writes. Each operation requires request_id. Durable PostgreSQL claim prevents resending even after restart; changed payload conflicts. Unknown results are not retried automatically. Verified receipt requires successful upstream write and independent GET matching the configured expected value. No arbitrary DELETE or irreversible effects. Native Studio read-only tests cannot trigger writes. Original Foundry server read/edit/publish handlers support explicit per-record studio:server:<read|edit|publish>:<uuid> scoped upstream keys for the isolated external acceptance. Founder OS operations require a separate dedicated project-bound Commission F operator credential; no GitHub OIDC forwarding or Founder token is used.
+
+
+## Model API and account context
+
+The OpenAI-compatible BYOK model API is available at `https://mcp.noetfield.com/v1`. API keys must carry the explicit `model:invoke` scope. The Studio key presets are:
+
+- **Model API only** — `model:invoke`
+- **Developer access** — `builder:read`, `managed:invoke`, `model:invoke`; no `builder:write`
+
+The model API uses only provider credentials that the same account has connected in Foundry Chat. It does not accept arbitrary upstream URLs. See [Developer API](DEVELOPER-API.md) for model identifiers, request formats, streaming and usage reporting.
+
+The native Foundry MCP endpoint also exposes owner-scoped context tools under `builder:read`: `list_workspace_projects`, `search_workspace_knowledge`, `read_workspace_document`, and `get_workspace_context`.
+
+Under `managed:invoke`, the endpoint exposes `list_connected_mcp_sources`, `list_connected_mcp_tools`, and `invoke_connected_mcp_read_tool`. Only external tools explicitly selected as read-only are available, and their live contract is revalidated before invocation. The returned remote response is not independent outcome verification.
