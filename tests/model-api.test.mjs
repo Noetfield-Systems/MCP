@@ -103,3 +103,8 @@ test('Codex Responses route forwards only to OpenAI and records Responses usage'
   assert.ok(sql.some(x=>x.statement.includes('UPDATE model_api_usage')&&x.params[1]===3&&x.params[2]===4&&x.params[3]===7));
  }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });
+
+test('Responses API streaming usage is read from the completed response event',()=>{
+ const usage=extractSseUsage('event: response.completed\ndata: {"type":"response.completed","response":{"usage":{"input_tokens":3,"output_tokens":4,"total_tokens":7}}}\n','openai');
+ assert.deepEqual(usage,{prompt_tokens:3,completion_tokens:4,total_tokens:7,reported_cost_usd:null});
+});
