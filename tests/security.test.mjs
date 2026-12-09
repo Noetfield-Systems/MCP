@@ -103,3 +103,12 @@ test('commerce discovery and registration retain finite independent quotas witho
  for(const path of ['/api/agent-commerce/checkout','/api/auth/register/other','/api/servers'])assert.equal(call(path,'POST'),429);
  assert.equal(call('/api/agent-commerce','POST'),429);assert.equal(call('/api/auth/register','GET'),429);
 });
+
+test('public llms discovery document uses a bounded page budget separate from API operations',()=>{
+ const middleware=throttle({now:()=>1000,publicFiles:new Map([['/llms.txt','page']])});
+ const call=(path,method='GET')=>{let status=200;const res={setHeader(){},status(n){status=n;return this},json(){return this}};middleware({path,method,ip:'203.0.113.7'},res,()=>{});return status};
+ for(let i=0;i<360;i++)assert.equal(call('/llms.txt'),200);
+ assert.equal(call('/llms.txt'),429);
+ for(let i=0;i<180;i++)assert.equal(call('/api/servers'),200);
+ assert.equal(call('/api/servers'),429);
+});
