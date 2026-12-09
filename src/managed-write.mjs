@@ -22,11 +22,13 @@ export function verifyResendReceipt(readBody,expected,body){
 }
 export function writeDefinition(tool){
  const p=tool.write_policy,params=tool.params;
- if(!['POST','PATCH'].includes(tool.method)||!p||!['internal_write','external_write'].includes(p.side_effect)||p.idempotency!=='required'||!pointerOk(p.readback_pointer)||!Array.isArray(params)||params.length>18)throw Error('INVALID_WRITE_POLICY');
+ if(!['POST','PUT','PATCH','DELETE'].includes(tool.method)||!p||!['internal_write','external_write'].includes(p.side_effect)||p.idempotency!=='required'||!pointerOk(p.readback_pointer)||!Array.isArray(params)||params.length>18)throw Error('INVALID_WRITE_POLICY');
  const resend=p.readback_mode==='resend_email';
  if(resend&&(tool.method!=='POST'||tool.url!==RESEND_SEND_URL||p.readback_url!==RESEND_SEND_URL||p.readback_pointer!=='/subject'||p.expected_arg!=='subject'||p.side_effect!=='external_write'||params.length!==4||!resendParams.every(n=>params.some(x=>x.name===n&&x.type==='string'&&x.required))))throw Error('INVALID_RESEND_WRITE_POLICY');
  const target=validatedTarget(tool.url),read=validatedTarget(p.readback_url);
  const resourceMode=resourceWriteMode(tool,target,read);
+ // A DELETE must have an independent positive state readback, not a read of the deleted resource.
+ if(tool.method==='DELETE'&&target.href===read.href)throw Error('DELETE_REQUIRES_DISTINCT_READBACK');
  if(target.hostname!==read.hostname||target.search||(!resourceMode&&read.search)||/%7b|%7d/i.test(target.pathname+read.pathname))throw Error('WRITE_TARGET_AND_READBACK_MUST_BE_FIXED_SAME_HOST');
  const names=new Set();
  for(const x of params){
