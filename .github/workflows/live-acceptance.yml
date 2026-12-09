@@ -117,6 +117,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v4
       - name: Verify existing production deployment, exact source SHA and health
         run: |
           expected_sha="$(git log -1 --format=%H -- src)"
@@ -124,7 +125,7 @@ jobs:
           for attempt in $(seq 1 18); do
             if curl -fsS --max-time 10 -H 'Cache-Control: no-cache' https://mcp.noetfield.com/healthz -o runtime-health.json &&
                curl -fsS --max-time 10 -H 'Cache-Control: no-cache' https://mcp.noetfield.com/api/status -o runtime-status.json; then
-              if node -e 'const fs=require("fs");const h=JSON.parse(fs.readFileSync("runtime-health.json"));const s=JSON.parse(fs.readFileSync("runtime-status.json"));process.exit(h.ok===true && s.deployment.git_sha===process.env.EXPECTED_SHA ? 0 : 1)' EXPECTED_SHA="$expected_sha"; then
+              if EXPECTED_SHA="$expected_sha" node -e 'const fs=require("fs");const h=JSON.parse(fs.readFileSync("runtime-health.json"));const s=JSON.parse(fs.readFileSync("runtime-status.json"));process.exit(h.ok===true && s.deployment.git_sha===process.env.EXPECTED_SHA ? 0 : 1)'; then
                 echo "EXISTING_PRODUCTION_RUNTIME_HEALTH_AND_EXACT_SOURCE_SHA_PASS"
                 exit 0
               fi
