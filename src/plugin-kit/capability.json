@@ -5,10 +5,10 @@
     "id": "mcp-foundry",
     "name": "MCP Foundry",
     "version": "0.1.0",
-    "homepage": "https://mcp-foundry-web-production.up.railway.app/",
-    "connect": "https://mcp-foundry-web-production.up.railway.app/agent-kit/connect.html",
-    "privacy": "https://mcp-foundry-web-production.up.railway.app/privacy",
-    "support": "https://mcp-foundry-web-production.up.railway.app/developers"
+    "homepage": "https://mcp.noetfield.com/",
+    "connect": "https://mcp.noetfield.com/agent-kit/connect.html",
+    "privacy": "https://mcp.noetfield.com/privacy",
+    "support": "https://mcp.noetfield.com/developers"
   },
   "source": {
     "repository": "https://github.com/Noetfield-Systems/MCP",
@@ -23,13 +23,13 @@
     ]
   },
   "mcp": {
-    "url": "https://mcp-foundry-web-production.up.railway.app/mcp/foundry",
+    "url": "https://mcp.noetfield.com/mcp/foundry",
     "transport": "streamable-http",
     "authentication": {
       "public": "none",
       "private": "bearer_api_key",
-      "issue": "https://mcp-foundry-web-production.up.railway.app/#studio",
-      "revoke": "https://mcp-foundry-web-production.up.railway.app/#studio",
+      "issue": "https://mcp.noetfield.com/#studio",
+      "revoke": "https://mcp.noetfield.com/#studio",
       "scope_model": "Scoped bearer API key; builder:read for inventory, managed:invoke for managed servers; expiry and revocation enforced. Legacy keys are broader.",
       "required_scope": "builder:read",
       "expires_in_seconds": 604800

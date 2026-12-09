@@ -57,16 +57,34 @@ async function saveConnection(id,tokens){
  [id,encryptToken(tokens.access_token,id),tokens.refresh_token?encryptToken(tokens.refresh_token,id):null,
  String(tokens.scope||'').slice(0,250),expires]);
 }
+export function refreshedConnectionFields(tokens,current,ownerId,now=Date.now()){
+ const seconds=Number(tokens.expires_in);
+ if(tokens.expires_in!=null&&(!Number.isFinite(seconds)||seconds<=0))throw Error('OAUTH_INVALID_EXPIRY');
+ return [encryptToken(tokens.access_token,ownerId),
+  tokens.refresh_token?encryptToken(tokens.refresh_token,ownerId):current.refresh_cipher,
+  String(tokens.scope??current.scopes??'').slice(0,250),
+  tokens.expires_in==null?null:new Date(now+seconds*1000)];
+}
 export async function githubAccessToken(ownerId){
- const {rows}=await q("SELECT access_cipher,refresh_cipher,expires_at FROM oauth_connections WHERE account_id=$1 AND provider='github'",[ownerId]);
+ const {rows}=await q("SELECT access_cipher,expires_at FROM oauth_connections WHERE account_id=$1 AND provider='github'",[ownerId]);
  if(!rows.length)throw Error('GITHUB_CONNECTION_REQUIRED');
- const c=rows[0];
- if(!c.expires_at||new Date(c.expires_at).getTime()>Date.now()+60000)return decryptToken(c.access_cipher,ownerId);
- if(!c.refresh_cipher)throw Error('GITHUB_RECONNECT_REQUIRED');
- const currentRefresh=decryptToken(c.refresh_cipher,ownerId);
- const data=await exchangeGithub({grant_type:'refresh_token',refresh_token:currentRefresh});
- await saveConnection(ownerId,data);
- return data.access_token;
+ if(!rows[0].expires_at||new Date(rows[0].expires_at).getTime()>Date.now()+60000)return decryptToken(rows[0].access_cipher,ownerId);
+ // Serialize refresh across instances so a rotated refresh token is never used twice.
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN');
+  const locked=await client.query("SELECT access_cipher,refresh_cipher,scopes,expires_at FROM oauth_connections WHERE account_id=$1 AND provider='github' FOR UPDATE",[ownerId]);
+  const current=locked.rows[0];
+  if(!current)throw Error('GITHUB_CONNECTION_REQUIRED');
+  if(!current.expires_at||new Date(current.expires_at).getTime()>Date.now()+60000){
+   const access=decryptToken(current.access_cipher,ownerId);
+   await client.query('COMMIT');return access;
+  }
+  if(!current.refresh_cipher)throw Error('GITHUB_RECONNECT_REQUIRED');
+  const data=await exchangeGithub({grant_type:'refresh_token',refresh_token:decryptToken(current.refresh_cipher,ownerId)});
+  await client.query("UPDATE oauth_connections SET access_cipher=$2,refresh_cipher=$3,scopes=$4,expires_at=$5,updated_at=now() WHERE account_id=$1 AND provider='github'",[ownerId,...refreshedConnectionFields(data,current,ownerId)]);
+  await client.query('COMMIT');return data.access_token;
+ }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
 }
 export async function guardedManagedGet(server,principal,target){
  const {rows}=await q('SELECT provider FROM server_oauth_bindings WHERE server_id=$1',[server.id]);

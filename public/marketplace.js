@@ -96,7 +96,7 @@ async function loadCatalogSections(){
  // Independent requests: slow or unavailable public API starters must not prevent provider discovery.
  await Promise.allSettled([
   (async()=>{const temp=document.createElement('div');await loadCurated(temp);starters.append(...temp.childNodes);root.append(starters);filterCurated()})(),
-  (async()=>{await loadProviderCatalog(providers);root.append(providers);filterCurated()})()
+  (async()=>{if(!$('#provider-catalog-server')){await loadProviderCatalog(providers);root.append(providers);filterCurated()}})()
  ]);
  status.remove();root.setAttribute('aria-busy','false');
  updateTopics(new URLSearchParams(location.search).get('topic'));filterCurated();

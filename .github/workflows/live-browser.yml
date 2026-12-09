@@ -39,6 +39,7 @@ jobs:
           done
           exit 1
       - name: Real browser external acceptance after canonical deployment convergence
+        if: always()
         env:
           FOUNDRY_BASE_URL: https://mcp.noetfield.com
         run: |
