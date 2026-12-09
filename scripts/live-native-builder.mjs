@@ -23,6 +23,7 @@ async function safeFetch(input,init){
 const suffix=randomUUID().slice(0,12).toLowerCase();
 const email='conformance-'+suffix+'@foundry.invalid';
 const password='Conformance!'+randomUUID();
+const expectedDeploySha=process.env.FOUNDRY_EXPECTED_DEPLOY_SHA||process.env.GITHUB_SHA||null;
 let cookie='',created=false;
 const post=async(path,body,method='POST')=>{
  const response=await safeFetch(base+path,{
@@ -46,6 +47,10 @@ const makeClient=async(path,secret)=>{
  return client;
 };
 try{
+ const releaseResponse=await safeFetch(base+'/api/status',{headers:{'Cache-Control':'no-cache'},signal:AbortSignal.timeout(10000)});
+ assert.equal(releaseResponse.status,200,'production release status available');
+ const deployedRelease=(await releaseResponse.json()).deployment?.git_sha;
+ if(expectedDeploySha)assert.equal(deployedRelease,expectedDeploySha,'production has not converged to the latest deployable source commit');
  const templatesResponse=await safeFetch(base+'/api/templates',{signal:AbortSignal.timeout(10000)});
  assert.equal(templatesResponse.status,200);
  const templateList=await templatesResponse.json();
