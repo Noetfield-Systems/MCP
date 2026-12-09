@@ -10,19 +10,30 @@ import {authError} from './identity.js';const $=id=>document.getElementById(id);
  }
  if(!me.account?.email){status.textContent='Unable to check your account. Refresh to retry.';return}
  status.textContent=me.account.email;content.hidden=false;
- const [methods,config]=await Promise.allSettled([api('/api/auth/identities'),api('/api/auth/providers')]);
- if(methods.status==='fulfilled'){
-  const m=methods.value;$('identity-list').textContent=[...(m.has_password?['Email and password']:[]),...m.providers.map(p=>p==='google'?'Google':'GitHub')].join(' · ');
-  $('set-password').hidden=m.has_password;
-  if(config.status==='fulfilled')for(const p of ['google','github'])$('link-'+p).hidden=!config.value[p]||m.providers.includes(p);
- }else{$('identity-list').textContent='Sign-in methods unavailable. Refresh to retry.'}
- if(config.status==='rejected'||methods.status==='rejected')errors.textContent='Some account settings could not be loaded. Your account remains signed in.';
+ await securityMethods();
+
 }
-for(const p of ['google','github'])$('link-'+p).onclick=async()=>{try{const d=await api('/api/auth/social/'+p+'/link','POST',{});location.assign(d.authorize_url)}catch(e){$('identity-error').textContent=authError(e.message)}};$('set-password').onsubmit=async e=>{e.preventDefault();try{await api('/api/auth/set-initial-password','POST',{password:$('backup-password').value});e.target.reset();await load()}catch(e){$('identity-error').textContent=authError(e.message)}};$('logout').onclick=async()=>{await api('/api/auth/logout','POST',{});location.assign('/#studio')};load();
-import {identityApi,passkeySupported,enrollPasskey,requestEmail} from './identity.js';
-async function securityMethods(){try{const [config,methods,list]=await Promise.all([identityApi('/api/auth/providers'),identityApi('/api/auth/identities'),identityApi('/api/auth/passkeys')]);$('email-verification-status').textContent=methods.email_verified?'Verified':'Not verified';$('verify-email').hidden=methods.email_verified||!config.email;$('account-passkey-section').hidden=!config.passkey;$('enroll-passkey').disabled=!passkeySupported();const target=$('passkey-list');target.replaceChildren();for(const item of list.passkeys){const row=document.createElement('div');row.className='identity-passkey-row';const label=document.createElement('span');label.textContent=item.label;const detail=document.createElement('small');detail.textContent='Added '+new Date(item.created_at).toLocaleDateString();label.append(detail);const button=document.createElement('button');button.type='button';button.textContent='Remove';button.onclick=async()=>{if(!confirm('Remove this passkey?'))return;try{await identityApi('/api/auth/passkeys/'+encodeURIComponent(item.credential_id),'DELETE');await securityMethods()}catch(e){$('identity-error').textContent=authError(e.message)}};row.append(label,button);target.append(row)}if(!list.passkeys.length)target.textContent='No passkeys added yet.'}catch{}}
-$('enroll-passkey').onclick=async()=>{const b=$('enroll-passkey');b.disabled=true;try{await enrollPasskey();$('identity-error').textContent='Passkey added.';await securityMethods()}catch(e){$('identity-error').textContent=e.name==='NotAllowedError'?'Passkey setup cancelled.':authError(e.message)}finally{b.disabled=false}};
-$('verify-email').onclick=async()=>{try{await requestEmail('verify');$('identity-error').textContent='Check your email in this browser.'}catch(e){$('identity-error').textContent=authError(e.message)}};securityMethods();
+for(const p of ['google','github'])$('link-'+p).onclick=async()=>{try{const d=await api('/api/auth/social/'+p+'/link','POST',{});location.assign(d.authorize_url)}catch(e){$('identity-error').textContent=authError(e.message)}};$('set-password').onsubmit=async e=>{e.preventDefault();try{await api('/api/auth/set-initial-password','POST',{password:$('backup-password').value});e.target.reset();await load()}catch(e){$('identity-error').textContent=authError(e.message)}};$('logout').onclick=async()=>{await api('/api/auth/logout','POST',{});location.assign('/#studio')};
+import {passkeySupported,enrollPasskey,requestEmail} from './identity.js';
+async function loadPasskeys(){
+ const target=$('passkey-list');
+ try{
+  const list=await api('/api/auth/passkeys');target.replaceChildren();
+  for(const item of list.passkeys){const row=document.createElement('div');row.className='identity-passkey-row';const label=document.createElement('span');label.textContent=item.label;const detail=document.createElement('small');detail.textContent='Added '+new Date(item.created_at).toLocaleDateString();label.append(detail);const button=document.createElement('button');button.type='button';button.textContent='Remove';button.onclick=async()=>{if(!confirm('Remove this passkey?'))return;try{await api('/api/auth/passkeys/'+encodeURIComponent(item.credential_id),'DELETE');await loadPasskeys()}catch(e){$('identity-error').textContent=authError(e.message)}};row.append(label,button);target.append(row)}
+  if(!list.passkeys.length)target.textContent='No passkeys added yet.';
+  return true;
+ }catch(e){target.textContent='Unable to load passkeys. Refresh to retry.';return false}
+}
+async function securityMethods(){
+ const [config,methods]=await Promise.allSettled([api('/api/auth/providers'),api('/api/auth/identities')]);
+ if(methods.status==='fulfilled'){const m=methods.value;$('identity-list').textContent=[...(m.has_password?['Email and password']:[]),...m.providers.map(p=>p==='google'?'Google':'GitHub')].join(' · ');$('set-password').hidden=m.has_password;$('email-verification-status').textContent=m.email_verified?'Verified':'Not verified';$('verify-email').hidden=m.email_verified||config.status!=='fulfilled'||!config.value.email;if(config.status==='fulfilled')for(const p of ['google','github'])$('link-'+p).hidden=!config.value[p]||m.providers.includes(p)}
+ else{$('identity-list').textContent='Sign-in methods unavailable. Refresh to retry.'}
+ if(config.status==='fulfilled'&&config.value.passkey){$('account-passkey-section').hidden=false;$('enroll-passkey').disabled=!passkeySupported();await loadPasskeys()}
+ else if(config.status==='rejected'){$('identity-error').textContent='Some account settings could not be loaded. Refresh to retry.'}
+}
+
+$('enroll-passkey').onclick=async()=>{const b=$('enroll-passkey');b.disabled=true;try{await enrollPasskey();$('identity-error').textContent=await loadPasskeys()?'Passkey added.':'Passkey added; list unavailable. Refresh to see it.'}catch(e){$('identity-error').textContent=e.name==='NotAllowedError'?'Passkey setup cancelled.':authError(e.message)}finally{b.disabled=false}};
+$('verify-email').onclick=async()=>{try{await requestEmail('verify');$('identity-error').textContent='Check your email in this browser.'}catch(e){$('identity-error').textContent=authError(e.message)}};
 
 async function loadCustomerOrders(){
  const target=$('customer-orders-list'),status=$('customer-orders-status');target.replaceChildren();
@@ -45,4 +56,4 @@ async function loadCustomerOrders(){
   }
  }catch(e){status.textContent=e.message==='VERIFIED_EMAIL_REQUIRED'?'Verify your checkout email above to view orders.':e.message==='LOGIN_REQUIRED'||e.message==='SESSION_EXPIRED'?'Sign in to view orders.':'Unable to load orders. Please refresh or contact support.'}
 }
-loadCustomerOrders();
+load().then(()=>{if(!$('account-content').hidden)return loadCustomerOrders()});
