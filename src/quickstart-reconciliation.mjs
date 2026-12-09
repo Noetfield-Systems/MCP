@@ -11,7 +11,7 @@ export async function reconcileQuickstart(stripe,{now=Date.now()}={}){
   for(let i=0;i<5;i++){
    const page=await stripe.paymentLinks.list({limit:100,...(cursor?{starting_after:cursor}:{})});
    if(!Array.isArray(page.data)||typeof page.has_more!=='boolean')return empty('INVALID_LINK_RESPONSE');
-   const matches=page.data.filter(x=>x.url===offer.purchase.url&&x.livemode===true&&/^plink_[A-Za-z0-9]+$/.test(x.id));
+   const matches=page.data.filter(x=>x.id===offer.purchase.payment_link_id&&x.url===offer.purchase.url&&x.livemode===true&&/^plink_[A-Za-z0-9]+$/.test(x.id));
    if(matches.length>1)return empty('AMBIGUOUS_LINK');
    if(matches.length){link=matches[0];break;}
    if(!page.has_more)return empty('LINK_NOT_FOUND_IN_MERCHANT');
