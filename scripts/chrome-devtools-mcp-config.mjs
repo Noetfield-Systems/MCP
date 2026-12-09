@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import {pathToFileURL} from 'node:url';
 
-export const CHROME_DEVTOOLS_MCP_VERSION = '1.15.0';
+export const CHROME_DEVTOOLS_MCP_VERSION = '1.16.0';
 
 export function normalizeLoopbackBrowserUrl(value) {
   let url;
@@ -25,7 +25,8 @@ export function buildChromeDevToolsConfig({mode = 'auto-connect', browserUrl} = 
   } else {
     throw new Error('INVALID_CONNECTION_MODE');
   }
-  args.push('--redact-network-headers', '--no-usage-statistics', '--no-performance-crux');
+  args.push('--devtools-comments', '--redact-network-headers',
+    '--no-usage-statistics', '--no-performance-crux');
   return {
     mcpServers: {
       'chrome-devtools': {

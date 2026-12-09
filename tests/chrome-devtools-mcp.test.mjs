@@ -7,17 +7,20 @@ import {
   normalizeLoopbackBrowserUrl
 } from '../scripts/chrome-devtools-mcp-config.mjs';
 
-test('auto-connect pack pins the official server and preserves Chrome consent', () => {
+test('pins the current upstream release and enables its DevTools comments capability', () => {
+  assert.equal(CHROME_DEVTOOLS_MCP_VERSION, '1.16.0');
   const config = buildChromeDevToolsConfig();
   const server = config.mcpServers['chrome-devtools'];
   assert.equal(server.command, 'npx');
   assert.equal(server.args[0], '--yes');
-  assert.equal(server.args[1], `chrome-devtools-mcp@${CHROME_DEVTOOLS_MCP_VERSION}`);
+  assert.equal(server.args[1], 'chrome-devtools-mcp@1.16.0');
   assert.ok(server.args.includes('--autoConnect'));
+  assert.ok(server.args.includes('--devtools-comments'));
   assert.ok(server.args.includes('--redact-network-headers'));
   assert.ok(server.args.includes('--no-usage-statistics'));
   assert.ok(server.args.includes('--no-performance-crux'));
   assert.equal(server.args.includes('--headless'), false);
+  assert.equal(server.args.includes('--experimental-devtools'), false);
 });
 
 test('manual connection accepts only a loopback browser endpoint', () => {
