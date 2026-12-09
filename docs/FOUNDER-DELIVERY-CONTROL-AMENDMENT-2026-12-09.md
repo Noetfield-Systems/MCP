@@ -8,7 +8,7 @@
 
 2. **P1 — Finish bounded release and runtime acceptance.** Complete the VeridCode Engine and PLUGIN external-host prerequisites, then reconcile the single canonical Foundry Developer API candidate (#266), deploy it through the existing release path, and test it with real provider/client operations. Keep this separate from the Quickstart sales lane.
 
-3. **P1 — Existing CF349 Cloudflare runtime cutover.** Prepare and execute only within the existing [Founder OS issue #838](https://github.com/Noetfield-Systems/sina_founder_os/issues/838) / CF349 workstream. Do not open a duplicate migration program or create a second production database. The application runtime remains on Railway today; the canonical Cloudflare runtime marker has not been observed. Keep Railway serving production until the existing Cloudflare target is bound, independently verified, and safely cut over.
+3. **P1 — Existing CF349 Cloudflare runtime cutover (runbook only for now).** Keep the target architecture and the existing [Founder OS issue #838](https://github.com/Noetfield-Systems/sina_founder_os/issues/838) / CF349 workstream. Until (a) #266 is merged/deployed and its real provider call plus persisted usage readback are accepted, and (b) the VeridCode Engine is healthy with its live acceptance complete, do **not** execute the Cloudflare runtime deployment, bind production credentials, change DNS, or cut over ingress. Only maintain the runbook and existing design evidence. Keep the commercial Quickstart lane protected. After both entry conditions are green, continue the same CF349 workstream; do not open a duplicate migration program or create a second production database. Railway remains canonical in the meantime.
 
 4. **P2 / demand-led — Remaining distribution and subscription expansion.** Preserve the existing release artifacts and Stripe product/price identity. Do not invent a version synchronization, new product, new Price, or paid capability before the corresponding host/customer demand and acceptance are proven.
 
@@ -76,7 +76,7 @@ Target ownership:
 6. **Zero-downtime cutover and rollback:** keep Railway serving the canonical hostname until all prior gates pass; lower DNS TTL and prepare a reversible route rollback. Switch ingress once, confirm the Cloudflare runtime marker and exact SHA, repeat public/authenticated probes, and retain Railway as rollback only for the agreed observation window. Retire old compute only after traffic, recovery and cost evidence support it.
 7. **Streaming and workload economics:** measure real Streamable HTTP/SSE duration, connection behavior, client disconnect/cancellation, backpressure, payload bounds, cold-start/latency and per-verified-call cost on Workers/Containers. Select Worker vs Container placement from observed behavior and total cost—not a blanket assumption that every streaming workload is cheaper on Workers.
 
-Current state: Cloudflare runtime marker absent on the latest inspected production acceptance; Railway remains canonical runtime. The target DB is already Neon. No DNS cutover or Cloudflare production deployment is claimed by this amendment.
+Current state: Cloudflare runtime marker absent on the latest inspected production acceptance; Railway remains canonical runtime. The target DB is already Neon. This is a runbook-only P1 until #266 production provider/usage acceptance and VeridCode Engine live readiness both pass. No production binding, DNS cutover, or Cloudflare production deployment is claimed by this amendment.
 
 ## 7. Reporting contract
 
