@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Foundry — engineering integrations, agents and agent-native applications",
+  "description": "Integration engineering for AI agents: build, migrate, repair, optimize and verify MCP/API integrations.",
   "engines": {
     "node": ">=22"
   },
@@ -34,5 +34,21 @@
   "devDependencies": {
     "vite": "^7.2.2",
     "vite-plugin-singlefile": "^2.3.0"
-  }
+  },
+  "homepage": "https://mcp.noetfield.com",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Noetfield-Systems/MCP"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "ai-agents",
+    "api-integration",
+    "integration-engineering",
+    "openapi",
+    "streamable-http",
+    "oauth",
+    "workflows"
+  ]
 }
