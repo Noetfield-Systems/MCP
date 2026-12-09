@@ -5,7 +5,7 @@ import {randomUUID} from 'node:crypto';
 import {mkdir} from 'node:fs/promises';
 import {chromium} from 'playwright';
 
-const base=(process.env.FOUNDRY_BASE_URL||'https://mcp-foundry-web-production.up.railway.app').replace(/\/$/,'');
+const base=(process.env.FOUNDRY_BASE_URL||'https://mcp.noetfield.com').replace(/\/$/,'');
 const suffix=randomUUID().slice(0,12),email='conformance-browser-'+suffix+'@foundry.invalid';
 const password='Foundry-E2E!'+randomUUID();
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
@@ -16,6 +16,21 @@ const errors=[];
 const operationTimes=[];const wait=ms=>new Promise(r=>setTimeout(r,ms));
 context.on('request',r=>{try{const u=new URL(r.url());if(u.origin===new URL(base).origin&&!(/^\/[a-z0-9_-]+\.(?:css|js|mjs|ico|png|svg|webp|woff2)$/i.test(u.pathname)&&['GET','HEAD'].includes(r.method())))operationTimes.push(Date.now())}catch{}});
 async function reserveOperationWindow(){const recent=operationTimes.filter(t=>t>Date.now()-60000);if(recent.length>=110){const delay=Math.max(0,recent[0]+60050-Date.now());if(delay){console.log('BROWSER_QA_OPERATION_BUDGET_COOLDOWN_MS '+delay);await wait(delay)}}}
+// This endpoint is read-only. Honor Retry-After rather than treating shared-runner
+// rate limiting as a product regression or retrying a non-idempotent write.
+async function postReadOnlyWithRateLimitRetry(url,data){
+ let response;
+ for(let attempt=0;attempt<4;attempt++){
+  await reserveOperationWindow();
+  response=await page.request.post(url,{data});
+  if(response.status()!==429||attempt===3)return response;
+  const seconds=Number(response.headers()['retry-after']||0);
+  const delay=Math.max(1000,Math.min(60000,seconds>0?seconds*1000:5000*(attempt+1)));
+  console.log('READ_ONLY_COMMERCE_RETRY_AFTER_MS '+delay);
+  await wait(delay);
+ }
+ return response;
+}
 page.on('pageerror',error=>errors.push(error.message));
 page.on('response',response=>{if(response.url().endsWith('/api/auth/register')&&response.status()===201)registered=true;});
 async function click(selector){await page.locator(selector).click({timeout:15000});}
@@ -178,7 +193,7 @@ try{
   assert.equal(option.price_minor,price);
   assert.equal(option.purchase.url,url);
   assert.ok(commerceDiscovery.includes(url),'public discovery includes checkout handoff');
-  const response=await page.request.post(commerceBase+'/api/agent-commerce/recommend',{data:{commerce_problem:problem,currency}});
+  const response=await postReadOnlyWithRateLimitRetry(commerceBase+'/api/agent-commerce/recommend',{commerce_problem:problem,currency});
   assert.equal(response.status(),200);
   const result=await response.json();
   assert.equal(result.route,id);assert.equal(result.selected_currency,currency);
