@@ -24,3 +24,10 @@ test('remote source enforces owner, selected schema, drift and revocation and is
  row={...row,tools:[{...catalog[0],contract:'different'}]};await assert.rejects(connect(owner,source),/EXTERNAL_CONTRACT_CHANGED/);
  row=null;await assert.rejects(adapter.run('get_record',{id:'x'}),/EXTERNAL_SOURCE_NOT_FOUND/);await adapter.close();assert.equal(calls,1);assert.ok(closed>=3);
 });
+
+test('official SDK root dialect metadata and empty object schemas are accepted without discarding constraints',()=>{
+ const [t]=externalCatalog([{...read,inputSchema:{$schema:'https://json-schema.org/draft/2020-12/schema',type:'object',additionalProperties:false}}]);
+ assert.deepEqual(t.inputSchema.required,[]);assert.equal(t.inputSchema.type,'object');
+ assert.equal(externalCatalog([{...read,inputSchema:{$schema:'https://example.com/untrusted',type:'object',properties:{}}}]).length,0);
+ assert.equal(externalCatalog([{...read,inputSchema:{$schema:'https://json-schema.org/draft/2020-12/schema',type:'object',properties:{id:{type:'string',pattern:'must-not-drop'}}}}]).length,0);
+});
