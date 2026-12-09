@@ -30,6 +30,8 @@ const absent=(items,labelOf,id)=>{
  assert.ok(!items.some(x=>id(x)===serverSlug),labelOf+' must exclude reserved-domain fixture '+serverSlug);
 };
 try{
+ const release=await ok('/api/status');
+ if(process.env.GITHUB_SHA)assert.equal(release.deployment.git_sha,process.env.GITHUB_SHA,'directory acceptance requires the exact production commit');
  const signup=await api('/api/auth/register',{method:'POST',body:{email,password}});
  assert.equal(signup.status,201,'disposable fixture account registered');
  registered=true;
