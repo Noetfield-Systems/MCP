@@ -1,6 +1,8 @@
 import {parseDocument} from 'yaml';
 import {safeGet, specTools, validatedTarget} from './security.mjs';
 
+import {bodyParams,resolveLocalObject} from './managed-json-schema.mjs';
+
 const MAX_BYTES=262144;
 
 export function parseOpenapi(raw) {
@@ -64,21 +66,21 @@ export function openapiWriteCandidates(doc,baseUrl){
     for(const method of ['POST','PUT','PATCH','DELETE']){
       const op=methods?.[method.toLowerCase()];
       if(!op||typeof op!=='object'||op.$ref)continue;
-      // The current managed executor supports fixed URLs and flat primitive bodies only.
-      const declared=[...(Array.isArray(methods.parameters)?methods.parameters:[]),...(Array.isArray(op.parameters)?op.parameters:[])];
-      if(declared.some(p=>!p||p.in!=='body')||declared.filter(p=>p?.in==='body').length>1)continue;
-      const swaggerBody=declared.find(p=>p.in==='body');
-      const schema=doc.swagger==='2.0'?swaggerBody?.schema:op.requestBody?.content?.['application/json']?.schema;
-      if(op.requestBody&&!schema||swaggerBody&&!schema||(!schema&&method!=='DELETE'))continue;
-      if(schema&&(schema.$ref||schema.type!=='object'||schema.allOf||schema.oneOf||schema.anyOf||schema.additionalProperties===true||typeof schema.additionalProperties==='object'))continue;
-      const properties=Object.entries(schema?.properties||{}),required=schema?.required||[];
-      if(!Array.isArray(required)||required.some(k=>!Object.hasOwn(schema?.properties||{},k))||properties.length>18)continue;
-      if(properties.some(([k,v])=>!v||!(/^[a-zA-Z_][\w-]{0,63}$/.test(k))||['__proto__','constructor','prototype','request_id'].includes(k)||!['string','integer','number','boolean'].includes(v.type)||v.$ref||v.enum||v.const!==undefined||v.format||v.pattern||v.minimum!==undefined||v.maximum!==undefined||v.minLength!==undefined||v.maxLength!==undefined))continue;
+      // Keep fixed targets and opt-in policies. Resolve only bounded local references.
+      let params;
+      try{
+       const declared=[...(Array.isArray(methods.parameters)?methods.parameters:[]),...(Array.isArray(op.parameters)?op.parameters:[])].map(p=>resolveLocalObject(p,doc));
+       if(declared.some(p=>p.in!=='body')||declared.filter(p=>p.in==='body').length>1)continue;
+       const swaggerBody=declared.find(p=>p.in==='body');
+       const body=op.requestBody?resolveLocalObject(op.requestBody,doc):null;
+       const schema=doc.swagger==='2.0'?swaggerBody?.schema:body?.content?.['application/json']?.schema;
+       if(body&&!schema||swaggerBody&&!schema||(!schema&&method!=='DELETE'))continue;
+       params=schema?bodyParams(schema,doc):[];
+      }catch{continue}
       const name=String(op.operationId||method.toLowerCase()+'_'+path.replace(/[^a-zA-Z0-9]+/g,'_')).toLowerCase().replace(/[^a-z0-9_]/g,'_').slice(0,60);
       if(!/^[a-z][a-z0-9_]{1,59}$/.test(name)||names.has(name))continue;
       const url=validatedTarget(base.href.replace(/\/$/,'')+path).href;
       if(new URL(url).origin!==base.origin)continue;
-      const params=properties.map(([name,v])=>({name,in:'body',type:v.type,required:required.includes(name)}));
       candidates.push({name,description:String(op.summary||op.description||method+' upstream operation').slice(0,280),method,url,params});
       names.add(name);
       if(candidates.length>=30)return candidates;
