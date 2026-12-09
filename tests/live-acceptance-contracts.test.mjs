@@ -8,7 +8,7 @@ test('production acceptance compares the deployed commit, not the last commit to
  const workflow=read('.github/workflows/live-acceptance.yml');
  assert.match(workflow,/git log -1 --format=%H -- src public package\.json package-lock\.json cloudflare-runtime\.mjs/);
  assert.doesNotMatch(workflow,/git log -1 --format=%H -- src(?! public package\.json)/);
- assert.match(workflow,/exact deployment commit/);
+ assert.match(workflow,/exact .*deployable-source commit/);
 });
 
 test('live multi-tenant acceptance respects reserved fixture exclusion from public discovery',()=>{
