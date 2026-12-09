@@ -24,7 +24,12 @@ export function externalCatalog(tools){
   names.add(t.name);
   if(t.annotations?.readOnlyHint!==true||t.annotations?.destructiveHint===true)continue;
   try{
-   const inputSchema=normalizeJsonSchema(t.inputSchema,t.inputSchema);
+   const original=t.inputSchema;
+   if(!original||typeof original!=='object'||Array.isArray(original))continue;
+   const {$schema:declaredDialect,...schema}=original;
+   if(declaredDialect!==undefined&&!['https://json-schema.org/draft/2020-12/schema','http://json-schema.org/draft-07/schema#','https://json-schema.org/draft/2019-09/schema'].includes(declaredDialect))continue;
+   if(schema.type==='object'&&schema.properties===undefined&&(!schema.required||schema.required.length===0))schema.properties={};
+   const inputSchema=normalizeJsonSchema(schema,original);
    if(inputSchema.type!=='object')continue;
    out.push({name:t.name,description:String(t.description||t.name).slice(0,1000),inputSchema,contract:fingerprint({name:t.name,description:t.description||'',inputSchema:t.inputSchema,annotations:t.annotations})});
   }catch{/* Unsupported schemas remain undispatched, not silently weakened. */}
@@ -32,7 +37,7 @@ export function externalCatalog(tools){
  return out;
 }
 export async function openRemote(endpoint,token,signal){
- const url=endpointURL(endpoint),dispatcher=await publicDispatcher(url),stop=new AbortController(),lifetime=AbortSignal.any([signal||new AbortController().signal,stop.signal,AbortSignal.timeout(60000)]);
+ const url=endpointURL(endpoint),dispatcher=await publicDispatcher(url,{connections:2}),stop=new AbortController(),lifetime=AbortSignal.any([signal||new AbortController().signal,stop.signal,AbortSignal.timeout(60000)]);
  const guardedFetch=async(input,init={})=>{
   const target=new URL(input instanceof Request?input.url:String(input));
   if(target.href!==url.href)throw Error('EXTERNAL_ENDPOINT_CHANGED');
