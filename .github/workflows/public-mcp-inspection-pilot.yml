@@ -25,7 +25,7 @@ jobs:
       - run: pip install tiktoken==0.12.0
       - run: node scripts/public-mcp-inspection-pilot.mjs
         env:
-          FOUNDRY_INSPECTION_BATCH: continuation
+          FOUNDRY_INSPECTION_BATCH: diagnostic-retest
       - run: |
           python - <<'PY'
           import json, tiktoken
