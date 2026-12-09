@@ -87,11 +87,11 @@ export function normalizeClientLabelSource(value='product_ui'){
 export async function verificationLabSnapshot(server){
  const [tools,checks,errors,external]=await Promise.all([
   q('SELECT id,name,description,params FROM tools WHERE server_id=$1 ORDER BY name',[server.id]),
-  q('SELECT r.id,r.tool_id,r.tool_name,r.outcome,r.error_code,r.duration_ms,r.shape,r.schema_hash,r.baseline_hash,r.drift,r.client_label,r.client_label_source,r.created_at,t.name AS current_name FROM integration_test_receipts r LEFT JOIN tools t ON t.id=r.tool_id WHERE r.server_id=$1 ORDER BY r.created_at DESC LIMIT 30',[server.id]),
+  q('SELECT r.id,r.tool_id,r.tool_name,r.outcome,r.error_code,r.duration_ms,r.shape,r.schema_hash,r.baseline_hash,r.drift,r.client_label,r.client_label_source,r.created_at,t.name AS current_name,t.accepted_shape FROM integration_test_receipts r LEFT JOIN tools t ON t.id=r.tool_id WHERE r.server_id=$1 ORDER BY r.created_at DESC LIMIT 30',[server.id]),
   q("SELECT error_code,count(*)::int AS calls FROM tool_errors WHERE server_id=$1 AND created_at>now()-interval '30 days' GROUP BY error_code ORDER BY calls DESC LIMIT 8",[server.id]),
-  q("SELECT count(*)::int AS calls FROM external_tool_calls WHERE server_id=$1 AND created_at>now()-interval '30 days'",[server.id])
+  q("SELECT count(*)::int AS calls,count(*) FILTER(WHERE outcome='succeeded')::int AS succeeded FROM external_tool_calls WHERE server_id=$1 AND created_at>now()-interval '30 days'",[server.id])
  ]);
- return {server:{id:server.id,name:server.name,status:server.status,visibility:server.visibility,has_unpublished_changes:server.has_unpublished_changes,published_revision:server.published_revision},tools:tools.rows,checks:checks.rows,external_calls_30d:external.rows[0]?.calls||0,doctor:doctorReport(server,{errors:errors.rows,checks:checks.rows}),caveat:'Owner-run checks record bounded GET evidence only; they do not independently certify an external host or prove write-operation safety.'};
+ return {server:{id:server.id,name:server.name,status:server.status,visibility:server.visibility,has_unpublished_changes:server.has_unpublished_changes,published_revision:server.published_revision},tools:tools.rows,checks:checks.rows,external_calls_30d:external.rows[0]||{calls:0,succeeded:0},doctor:doctorReport(server,{errors:errors.rows,checks:checks.rows}),caveat:'Owner-run checks record bounded GET evidence only; they do not independently certify an external host or prove write-operation safety.'};
 }
 export async function runVerificationChecks(server,user,suite,{clientLabel='web_studio',clientLabelSource='product_ui'}={}){
  const label=normalizeClientLabel(clientLabel),labelSource=normalizeClientLabelSource(clientLabelSource);
