@@ -28,6 +28,7 @@ jobs:
       - name: Current-release real public HTTPS upstream and owner-scoped MCP acceptance
         env:
           FOUNDRY_BASE_URL: https://mcp.noetfield.com
+          FOUNDRY_PRESERVE_RECEIPTS: "true"
         run: |
           export FOUNDRY_EXPECTED_SHA="$(git log -1 --format=%H -- src)"
           node scripts/live-market-starters.mjs
@@ -99,6 +100,7 @@ jobs:
       - run: npm install --no-audit --no-fund
       - name: Branded Workspace OAuth scope, PKCE, refresh, revoke and SDK interoperability
         run: |
+          export FOUNDRY_EXPECTED_DEPLOY_SHA="$(git log -1 --format=%H -- src)"
           for attempt in 1 2 3 4 5 6; do
             if node scripts/live-workspace-oauth.mjs; then exit 0; fi
             sleep 12
@@ -119,7 +121,9 @@ jobs:
       - name: Exact deployment project, agent binding and real public MCP workflow
         env:
           FOUNDRY_BASE_URL: https://mcp.noetfield.com
-        run: node scripts/live-native-workspace.mjs
+        run: |
+          export FOUNDRY_EXPECTED_SHA="$(git log -1 --format=%H -- src)"
+          node scripts/live-native-workspace.mjs
 
   canonical-runtime:
     runs-on: ubuntu-latest
