@@ -1,0 +1,23 @@
+name: Cloudflare production cutover verification
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify Cloudflare is serving the exact current Foundry release
+        run: |
+          for attempt in $(seq 1 18); do
+            if curl -fsS --max-time 10 -H 'Cache-Control: no-cache' -D runtime-headers.txt https://mcp.noetfield.com/api/status -o runtime-status.json; then
+              if node -e 'const fs=require("fs");const s=JSON.parse(fs.readFileSync("runtime-status.json"));const h=fs.readFileSync("runtime-headers.txt","utf8");const m=h.match(/^x-foundry-runtime:\s*([a-z0-9_-]+)\s*$/im);process.exit(s.deployment.git_sha===process.env.GITHUB_SHA&&m?.[1]?.toLowerCase()==="cloudflare"?0:1)'; then
+                echo "CLOUDFLARE_CANONICAL_RUNTIME_AND_EXACT_RELEASE_PASS"
+                exit 0
+              fi
+            fi
+            sleep 10
+          done
+          echo "::error::Cloudflare cutover is not active for the exact current release. This workflow verifies the owner-managed cutover; it does not deploy or configure Cloudflare."
+          exit 1
