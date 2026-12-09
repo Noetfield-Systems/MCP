@@ -77,7 +77,10 @@ try{
    const gatewayKey=await post('/api/keys',{label:'Gateway acceptance',scopes:['judgeme:invoke'],expires_in_seconds:600});
    const gatewayClient=await makeClient('/mcp/foundry',gatewayKey.secret);
    try{
-     assert.ok((await gatewayClient.listTools()).tools.some(t=>t.name==='provider_gateway_read'));
+     const scopedNames=(await gatewayClient.listTools()).tools.map(t=>t.name);
+     assert.ok(scopedNames.includes('provider_gateway_read'));
+     assert.ok(!scopedNames.includes('get_mcp_doctor_report'),'provider-only key cannot read builder diagnostics');
+     assert.ok(!scopedNames.includes('run_mcp_verification_checks'),'provider-only key cannot run builder verification');
      const discover=result(await gatewayClient.callTool({name:'provider_gateway_read',arguments:{provider:'judgeme',operation:'discover'}}));
      assert.equal(discover.provider_read_verified,false);assert.equal(discover.tools.length,2);
      const blocked=await gatewayClient.callTool({name:'provider_gateway_read',arguments:{provider:'google',service:'tasks',operation:'discover'}});
