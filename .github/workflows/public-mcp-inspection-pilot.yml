@@ -1,0 +1,44 @@
+name: Public MCP metadata inspection pilot
+on:
+  pull_request:
+    paths:
+      - 'scripts/public-mcp-inspection-pilot.mjs'
+      - 'src/mcp-inspection.mjs'
+      - 'src/external-mcp.mjs'
+      - '.github/workflows/public-mcp-inspection-pilot.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install tiktoken==0.12.0
+      - run: node scripts/public-mcp-inspection-pilot.mjs
+      - run: |
+          python - <<'PY'
+          import json, tiktoken
+          from pathlib import Path
+          p=Path('/tmp/foundry-inspection-results.json')
+          result=json.loads(p.read_text())
+          inputs={x['endpoint']:x['definitions'] for x in json.loads(Path('/tmp/foundry-inspection-token-inputs.json').read_text())}
+          enc=tiktoken.get_encoding('o200k_base')
+          for row in result['rows']:
+              row['tool_definition_tokens']=len(enc.encode(inputs[row['endpoint']],disallowed_special=())) if row['endpoint'] in inputs else None
+              row['tokenizer']='tiktoken 0.12.0 / o200k_base'
+              print(json.dumps(row,ensure_ascii=True))
+          p.write_text(json.dumps(result,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-mcp-metadata-observations
+          path: /tmp/foundry-inspection-results.json
