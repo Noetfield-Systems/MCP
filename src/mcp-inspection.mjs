@@ -18,8 +18,14 @@ export async function inspectMcp(endpoint,{open=openRemote,token=null}={}){
   remote=await open(url.href,token,AbortSignal.timeout(25000),{inspectOnly:true});
   const metrics=catalogObservations(remote.catalog);
   return {schema:'foundry.mcp-inspection.v1',observed_at:new Date().toISOString(),endpoint:url.href,status:'catalog_observed',negotiation:remote.negotiation,elapsed_ms:Date.now()-start,metrics,execution:'not_performed',independent_certification:false};
- }catch(e){const raw=String(e?.message||'');const code=/\b(401|403)\b/.test(raw)?'AUTHENTICATION_OR_ACCESS_REQUIRED':/\b429\b/.test(raw)?'RATE_LIMIT':/\b404\b/.test(raw)?'ENDPOINT_NOT_FOUND':/timeout|aborted/i.test(raw)?'TIMEOUT':/^[A-Z_0-9]{3,100}$/.test(raw)?raw:'NEGOTIATION_OR_DISCOVERY_FAILED';
-  return {schema:'foundry.mcp-inspection.v1',observed_at:new Date().toISOString(),endpoint:url.href,status:'catalog_not_observed',error_code:code,elapsed_ms:Date.now()-start,metrics:null,execution:'not_performed',independent_certification:false};
+ }catch(e){
+  const raw=String(e?.message||''),n=e?.negotiation;
+  const protocol=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)?v:null;
+  const status=v=>Number.isInteger(v)&&v>=100&&v<=599?v:null;
+  const negotiation=n?{requested:protocol(n.requested),negotiated:protocol(n.negotiated),http_status:status(n.http_status),catalog_http_status:status(n.catalog_http_status)}:null;
+  const http=negotiation?.catalog_http_status||negotiation?.http_status;
+  const code=[401,403].includes(http)||/\b(401|403)\b/.test(raw)?'AUTHENTICATION_OR_ACCESS_REQUIRED':http===429||/\b429\b/.test(raw)?'RATE_LIMIT':http===404||/\b404\b/.test(raw)?'ENDPOINT_NOT_FOUND':/timeout|aborted/i.test(raw)?'TIMEOUT':raw==='EXTERNAL_DISCOVERY_FAILED'?'NEGOTIATION_OR_DISCOVERY_FAILED':/^[A-Z_0-9]{3,100}$/.test(raw)?raw:'NEGOTIATION_OR_DISCOVERY_FAILED';
+  return {schema:'foundry.mcp-inspection.v1',observed_at:new Date().toISOString(),endpoint:url.href,status:'catalog_not_observed',negotiation,error_code:code,elapsed_ms:Date.now()-start,metrics:null,execution:'not_performed',independent_certification:false};
  }finally{await remote?.close()}
 }
 export function inspectionRemedies(report){
