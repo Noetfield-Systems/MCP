@@ -9,7 +9,7 @@ on:
       - "docs/CHROME-DEVTOOLS-MCP.md"
       - ".github/workflows/chrome-devtools-mcp.yml"
   push:
-    branches: [main]
+    branches: [main, 'upgrade/**']
     paths:
       - "scripts/chrome-devtools-mcp-config.mjs"
       - "scripts/live-chrome-devtools-mcp.mjs"
