@@ -103,10 +103,14 @@ export async function initDb(){
     website text NOT NULL DEFAULT '',
     project_brief text NOT NULL,
     marketing_consent boolean NOT NULL DEFAULT false,
+    contact_consent boolean NOT NULL DEFAULT false,
+    contact_consent_at timestamptz,
     status text NOT NULL DEFAULT 'new',
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()
   );
+  ALTER TABLE pilot_leads ADD COLUMN IF NOT EXISTS contact_consent boolean NOT NULL DEFAULT false;
+  ALTER TABLE pilot_leads ADD COLUMN IF NOT EXISTS contact_consent_at timestamptz;
   CREATE INDEX IF NOT EXISTS pilot_leads_created_idx ON pilot_leads(created_at DESC);
   ALTER TABLE pilot_leads ADD COLUMN IF NOT EXISTS service_package text NOT NULL DEFAULT 'custom'
     CHECK(service_package IN ('quickstart','launch','private','care','agency','custom'));
