@@ -42,10 +42,13 @@ try{
    docs_url:'https://github.com/HackerNews/API'
  }});
  assert.equal(market.status,'published_unverified');
+ // Reserved .invalid fixture accounts are intentionally excluded from all public directory surfaces.
+ // Verify publication metadata is persisted for the owner without leaking test fixtures publicly.
+ assert.equal(market.listing.category,'research','owner listing metadata persisted');
+ assert.equal(market.listing.tagline,'Live Hacker News item IDs for real agent research');
  const directory=await ok('/api/marketplace');
- assert.ok(directory.listings.some(x=>x.slug===starter.server.slug),'real published listing available');
- const entry=await ok('/api/marketplace/'+starter.server.slug);
- assert.ok(entry.tools.length>=1,'tool inventory exists');
+ assert.equal(directory.listings.some(x=>x.slug===starter.server.slug),false,'reserved fixture is excluded from public directory');
+ assert.equal((await fetchJson('/api/marketplace/'+starter.server.slug)).status,404,'reserved fixture has no public listing detail');
  assert.equal((await fetchJson('/api/servers/'+serverId+'/members',{account:member})).status,404,'tenant boundaries for owner-only routes');
  assert.equal((await fetchJson('/api/admin/pilot-orders')).status,403,'signed operator access required');
  const inv=await ok('/api/servers/'+serverId+'/invitations',{account:owner,method:'POST',data:{account_id:b.account.id,role:'viewer'}});
@@ -69,14 +72,14 @@ try{
  assert.ok(prior.revisions.length>=2);
  const restored=await ok('/api/servers/'+serverId+'/revisions/'+prior.revisions[0].id+'/restore',{account:owner,method:'POST'});
  assert.equal(restored.status,'published','restoring draft leaves active endpoint published');assert.equal(restored.requires_republish,true);
- const stillLive=await ok('/api/marketplace');
- assert.equal(stillLive.listings.some(x=>x.slug===starter.server.slug),true,'public listing remains during draft restore');
- const oldTools=await ok('/api/marketplace/'+starter.server.slug);
- assert.ok(oldTools.tools.some(t=>t.name==='top_story_ids'),'active tools remain unchanged until cutover');
+ const stillHidden=await ok('/api/marketplace');
+ assert.equal(stillHidden.listings.some(x=>x.slug===starter.server.slug),false,'reserved fixture remains excluded during draft restore');
+ const oldTools=await ok('/api/servers/'+serverId,{account:owner});
+ assert.ok(oldTools.tools.some(t=>t.name==='top_story_ids'),'owner still sees active published tools until cutover');
  await ok('/api/servers/'+serverId+'/publish',{account:owner,method:'POST',data:{visibility:'public'}});
  const listedAgain=await ok('/api/marketplace');
- assert.ok(listedAgain.listings.some(x=>x.slug===starter.server.slug));
- console.log(JSON.stringify({result:'PASS',type:'P0_P1_P2_ACTUAL_POSTGRES',referral_signup:'PASS',publisher_marketplace:'PASS',revision_restore:'PASS',oauth_account_isolation:'PASS',team_invite:'PASS',viewer_denied:'PASS',editor_published:'PASS',revoke:'PASS',operator_isolation:'PASS',real_customer:false,payment_collected:false}));
+ assert.equal(listedAgain.listings.some(x=>x.slug===starter.server.slug),false,'republished reserved fixture remains excluded from public directory');
+ console.log(JSON.stringify({result:'PASS',type:'P0_P1_P2_ACTUAL_POSTGRES',referral_signup:'PASS',owner_listing_persistence:'PASS',reserved_fixture_public_exclusion:'PASS',revision_restore:'PASS',oauth_account_isolation:'PASS',team_invite:'PASS',viewer_denied:'PASS',editor_published:'PASS',revoke:'PASS',operator_isolation:'PASS',real_customer:false,payment_collected:false}));
 }finally{
  for(const account of [member,owner]){
   if(!account.created)continue;
