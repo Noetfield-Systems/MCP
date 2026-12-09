@@ -7,34 +7,29 @@ export const MANAGED_ACCOUNT_DAILY_TURNS=3;
 const keyValue=v=>typeof v==='string'&&v.trim().length>=8?v.trim():null;
 export function managedRoutes(env=process.env){
  const routes=[],openrouter=keyValue(env.FOUNDRY_MANAGED_OPENROUTER_KEY),deepseek=keyValue(env.FOUNDRY_MANAGED_DEEPSEEK_KEY),cf=keyValue(env.FOUNDRY_MANAGED_CF_TOKEN);
- const fabric=keyValue(env.FOUNDRY_FABRIC_INFERENCE_TOKEN);
- if(fabric)routes.push({provider:'fabric',endpoint:'https://noetfield-agent-fabric-staging-staging.up.railway.app/api/internal/v1/foundry/chat/completions',key:fabric,model:MANAGED_MODEL});
- if(openrouter)routes.push({provider:'openrouter',endpoint:MANAGED_ENDPOINT,key:openrouter,model:MANAGED_MODEL});
- if(deepseek)routes.push({provider:'deepseek',endpoint:'https://api.deepseek.com/chat/completions',key:deepseek,model:'deepseek-flash'});
+ // Railway Agent Fabric is retired from Foundry's hot path. Use serverless
+ // Cloudflare Workers AI first, then independent direct-provider fallbacks.
  if(cf&&/^[a-f0-9]{32}$/i.test(env.FOUNDRY_MANAGED_CF_ACCOUNT_ID||''))routes.push({provider:'cloudflare',endpoint:'https://api.cloudflare.com/client/v4/accounts/'+env.FOUNDRY_MANAGED_CF_ACCOUNT_ID+'/ai/v1/chat/completions',key:cf,model:'@cf/meta/llama-3.1-8b-instruct-fp8-fast'});
+ if(deepseek)routes.push({provider:'deepseek',endpoint:'https://api.deepseek.com/chat/completions',key:deepseek,model:'deepseek-flash'});
+ if(openrouter)routes.push({provider:'openrouter',endpoint:MANAGED_ENDPOINT,key:openrouter,model:MANAGED_MODEL});
  return routes;
 }
 export function managedReady(env=process.env){return managedRoutes(env).length>0}
 export function managedCredential(env=process.env){const route=managedRoutes(env)[0];if(!route)throw Error('MANAGED_INFERENCE_NOT_CONFIGURED');return route.key}
 export function createManagedTransport(env=process.env,request=fetch,lane='customer'){
- const configured=managedRoutes(env);
- // Expanded acceptance capacity is available exclusively on the existing
- // budget-metered Fabric lane. Direct routes keep their original allowance.
- const routes=lane==='acceptance'&&configured[0]?.provider==='fabric'?[configured[0]]:configured;
+ const routes=managedRoutes(env);
  if(!routes.length)throw Error('MANAGED_INFERENCE_NOT_CONFIGURED');
  let index=0,locked=false,observedProvider=null,observedModel=null;
  return {get provider(){return observedProvider||routes[index].provider},get model(){return observedModel||routes[index].model},async request(_url,init){
   const body=JSON.parse(init.body);
   for(;;){
    const route=routes[index],headers=new Headers(init.headers);headers.set('Authorization','Bearer '+route.key);
-   if(route.provider==='fabric')headers.set('X-Foundry-Workload',lane);
    const payload={...body,model:route.model};if(route.provider==='deepseek')payload.thinking={type:'disabled'};
    const response=await request(route.endpoint,{...init,headers,redirect:'error',body:JSON.stringify(payload)});
-   // A direct provider's explicit 429 may use a separately configured route.
-   // Fabric 429 can be an internal quota or a downstream shared-provider limit;
-   // never evade it. An accepted/streaming request remains sticky.
-   if(!locked&&([401,403,402].includes(response.status)||(response.status===429&&route.provider!=='fabric'))&&index+1<routes.length){await response.body?.cancel();index++;continue}
-   if(response.ok){locked=true;if(route.provider==='fabric'){const p=response.headers.get('X-Foundry-Actual-Provider'),m=response.headers.get('X-Foundry-Actual-Model');if(['cloudflare','deepseek'].includes(p))observedProvider=p;if(m&&m.length<=200)observedModel=m;}}
+   // Explicit provider rejections may fall back to a separately configured
+   // route. A successful/streaming request remains sticky.
+   if(!locked&&[401,403,402,429].includes(response.status)&&index+1<routes.length){await response.body?.cancel();index++;continue}
+   if(response.ok)locked=true;
    return response;
   }
  }};
@@ -77,8 +72,8 @@ export async function managedLane(req,request=fetch,now=Date.now()){
  }catch{throw Error('ACCEPTANCE_IDENTITY_INVALID')}
 }
 export async function initManagedInference(){
- // Retain the mixed historical allowance. Fresh Fabric capacity has its own
- // customer budget; fixture calls never consume either customer allowance.
+ // Retain all historical ledgers for auditability. New managed inference
+ // uses the customer or signed acceptance ledger, never the retired Fabric lane.
  for(const table of ['chat_managed_daily','chat_managed_fabric_daily','chat_managed_acceptance_daily'])await q(`CREATE TABLE IF NOT EXISTS ${table} (day date PRIMARY KEY, turns integer NOT NULL DEFAULT 0, owners jsonb NOT NULL DEFAULT '{}'::jsonb);`);
 }
 function quotaPolicy(lane,fabric){
