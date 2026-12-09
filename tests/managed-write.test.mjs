@@ -41,3 +41,16 @@ test('nested write contract agrees with MCP schema and execution input validatio
  }
  assert.throws(()=>writeDefinition({...structured,write_policy:{...structured.write_policy,expected_arg:'details'}}));
 });
+
+test('dynamic write targets and readback bind the same safe resource identifier',()=>{
+ const dynamic={...tool,url:'https://api.example.com/records/{id}',params:[{name:'id',in:'path',type:'string',required:true},...tool.params],write_policy:{...tool.write_policy,readback_url:'https://api.example.com/records/{id}/status'}};
+ const args={id:'record-123',name:'new',request_id:'dynamic-12345'};
+ const data=writeInput(dynamic,args);
+ assert.equal(data.target,'https://api.example.com/records/record-123');
+ assert.equal(data.readback,'https://api.example.com/records/record-123/status');
+ assert.deepEqual(data.body,{name:'new'});
+ for(const id of ['..','.','a/b','a%2fb','a?x=1','a#fragment','https://other.example.com','a\\b',''])assert.throws(()=>writeInput(dynamic,{...args,id}));
+ assert.throws(()=>writeDefinition({...dynamic,write_policy:{...dynamic.write_policy,readback_url:'https://api.example.com/records/another/status'}}));
+ assert.throws(()=>writeDefinition({...dynamic,params:dynamic.params.slice(1)}));
+ assert.throws(()=>writeDefinition({...dynamic,method:'DELETE',write_policy:{...dynamic.write_policy,readback_url:dynamic.url}}));
+});

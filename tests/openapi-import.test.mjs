@@ -77,3 +77,8 @@ test('remote, recursive, ambiguous and over-broad schemas are not imported',()=>
  assert.deepEqual(openapiWriteCandidates(doc,'https://api.example.com'),[]);
  }
 });
+
+test('OpenAPI write candidates compile whole declared path parameters with local references',()=>{
+ const doc=parseOpenapi({openapi:'3.1.0',components:{parameters:{Record:{name:'id',in:'path',required:true,schema:{type:'string',maxLength:50}}}},paths:{'/records/{id}':{patch:{operationId:'update_record',parameters:[{$ref:'#/components/parameters/Record'}],requestBody:{content:{'application/json':{schema:{type:'object',properties:{name:{type:'string'}},required:['name']}}}}}},'/unsafe/{id}':{delete:{operationId:'unsafe'}},'/partial/x{id}':{delete:{operationId:'partial',parameters:[{$ref:'#/components/parameters/Record'}]}}}});
+ const tools=openapiWriteCandidates(doc,'https://api.example.com/v1');assert.equal(tools.length,1);assert.equal(tools[0].name,'update_record');assert.equal(tools[0].params[0].in,'path');assert.equal(tools[0].params[0].schema.maxLength,50);
+});
