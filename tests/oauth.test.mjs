@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes,createHash} from 'node:crypto';
-import {encryptToken,decryptToken,pkcePair,refreshedConnectionFields,outboundProviders,outboundTargetAllowed,exchangeOutbound} from '../src/oauth.mjs';
+import {encryptToken,decryptToken,pkcePair,refreshedConnectionFields,outboundProviders,outboundTargetAllowed,exchangeOutbound,outboundWriteAllowed,hasOutboundScopes} from '../src/oauth.mjs';
 import {safeGet} from '../src/security.mjs';
 
 test('PKCE verifier is random and SHA256 challenge matches independently',()=>{
@@ -55,5 +55,21 @@ test('generic provider config, fixed API host, owner/provider isolation and toke
    return {ok:true,json:async()=>({access_token:'fixture_access_token',token_type:'Bearer',expires_in:60})};
   });assert.equal(result.access_token,'fixture_access_token');
   process.env.FOUNDRY_OUTBOUND_OAUTH_PROVIDERS_JSON=JSON.stringify({fixture:{...provider,api_origin:'https://changed.example.com/'}});assert.throws(()=>decryptToken(cipher,'owner','fixture'));
+ }finally{for(const n of names)if(prior[n]===undefined)delete process.env[n];else process.env[n]=prior[n]}
+});
+
+test('configured OAuth writes require exact consent, same host, and ordinary readback',()=>{
+ const names=['PUBLIC_URL','FOUNDRY_OAUTH_ENCRYPTION_KEY','FOUNDRY_OUTBOUND_OAUTH_PROVIDERS_JSON'],prior=Object.fromEntries(names.map(n=>[n,process.env[n]]));
+ const provider={authorization_url:'https://auth.example.com/authorize',token_url:'https://auth.example.com/token',api_origin:'https://api.example.com/',client_id:'fixture-client',client_secret:'fixture-secret',scope:'read write',write_scopes:['write']};
+ const tool={method:'PATCH',url:'https://api.example.com/record',write_policy:{readback_url:'https://api.example.com/record'}};
+ try{
+  process.env.PUBLIC_URL='https://mcp.noetfield.com';process.env.FOUNDRY_OAUTH_ENCRYPTION_KEY=randomBytes(32).toString('hex');process.env.FOUNDRY_OUTBOUND_OAUTH_PROVIDERS_JSON=JSON.stringify({fixture:provider,readonly:{...provider,write_scopes:[]},invalid:{...provider,write_scopes:['admin']}});
+  assert.equal(hasOutboundScopes('read write',['write']),true);
+  for(const method of ['POST','PUT','PATCH','DELETE'])assert.equal(outboundWriteAllowed('fixture',{...tool,method},'read write'),true);
+  for(const scope of ['read','read writer',''])assert.equal(outboundWriteAllowed('fixture',tool,scope),false);
+  for(const id of ['github','readonly','invalid','unknown'])assert.equal(outboundWriteAllowed(id,tool,'read write admin'),false);
+  assert.equal(outboundWriteAllowed('fixture',{...tool,url:'https://other.example.com/record'},'read write'),false);
+  assert.equal(outboundWriteAllowed('fixture',{...tool,write_policy:{readback_url:'https://other.example.com/record'}},'read write'),false);
+  assert.equal(outboundWriteAllowed('fixture',{...tool,write_policy:{...tool.write_policy,readback_mode:'resend_email'}},'read write'),false);
  }finally{for(const n of names)if(prior[n]===undefined)delete process.env[n];else process.env[n]=prior[n]}
 });
