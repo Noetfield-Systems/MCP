@@ -29,7 +29,9 @@ export function outboundProviders(env=process.env){
    if(typeof p.client_id!=='string'||!p.client_id||p.client_id.length>300||typeof p.client_secret!=='string'||!p.client_secret||p.client_secret.length>6000||typeof p.scope!=='string'||!p.scope||p.scope.length>250||!['client_secret_post','client_secret_basic'].includes(p.token_auth_method||'client_secret_post'))continue;
    const origin=env.PUBLIC_URL||'';
    if(!/^https:\/\/[^/]+$/.test(origin)||! /^[a-f0-9]{64}$/i.test(env.FOUNDRY_OAUTH_ENCRYPTION_KEY||''))continue;
-   out[id]={id,name:String(p.name||id).slice(0,100),authUrl:auth.href,tokenUrl:token.href,apiHost:api.hostname,clientId:p.client_id,secret:p.client_secret,scope:p.scope,authMethod:p.token_auth_method||'client_secret_post',origin,configured:true};
+   // Existing providers default to read-only. Write support requires provider-specific granted scopes.
+   const writeScopes=Array.isArray(p.write_scopes)&&p.write_scopes.length<=20&&p.write_scopes.length>0&&p.write_scopes.every(s=>typeof s==='string'&&s.length<=250&&p.scope.split(/\s+/).includes(s))?[...new Set(p.write_scopes)]:[];
+   out[id]={writeScopes,id,name:String(p.name||id).slice(0,100),authUrl:auth.href,tokenUrl:token.href,apiHost:api.hostname,clientId:p.client_id,secret:p.client_secret,scope:p.scope,authMethod:p.token_auth_method||'client_secret_post',origin,configured:true};
   }catch{}
  }
  return out;
@@ -48,6 +50,17 @@ function cipherContext(provider){
 export function outboundTargetAllowed(provider,target){
  const cfg=outboundProvider(provider);if(!cfg)return false;
  try{const u=validatedTarget(target);return u.hostname===cfg.apiHost}catch{return false}
+}
+export function outboundWriteAllowed(provider,tool,grantedScopes){
+ const cfg=outboundProvider(provider);
+ return !!(cfg?.configured&&cfg.writeScopes?.length&&['POST','PUT','PATCH','DELETE'].includes(tool?.method)&&tool.write_policy&&!tool.write_policy.readback_mode&&outboundTargetAllowed(provider,tool.url)&&outboundTargetAllowed(provider,tool.write_policy.readback_url)&&hasOutboundScopes(grantedScopes,cfg.writeScopes));
+}
+export function hasOutboundScopes(granted,required=[]){
+ const scopes=new Set(String(granted||'').split(/\s+/).filter(Boolean));
+ return required.every(s=>scopes.has(s));
+}
+function requireOutboundScopes(granted,required){
+ if(!hasOutboundScopes(granted,required))throw Error('OAUTH_UPSTREAM_WRITE_SCOPE_REQUIRED');
 }
 export async function exchangeOutbound(provider,form,request=fetch){
  if(provider==='github')return exchangeGithub(form);
@@ -111,10 +124,10 @@ export function refreshedConnectionFields(tokens,current,ownerId,now=Date.now(),
   String(tokens.scope??current.scopes??'').slice(0,250),
   tokens.expires_in==null?null:new Date(now+seconds*1000)];
 }
-export async function outboundAccessToken(ownerId,provider){
- const {rows}=await q("SELECT access_cipher,expires_at FROM oauth_connections WHERE account_id=$1 AND provider=$2",[ownerId,provider]);
+export async function outboundAccessToken(ownerId,provider,requiredScopes=[]){
+ const {rows}=await q("SELECT access_cipher,scopes,expires_at FROM oauth_connections WHERE account_id=$1 AND provider=$2",[ownerId,provider]);
  if(!rows.length)throw Error(provider==='github'?'GITHUB_CONNECTION_REQUIRED':'OAUTH_CONNECTION_REQUIRED');
- if(!rows[0].expires_at||new Date(rows[0].expires_at).getTime()>Date.now()+60000)return decryptToken(rows[0].access_cipher,ownerId,provider);
+ if(!rows[0].expires_at||new Date(rows[0].expires_at).getTime()>Date.now()+60000){requireOutboundScopes(rows[0].scopes,requiredScopes);return decryptToken(rows[0].access_cipher,ownerId,provider);}
  // Serialize refresh across instances so a rotated refresh token is never used twice.
  const client=await pool.connect();
  try{
@@ -123,13 +136,14 @@ export async function outboundAccessToken(ownerId,provider){
   const current=locked.rows[0];
   if(!current)throw Error(provider==='github'?'GITHUB_CONNECTION_REQUIRED':'OAUTH_CONNECTION_REQUIRED');
   if(!current.expires_at||new Date(current.expires_at).getTime()>Date.now()+60000){
+   requireOutboundScopes(current.scopes,requiredScopes);
    const access=decryptToken(current.access_cipher,ownerId,provider);
    await client.query('COMMIT');return access;
   }
   if(!current.refresh_cipher)throw Error(provider==='github'?'GITHUB_RECONNECT_REQUIRED':'OAUTH_RECONNECT_REQUIRED');
   const data=await exchangeOutbound(provider,{grant_type:'refresh_token',refresh_token:decryptToken(current.refresh_cipher,ownerId,provider)});
   await client.query("UPDATE oauth_connections SET access_cipher=$2,refresh_cipher=$3,scopes=$4,expires_at=$5,updated_at=now() WHERE account_id=$1 AND provider=$6",[ownerId,...refreshedConnectionFields(data,current,ownerId,Date.now(),provider),provider]);
-  await client.query('COMMIT');return data.access_token;
+  await client.query('COMMIT');requireOutboundScopes(data.scope??current.scopes,requiredScopes);return data.access_token;
  }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
 }
 export const githubAccessToken=ownerId=>outboundAccessToken(ownerId,'github');
@@ -226,7 +240,7 @@ export function oauthRouter({auth}){
  router.get('/api/oauth/providers',auth,async(req,res)=>{
   const rows=(await q('SELECT provider,scopes,expires_at FROM oauth_connections WHERE account_id=$1',[req.user.id])).rows;
   const bindings=(await q('SELECT b.provider,s.id,s.name FROM server_oauth_bindings b JOIN servers s ON s.id=b.server_id WHERE s.owner_id=$1',[req.user.id])).rows;
-  res.set('Cache-Control','no-store').json({providers:Object.values(outboundProviders()).map(p=>({id:p.id,name:p.name,api_host:p.apiHost,scope:p.scope,authorization_origin:new URL(p.authUrl).origin,connected:rows.some(r=>r.provider===p.id),expires_at:rows.find(r=>r.provider===p.id)?.expires_at||null,servers:bindings.filter(b=>b.provider===p.id).map(b=>({id:b.id,name:b.name}))}))});
+  res.set('Cache-Control','no-store').json({providers:Object.values(outboundProviders()).map(p=>({id:p.id,name:p.name,api_host:p.apiHost,scope:p.scope,write_enabled:!!p.writeScopes.length,write_granted:!!p.writeScopes.length&&hasOutboundScopes(rows.find(r=>r.provider===p.id)?.scopes,p.writeScopes),authorization_origin:new URL(p.authUrl).origin,connected:rows.some(r=>r.provider===p.id),expires_at:rows.find(r=>r.provider===p.id)?.expires_at||null,servers:bindings.filter(b=>b.provider===p.id).map(b=>({id:b.id,name:b.name}))}))});
  });
  router.post('/api/oauth/providers/:provider/start',auth,async(req,res)=>{
   const id=req.params.provider,cfg=outboundProviders()[id];if(!cfg)return res.status(404).json({error:'OAUTH_PROVIDER_NOT_CONFIGURED'});
@@ -251,10 +265,10 @@ export function oauthRouter({auth}){
    await c.query('BEGIN');
    const server=(await c.query('SELECT id FROM servers WHERE id=$1 AND owner_id=$2 FOR UPDATE',[req.params.id,req.user.id])).rows[0];
    if(!server){await c.query('ROLLBACK');return res.status(404).json({error:'SERVER_NOT_FOUND'})}
-   const connected=(await c.query('SELECT 1 FROM oauth_connections WHERE account_id=$1 AND provider=$2',[req.user.id,id])).rowCount;
-   const tools=(await c.query('SELECT method,url FROM tools WHERE server_id=$1',[server.id])).rows;
+   const connected=(await c.query('SELECT scopes FROM oauth_connections WHERE account_id=$1 AND provider=$2',[req.user.id,id])).rows[0];
+   const tools=(await c.query('SELECT method,url,write_policy FROM tools WHERE server_id=$1',[server.id])).rows;
    const conflicts=(await c.query('SELECT 1 FROM server_upstream_keys WHERE server_id=$1 UNION ALL SELECT 1 FROM server_oauth_bindings WHERE server_id=$1 AND provider<>$2',[server.id,id])).rowCount;
-   if(!connected||conflicts||!tools.length||tools.some(t=>t.method!=='GET'||!outboundTargetAllowed(id,t.url))){await c.query('ROLLBACK');return res.status(409).json({error:'OAUTH_BINDING_REQUIRES_CONNECTION_AND_MATCHING_GET_TOOLS'})}
+   if(!connected||conflicts||!tools.length||tools.some(t=>!outboundTargetAllowed(id,t.url)||(t.method!=='GET'&&!outboundWriteAllowed(id,t,connected?.scopes)))){await c.query('ROLLBACK');return res.status(409).json({error:'OAUTH_BINDING_REQUIRES_CONNECTION_AND_AUTHORIZED_MATCHING_TOOLS'})}
    await c.query("UPDATE servers SET status='draft',visibility='private',updated_at=now() WHERE id=$1",[server.id]);
    await c.query('INSERT INTO server_oauth_bindings(server_id,provider) VALUES($1,$2) ON CONFLICT(server_id) DO NOTHING',[server.id,id]);
    await c.query('COMMIT');res.json({bound:true,server_id:server.id,status:'draft',visibility:'private',allowed_upstream_host:cfg.apiHost,requires_republish:true});
