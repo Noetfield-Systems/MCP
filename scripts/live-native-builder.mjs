@@ -4,12 +4,28 @@ import {workflowClient} from '../public/examples/foundry-workflow-client.mjs';
 import {Client,StreamableHTTPClientTransport} from '@modelcontextprotocol/client';
 
 const base=(process.env.FOUNDRY_BASE_URL||'https://mcp-foundry-web-production.up.railway.app').replace(/\/$/,'');
+const nativeFetch=globalThis.fetch.bind(globalThis);
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function safeFetch(input,init){
+ const body=init?.body;
+ const replayable=body===undefined||body===null||typeof body==='string'||body instanceof URLSearchParams||body instanceof Uint8Array||body instanceof ArrayBuffer||ArrayBuffer.isView(body);
+ for(let attempt=0;attempt<3;attempt++){
+  const response=await nativeFetch(input,init);
+  if(response.status!==429)return response;
+  const payload=await response.clone().json().catch(()=>null);
+  const retryAfter=Number(response.headers.get('retry-after'));
+  if(payload?.error!=='RATE_LIMIT'||!replayable||!Number.isInteger(retryAfter)||retryAfter<1||retryAfter>60||attempt===2)return response;
+  console.log('FOUNDRY_GLOBAL_RATE_LIMIT_BACKOFF '+retryAfter+'s');
+  await wait((retryAfter+1)*1000);
+ }
+ throw Error('UNREACHABLE_RATE_LIMIT_RETRY_STATE');
+}
 const suffix=randomUUID().slice(0,12).toLowerCase();
 const email='conformance-'+suffix+'@foundry.invalid';
 const password='Conformance!'+randomUUID();
 let cookie='',created=false;
 const post=async(path,body,method='POST')=>{
- const response=await fetch(base+path,{
+ const response=await safeFetch(base+path,{
   method,headers:{'content-type':'application/json',...(cookie?{cookie}:{} )},
   body:JSON.stringify(body),signal:AbortSignal.timeout(14000)
  });
@@ -30,11 +46,11 @@ const makeClient=async(path,secret)=>{
  return client;
 };
 try{
- const templatesResponse=await fetch(base+'/api/templates',{signal:AbortSignal.timeout(10000)});
+ const templatesResponse=await safeFetch(base+'/api/templates',{signal:AbortSignal.timeout(10000)});
  assert.equal(templatesResponse.status,200);
  const templateList=await templatesResponse.json();
  assert.ok(templateList.templates.some(t=>t.id==='github_profile'),'public starter catalog present');
- const invalidLead=await fetch(base+'/api/pilot-interest',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'test@foundry.invalid',contact_name:'Test',project_brief:'No contact consent supplied.'})});
+ const invalidLead=await safeFetch(base+'/api/pilot-interest',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'test@foundry.invalid',contact_name:'Test',project_brief:'No contact consent supplied.'})});
  assert.equal(invalidLead.status,400,'unconsented lead rejected without storing');
  const register=await post('/api/auth/register',{email,password});assert.equal(register.account.email,email);created=true;
  const key=await post('/api/keys',{label:'E2E conformance disposable key'});
@@ -44,18 +60,18 @@ try{
  try{
    // Dedicated Judge.me transport, using the same disposable account and official SDK.
    // This is deployed Foundry boundary evidence, NOT live provider/merchant acceptance.
-   const jmStatus=await fetch(base+'/api/integrations/judgeme/status',{headers:{cookie},signal:AbortSignal.timeout(10000)});
+   const jmStatus=await safeFetch(base+'/api/integrations/judgeme/status',{headers:{cookie},signal:AbortSignal.timeout(10000)});
    assert.equal(jmStatus.status,200,'Judge.me status route available');
    const jm=await jmStatus.json();
    assert.equal(jm.connected,false,'disposable account must not inherit merchant credentials');
    assert.equal(jm.read_only,true);
    assert.equal(typeof jm.configured,'boolean');
-   const unauthJM=await fetch(base+'/mcp/judgeme',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'}),signal:AbortSignal.timeout(10000)});
+   const unauthJM=await safeFetch(base+'/mcp/judgeme',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'}),signal:AbortSignal.timeout(10000)});
    assert.equal(unauthJM.status,401,'Judge.me transport requires authorization');
-   const jmPage=await fetch(base+'/judgeme.html',{signal:AbortSignal.timeout(10000)});
+   const jmPage=await safeFetch(base+'/judgeme.html',{signal:AbortSignal.timeout(10000)});
    assert.equal(jmPage.status,200);
    assert.match(await jmPage.text(),/judgeme_get_product_rating_summary/);
-   const jmSolutions=await fetch(base+'/solutions',{signal:AbortSignal.timeout(10000)});
+   const jmSolutions=await safeFetch(base+'/solutions',{signal:AbortSignal.timeout(10000)});
    assert.equal(jmSolutions.status,200);
    assert.match(await jmSolutions.text(),/href="\/judgeme\.html"/);
    const jmClient=await makeClient('/mcp/judgeme',key.secret);
@@ -67,7 +83,7 @@ try{
        assert.equal(out.isError,true);
        assert.equal(out.content[0].text,'JUDGEME_NOT_CONNECTED');
      }
-     const deploy=await fetch(base+'/api/status',{signal:AbortSignal.timeout(10000)});
+     const deploy=await safeFetch(base+'/api/status',{signal:AbortSignal.timeout(10000)});
      assert.equal(deploy.status,200);
      const git=(await deploy.json()).deployment.git_sha;
      const exactCommit=!process.env.GITHUB_SHA||git===process.env.GITHUB_SHA;
@@ -88,7 +104,7 @@ try{
      const unconnected=await gatewayClient.callTool({name:'provider_gateway_read',arguments:{provider:'judgeme',operation:'read',tool:'judgeme_get_product_rating_summary',arguments_json:'{"product_handle":"qa-unconnected-product"}'}});
      assert.equal(unconnected.isError,true);assert.equal(unconnected.content[0].text,'JUDGEME_NOT_CONNECTED');
      assert.equal((await client.listTools()).tools.some(t=>t.name==='provider_gateway_read'),false);
-     const anonymous=await fetch(base+'/api/provider-gateway/read',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider:'judgeme',operation:'discover'})});
+     const anonymous=await safeFetch(base+'/api/provider-gateway/read',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider:'judgeme',operation:'discover'})});
      assert.equal(anonymous.status,401);
      const browserDiscovery=await post('/api/provider-gateway/read',{provider:'judgeme',operation:'discover'});assert.equal(browserDiscovery.provider_read_verified,false);
      console.log('PROVIDER_GATEWAY_SCOPED_DISCOVERY_AND_UNCONNECTED_DENIAL_PASS_NOT_PROVIDER_ACCEPTANCE');
@@ -151,18 +167,18 @@ try{
    try{
     const discover=await post('/api/workflows/discover',{source:remote.source});assert.deepEqual(discover.tools.map(t=>t.name),['max_hn_item']);
     const externalWorkflow=(await post('/api/workflows',{name:'Authenticated imported MCP test',nodes:[{id:'input',type:'input',label:'Input',value:{}},{id:'read',type:'mcp_read',label:'Remote call',source:remote.source,tool:'max_hn_item',args:{}},{id:'output',type:'output',label:'Output',value:{$ref:'read'}}]})).workflow;
-    const runResponse=await fetch(base+'/api/workflows/'+externalWorkflow.id+'/runs',{method:'POST',headers:{cookie,'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(110000)});
+    const runResponse=await safeFetch(base+'/api/workflows/'+externalWorkflow.id+'/runs',{method:'POST',headers:{cookie,'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(110000)});
     assert.equal(runResponse.status,200);
     const events=(await runResponse.text()).split('\n').filter(l=>l.startsWith('data: ')).map(l=>JSON.parse(l.slice(6)));
     assert.equal(events.find(e=>e.type==='done')?.status,'succeeded');
     const runId=events.find(e=>e.type==='run')?.id;assert.ok(runId);
-    const stored=await fetch(base+'/api/workflows/runs/'+runId,{headers:{cookie},signal:AbortSignal.timeout(10000)});assert.equal(stored.status,200);
+    const stored=await safeFetch(base+'/api/workflows/runs/'+runId,{headers:{cookie},signal:AbortSignal.timeout(10000)});assert.equal(stored.status,200);
     const {run}=await stored.json();assert.equal(run.output.verified,true);assert.ok(Number.isInteger(Number(run.output.data.content[0].text))&&Number(run.output.data.content[0].text)>0);
     const readback=await privateClient.callTool({name:'max_hn_item',arguments:{}});assert.ok(Number.isInteger(Number(readback.content[0].text))&&Number(readback.content[0].text)>0);
     // The same workflow is callable by an independently hosted server-side app.
     // Preserve original webhook permissions: only opt-in triggers expose own run receipts.
     const hook=await post('/api/workflows/'+externalWorkflow.id+'/triggers',{kind:'webhook',receipt_access:true});
-    const webhook=workflowClient({triggerId:hook.trigger.id,secret:hook.secret,request:(url,init)=>fetch(base+new URL(url).pathname,init)});
+    const webhook=workflowClient({triggerId:hook.trigger.id,secret:hook.secret,request:(url,init)=>safeFetch(base+new URL(url).pathname,init)});
     const eventId=randomUUID();
     try{
      assert.equal(hook.trigger.receipt_access,true);
@@ -171,7 +187,7 @@ try{
      await assert.rejects(webhook.receipt(runId),e=>e.status===404);
      let appRun;for(let i=0;i<40;i++){appRun=await webhook.receipt(admitted.id);if(appRun.status!=='running')break;await new Promise(r=>setTimeout(r,1500))}
      assert.equal(appRun.status,'succeeded');assert.equal(appRun.output.verified,true);assert.ok(Number.isInteger(Number(appRun.output.data.content[0].text)));
-     const denied=await fetch(base+hook.webhook_path+'/runs/'+admitted.id,{signal:AbortSignal.timeout(10000)});assert.equal(denied.status,404);
+     const denied=await safeFetch(base+hook.webhook_path+'/runs/'+admitted.id,{signal:AbortSignal.timeout(10000)});assert.equal(denied.status,404);
      await post('/api/workflows/'+externalWorkflow.id+'/triggers/'+hook.trigger.id,{},'DELETE');
      await assert.rejects(webhook.receipt(admitted.id),e=>e.status===404);
      console.log(JSON.stringify({classification:'REAL_SERVER_SIDE_APPLICATION_SDK_CONTROLLED_FIXTURE',workflow_id:externalWorkflow.id,run_id:admitted.id,authenticated_webhook:true,replayed:true,persisted_result:true,unrelated_run_denied:true,anonymous_denied:true,revocation:true,external_platform:false,external_customer:false}));
@@ -180,7 +196,7 @@ try{
    }finally{await post('/api/external-mcp/'+remoteId,{},'DELETE')}
    const usage=result(await client.callTool({name:'get_server_usage',arguments:{server_id:server.id}})).usage;
    assert.ok(usage.calls>=1&&usage.successes>=1,'real persisted invocation observed');
-   const diagnostics=await fetch(base+'/api/servers/'+server.id+'/diagnostics',{headers:{cookie},signal:AbortSignal.timeout(9000)});
+   const diagnostics=await safeFetch(base+'/api/servers/'+server.id+'/diagnostics',{headers:{cookie},signal:AbortSignal.timeout(9000)});
    assert.equal(diagnostics.status,200,'owner-scoped diagnostics available for genuine managed calls');
    const evidence=await diagnostics.json();
    assert.ok(evidence.summary.calls>=1&&evidence.summary.success>=1,'actual managed execution in diagnostics');
@@ -189,9 +205,9 @@ try{
    assert.ok(evidence.redacted,'no raw arguments or credential logging');
    // New owner-scoped Test Lab: actual GET, durable receipt, authorization and
    // explicit baseline acceptance. Test traffic is never counted as customers.
-   const unauthLab=await fetch(base+'/api/lab/servers/'+server.id,{signal:AbortSignal.timeout(9000)});
+   const unauthLab=await safeFetch(base+'/api/lab/servers/'+server.id,{signal:AbortSignal.timeout(9000)});
    assert.equal(unauthLab.status,401,'anonymous Lab evidence is forbidden');
-   const preLab=await fetch(base+'/api/lab/servers/'+server.id,{headers:{cookie},signal:AbortSignal.timeout(9000)});
+   const preLab=await safeFetch(base+'/api/lab/servers/'+server.id,{headers:{cookie},signal:AbortSignal.timeout(9000)});
    assert.equal(preLab.status,200,'owner may read Lab evidence');
    const before=await preLab.json();
    assert.ok(before.tools.some(t=>t.name==='max_hn_item'),'owned tool selection is real');
@@ -201,7 +217,7 @@ try{
    assert.equal(ownerCheck.results[0].contract_status,'matches_baseline','first successful check established the baseline');
    assert.ok(ownerCheck.results[0].schema_hash?.length===64);
    assert.ok(!JSON.stringify(ownerCheck).includes('hacker-news.firebaseio.com'),'no upstream URL in Lab receipt');
-   const afterLab=await fetch(base+'/api/lab/servers/'+server.id,{headers:{cookie},signal:AbortSignal.timeout(9000)});
+   const afterLab=await safeFetch(base+'/api/lab/servers/'+server.id,{headers:{cookie},signal:AbortSignal.timeout(9000)});
    assert.equal(afterLab.status,200);
    const savedLab=await afterLab.json();
    assert.ok(savedLab.checks.some(c=>c.id===ownerCheck.results[0].id),'receipt persisted in PostgreSQL');
@@ -212,9 +228,9 @@ try{
    assert.equal(baseline.accepted,true,'owner explicitly accepted the current source shape');
    const ranked=await post('/api/lab/curate',{tools:before.tools});
    assert.ok(ranked.suggestions.some(t=>t.name==='max_hn_item'),'curation uses actual owned definitions');
-   const privatePassport=await fetch(base+'/api/passport/'+slug,{signal:AbortSignal.timeout(9000)});
+   const privatePassport=await safeFetch(base+'/api/passport/'+slug,{signal:AbortSignal.timeout(9000)});
    assert.equal(privatePassport.status,404,'private integration never has public Passport');
-   const other=await fetch(base+'/api/servers/'+server.id+'/diagnostics',{signal:AbortSignal.timeout(9000)});
+   const other=await safeFetch(base+'/api/servers/'+server.id+'/diagnostics',{signal:AbortSignal.timeout(9000)});
    assert.equal(other.status,401,'no anonymous access to diagnostics');
    // A newly staged tool must not affect the live published MCP tool list.
    const staged=await post('/api/servers/'+server.id+'/tools',{
@@ -222,7 +238,7 @@ try{
      url:'https://hacker-news.firebaseio.com/v0/maxitem.json',params:[]
    });
    assert.equal(staged.tool.name,'draft_probe');
-   const dirtyResponse=await fetch(base+'/api/servers/'+server.id,{headers:{cookie},signal:AbortSignal.timeout(8000)});
+   const dirtyResponse=await safeFetch(base+'/api/servers/'+server.id,{headers:{cookie},signal:AbortSignal.timeout(8000)});
    assert.equal(dirtyResponse.status,200);
    const dirty=await dirtyResponse.json();
    assert.equal(dirty.server.status,'published','staged tool does not unpublish');
@@ -238,7 +254,7 @@ try{
    assert.ok(nextList.tools.some(t=>t.name==='draft_probe'),'new tool appears only after published cutover');
    const stopped=await post('/api/servers/'+server.id+'/unpublish',{});
    assert.equal(stopped.status,'draft');
-   const disabled=await fetch(base+'/mcp/'+slug,{method:'GET',signal:AbortSignal.timeout(8000)});
+   const disabled=await safeFetch(base+'/mcp/'+slug,{method:'GET',signal:AbortSignal.timeout(8000)});
    assert.equal(disabled.status,404,'unpublished managed endpoint not available');
    const republished=result(await client.callTool({name:'publish_server',arguments:{server_id:server.id,visibility:'private'}}));
    assert.equal(republished.status,'published');
@@ -246,7 +262,7 @@ try{
    assert.equal(removed.deleted,true,'owned tool removed');
    const starterDeleted=await post('/api/servers/'+starter.server.id,{},'DELETE');
    assert.equal(starterDeleted.deleted,true,'owned starter server removed');
-   const observed=await fetch(base+'/api/me/activation',{headers:{cookie},signal:AbortSignal.timeout(10000)});
+   const observed=await safeFetch(base+'/api/me/activation',{headers:{cookie},signal:AbortSignal.timeout(10000)});
    assert.equal(observed.status,200,'own activation history HTTP 200');
    const activation=await observed.json();
    assert.ok(activation.completed.template_started,'starter creation recorded');
@@ -255,11 +271,11 @@ try{
    assert.ok(activation.completed.tool_test_succeeded,'real upstream test recorded');
    assert.ok(activation.completed.api_key_created,'key creation recorded');
    assert.ok(activation.successful_managed_calls>=1,'managed tool invocation recorded');
-   const anonymous=await fetch(base+'/api/servers',{signal:AbortSignal.timeout(8000)});
+   const anonymous=await safeFetch(base+'/api/servers',{signal:AbortSignal.timeout(8000)});
    assert.equal(anonymous.status,401,'private workspace needs authentication');
-   const operatorDenied=await fetch(base+'/api/admin/pilot-interest',{signal:AbortSignal.timeout(8000)});
+   const operatorDenied=await safeFetch(base+'/api/admin/pilot-interest',{signal:AbortSignal.timeout(8000)});
    assert.ok([403,503].includes(operatorDenied.status),'anonymous lead access denied');
-   const adminFunnel=await fetch(base+'/api/admin/funnel',{signal:AbortSignal.timeout(8000)});
+   const adminFunnel=await safeFetch(base+'/api/admin/funnel',{signal:AbortSignal.timeout(8000)});
    assert.ok([403,503].includes(adminFunnel.status),'commercial funnel requires private operator authentication');
    console.log(JSON.stringify({result:'PASS',host:base,authentication:'bearer-key',created_server:true,starter_template:'PASS',edit_unpublish_delete:'PASS',operator_scope:'PASS',verified_activation:'PASS',lead_consent_validation:'PASS',read_only_tool_test:'PASS',private_mcp_connect:'PASS',real_tool_invocation:'PASS',stored_usage:'PASS',test_account:true,external_customer:false}));
  }finally{if(privateClient)await privateClient.close();await client.close();}
