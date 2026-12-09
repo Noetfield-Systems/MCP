@@ -9,7 +9,8 @@ const packageArgs = ['--yes', '--package=chrome-devtools-mcp@1.16.0', 'chrome-de
 const rpcTimeout = '--rpc-timeout=120s';
 
 function run(args, label) {
-  const result = spawnSync('npx', [...packageArgs, ...args, rpcTimeout], {
+  const cliArgs = args[0] === 'start' ? args : [...args, rpcTimeout];
+  const result = spawnSync('npx', [...packageArgs, ...cliArgs], {
     encoding: 'utf8', env, timeout: 150_000, maxBuffer: 8 * 1024 * 1024
   });
   const output = `${result.stdout || ''}\n${result.stderr || ''}`;
