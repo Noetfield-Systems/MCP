@@ -72,3 +72,10 @@ test('authorized workflow write has stable run identity and resumes verified che
 });
 
 test('all workflow starters are valid independent editable read-only drafts and execute through the existing DAG',async()=>{for(const {id} of workflowTemplates()){const w=workflowTemplate(id),copy=workflowTemplate(id);assert.deepEqual(workflowInput(w),w);w.nodes[0].label='Changed';assert.notEqual(copy.nodes[0].label,w.nodes[0].label);assert.ok(w.nodes.every(n=>n.type!=='mcp_write'));const calls=[];const result=await executeWorkflow({owner:'fixture',run:'fixture',workflow:copy,signal:new AbortController().signal,open:async(owner,source)=>{assert.equal(source,'public');return {tools:[{name:'search_servers'}],run:async(tool,args)=>{calls.push(args.query);return {source:'public',verified:true,result:{query:args.query}}},close:async()=>{}}}});assert.ok(result);assert.equal(calls.length,id==='compare-integrations'?2:1);if(id==='conditional-search')assert.deepEqual(calls,['commerce']);}assert.equal(workflowTemplate('unknown'),null);});
+
+test('webhook receipt access is opt-in, existing grants remain invocation-only',()=>{
+ assert.deepEqual(triggerInput({kind:'webhook'}),{kind:'webhook',interval:null});
+ assert.deepEqual(triggerInput({kind:'webhook',receipt_access:true}),{kind:'webhook',interval:null,receiptAccess:true});
+ assert.throws(()=>triggerInput({kind:'event',receipt_access:true}),/INVALID_RECEIPT_ACCESS/);
+ assert.throws(()=>triggerInput({kind:'webhook',receipt_access:'true'}),/INVALID_RECEIPT_ACCESS/);
+});
