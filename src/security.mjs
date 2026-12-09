@@ -40,6 +40,12 @@ export function pinnedPublicLookup(address){
     else cb(null,address,4);
   };
 }
+export async function publicDispatcher(target){
+ const u=validatedTarget(target);
+ const answers=await dns.lookup(u.hostname,{all:true,family:4,verbatim:true});
+ if(!answers.length||answers.some(a=>blockedIp(a.address)))throw Error('Endpoint DNS is not a public IPv4 address');
+ return new Agent({connect:{lookup:pinnedPublicLookup(answers[0].address)},connections:1,pipelining:0});
+}
 export function upstreamCredentialHeaders(authorization,authScheme='bearer',method='GET',target){
  if(!['bearer','n8n-api-key'].includes(authScheme)||(authScheme==='n8n-api-key'&&(!authorization||(method!=='GET'&&!(method==='POST'&&target instanceof URL&&!target.search&&/^\/api\/v1\/workflows\/[A-Za-z0-9_-]{1,100}\/(activate|deactivate)$/.test(target.pathname))))))throw Error('UNSUPPORTED_UPSTREAM_AUTH_SCHEME');
  if(!authorization)return {};
@@ -61,10 +67,7 @@ export async function safeRequest(value,{authorization,authorizedHost='api.githu
   // Token injection is server-side only, host-pinned and never redirected.
   // OAuth defaults to api.github.com; BYOK must explicitly declare its exact fixed host.
   if(authorization&&(u.hostname.toLowerCase()!==authorizedHost||typeof authorization!=='string'||!/^Bearer [A-Za-z0-9~+/_=.-]{10,6000}$/.test(authorization)))throw Error('UPSTREAM_AUTH_HOST_OR_TOKEN_INVALID');
-  const answers=await dns.lookup(u.hostname,{all:true,family:4,verbatim:true});
-  if(!answers.length||answers.some(a=>blockedIp(a.address))) throw new Error('Endpoint DNS is not a public IPv4 address');
-  const address=answers[0].address;
-  const dispatcher=new Agent({connect:{lookup:pinnedPublicLookup(address)},connections:1,pipelining:0});
+  const dispatcher=await publicDispatcher(u);
   try {
     const hasBody=method!=='GET'&&(method!=='DELETE'||Object.keys(body).length>0);
     const response=await undiciFetch(u,{method,redirect:'manual',headers:{Accept:'application/json, text/plain;q=0.9',...credentialHeaders,...(method==='GET'?{}:{'Idempotency-Key':idempotencyKey}),...(hasBody?{'Content-Type':'application/json'}:{})},...(hasBody?{body:JSON.stringify(body)}:{}),dispatcher,signal:AbortSignal.timeout(8000)});
