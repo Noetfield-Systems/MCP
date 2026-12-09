@@ -274,6 +274,15 @@ export async function initDb(){
   ),published_revision=coalesce((SELECT max(version) FROM server_revisions WHERE server_id=s.id),0)
   WHERE s.status='published' AND s.published_snapshot IS NULL;
   -- One private, owner-bound key per server, encrypted before storage. No secret in URLs/tool JSON.
+  CREATE TABLE IF NOT EXISTS external_mcp_sources (
+    id uuid PRIMARY KEY,owner_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    name text NOT NULL,endpoint text NOT NULL,auth_kind text NOT NULL CHECK(auth_kind IN ('none','bearer','oauth')),
+    provider text,token_cipher text,tools jsonb NOT NULL,revision integer NOT NULL DEFAULT 1,
+    created_at timestamptz NOT NULL DEFAULT now(),UNIQUE(owner_id,endpoint),
+    CHECK((auth_kind='none' AND provider IS NULL AND token_cipher IS NULL) OR
+          (auth_kind='bearer' AND provider IS NULL AND token_cipher IS NOT NULL) OR
+          (auth_kind='oauth' AND provider IS NOT NULL AND token_cipher IS NULL))
+  );
   CREATE TABLE IF NOT EXISTS server_upstream_keys (
     server_id uuid PRIMARY KEY REFERENCES servers(id) ON DELETE CASCADE,
     hostname text NOT NULL,
