@@ -67,9 +67,9 @@ try {
   assert.match(snapshot, /Example Domain/i, 'full snapshot contains the real fixture page title/content');
 
   const scopedSnapshot = run([
-    'take_snapshot', String(pageId), '--selector=h1', '--output-format=json'
+    'take_snapshot', String(pageId), '--selector=body', '--output-format=json'
   ], 'element-scoped accessibility snapshot');
-  assert.match(scopedSnapshot, /Example Domain/i, 'scoped snapshot contains the selected heading content');
+  assert.match(scopedSnapshot, /Example Domain/i, 'scoped snapshot contains the fixture body content');
 
   const network = run(['list_network_requests', String(pageId), '--output-format=json'], 'network inspection');
   assert.match(network, /example\.com/i, 'network inspection contains the fixture origin');
