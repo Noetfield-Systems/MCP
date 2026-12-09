@@ -15,7 +15,7 @@ test('chat completion validation accepts tool-calling messages and rejects overs
  const body={model:'openai:gpt-4.1',messages:[{role:'user',content:'Inspect this code.'},{role:'assistant',content:null,tool_calls:[{id:'call_1',type:'function',function:{name:'read_file',arguments:'{"path":"README.md"}'}}]}],tools:[{type:'function',function:{name:'read_file',description:'Read a file',parameters:{type:'object',properties:{path:{type:'string'}}}}}],stream:true,max_tokens:2048};
  assert.deepEqual(validateChatCompletion(body),{provider:'openai',model:'gpt-4.1',stream:true});
  assert.throws(()=>validateChatCompletion({model:'openai:gpt-4.1',messages:[]}),/INVALID_MESSAGES/);
- assert.throws(()=>validateChatCompletion({model:'openai:gpt-4.1',messages:[{role:'user',content:'x'}],max_tokens:9000}),/INVALID_MAX_TOKENS/);
+ assert.throws(()=>validateChatCompletion({model:'openai:gpt-4.1',messages:[{role:'user',content:'x'}],max_tokens:33000}),/INVALID_MAX_TOKENS/);
  assert.throws(()=>validateChatCompletion({model:'openai:gpt-4.1',messages:[{role:'user',content:'x'}],tools:[{type:'function',function:{name:'bad name',parameters:{}}}]}),/INVALID_TOOL_SCHEMA/);
 });
 
@@ -72,7 +72,7 @@ test('scoped OpenAI-compatible endpoint lists only connected provider models and
 test('Codex Responses requests are constrained to the fixed OpenAI Responses endpoint',()=>{
  assert.deepEqual(validateResponsesRequest({model:'openai:gpt-4.1',input:'Review this diff.',max_output_tokens:2048}),{provider:'openai',model:'gpt-4.1',stream:false});
  assert.throws(()=>validateResponsesRequest({model:'deepseek:deepseek-chat',input:'hello'}),/INVALID_MODEL/);
- assert.throws(()=>validateResponsesRequest({model:'openai:gpt-4.1',input:'hello',max_output_tokens:9000}),/INVALID_MAX_OUTPUT_TOKENS/);
+ assert.throws(()=>validateResponsesRequest({model:'openai:gpt-4.1',input:'hello',max_output_tokens:33000}),/INVALID_MAX_OUTPUT_TOKENS/);
  assert.equal(RESPONSES_PROVIDERS.openai,'https://api.openai.com/v1/responses');
 });
 
