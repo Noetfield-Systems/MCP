@@ -25,6 +25,8 @@ The public directory and authenticated Builder are intentionally different contr
 
 The authenticated ChatGPT Foundry connection returned the account identity and owned-server list under the granted Builder scopes. That proves named-client authentication and account-scoped listing, not customer adoption or upstream execution.
 
+The current connected ChatGPT tool catalog does **not** expose `invoke_owned_read_tool` or `list_owned_read_tools`. The two private owned servers inspected through `inspect_owned_server` each have one configured GET operation but report `upstream_tested: false`; their usage readback is zero calls. Therefore the existing v0.2.5 ChatGPT surface currently proves account management, not daily execution of those private integrations. Preserve the submitted package as directed; do not describe these servers as operational until an authorized client with the managed-invocation tool actually executes and reads back an outcome.
+
 ## Interpretation of the score
 
 The low completeness dimension is consistent with Glama evaluating the anonymous public catalog while the Registry title advertises the broader Build/Test/Publish product. The owner-scoped Builder operations are deliberately authenticated and therefore are not available to an unauthenticated scanner. Do not expose private write operations merely to improve a directory score.
