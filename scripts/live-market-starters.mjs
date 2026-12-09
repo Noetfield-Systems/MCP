@@ -83,14 +83,15 @@ try{
 }finally{
  if(client)await client.close().catch(()=>{});
  if(created){
-  if(keyId)await request('/api/keys/'+keyId,{method:'DELETE'}).catch(()=>{});
-  await request('/api/auth/logout',{method:'POST',data:{}}).catch(()=>{});
-  if(process.env.FOUNDRY_PRESERVE_RECEIPTS==='true'&&preserveReceipt){
-   console.log(JSON.stringify({classification:'PERSISTENT_INTERNAL_ACCEPTANCE_FIXTURE_NOT_CUSTOMER',server_id:serverId,private:true,api_key_revoked:true,receipt_retained:true}));
+  let apiKeyRevoked=!keyId,sessionRevoked=false;
+  if(keyId){try{const r=await request('/api/keys/'+keyId,{method:'DELETE'});apiKeyRevoked=[200,204].includes(r.status);}catch{}}
+  try{const r=await request('/api/auth/logout',{method:'POST',data:{}});sessionRevoked=r.status===200;}catch{}
+  if(process.env.FOUNDRY_PRESERVE_RECEIPTS==='true'&&preserveReceipt&&apiKeyRevoked&&sessionRevoked){
+   console.log(JSON.stringify({classification:'PERSISTENT_INTERNAL_ACCEPTANCE_FIXTURE_NOT_CUSTOMER',server_id:serverId,private:true,api_key_revoked:apiKeyRevoked,session_revoked:sessionRevoked,receipt_retained:true}));
   }else{
    const deleted=await json('/api/account',{method:'DELETE',data:{password}});
    assert.equal(deleted.deleted,true,'fixture account, private server and execution receipts cleaned up');
-   console.log('MARKET_FIXTURE_ACCOUNT_DELETED');
+   console.log(JSON.stringify({classification:'MARKET_FIXTURE_ACCOUNT_DELETED',api_key_revoked:apiKeyRevoked,session_revoked:sessionRevoked}));
   }
  }
 }
