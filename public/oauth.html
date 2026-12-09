@@ -17,9 +17,14 @@
 <div id="oauth-bindings" class="team-list"></div></section>
 <aside class="product-panel"><span class="workspace-eyebrow">HOW PERMISSIONS WORK</span><h3>A constrained OAuth route.</h3><div class="connect-checklist">
 <div><span>01</span> Authenticate to your existing Foundry workspace</div><div><span>02</span> Approve GitHub's limited user-profile read scope</div><div><span>03</span> Assign the connection only to a private MCP server</div><div><span>04</span> Execute HTTPS GET requests only to api.github.com</div><div><span>05</span> Disconnect locally and revoke remote access in GitHub if needed</div>
-</div><p class="expansion-note">GitHub OAuth application credentials must be configured by the Foundry operator before this connector can authorize a user. The presence of this page does not mean a GitHub account is connected. OAuth for arbitrary third-party providers is not enabled here.</p>
+</div><p class="expansion-note">GitHub OAuth application credentials must be configured by the Foundry operator before this connector can authorize a user. The presence of this page does not mean a GitHub account is connected. Additional operator-configured OAuth providers appear below.</p>
 <a class="btn btn-outline" href="/developers">Read developer docs</a></aside></div>
 
+<section class="product-panel" id="outbound-providers-panel" style="margin:20px 0 40px">
+ <span class="workspace-eyebrow">OUTBOUND OAUTH / PROVIDER CONNECTIONS</span>
+ <h3>Connect another authorized API</h3><p>Available providers are configured by the operator. Connections stay private and are restricted to their configured HTTPS API host.</p>
+ <p id="outbound-status" role="status">Checking provider availability…</p><div id="outbound-providers" class="team-list"></div>
+</section>
 <section class="product-panel" id="byok-panel" style="margin:20px 0 40px">
  <span class="workspace-eyebrow">PRIVATE UPSTREAM API · CUSTOMER-OWNED BEARER</span>
  <h3>Connect one private API with your own key.</h3>
@@ -44,4 +49,4 @@
  <div><strong>RESOURCES</strong><a href="/developers">Developer docs</a><a href="/team">Teams</a><a href="/oauth">OAuth</a><a href="/privacy">Privacy &amp; data</a></div>
  </div></div>
  <div class="foundry-footer-bottom"><span>© 2026 MCP Foundry · An independent Noetfield Systems Inc. product.</span><span><a href="https://github.com/Noetfield-Systems/MCP" target="_blank" rel="noopener noreferrer">GitHub</a> &nbsp;·&nbsp; <a href="https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Noetfield-Systems%2Fmcp-foundry/versions/0.1.0" target="_blank" rel="noopener noreferrer">MCP Registry</a></span></div>
-</footer><script type="module" src="/oauth.js"></script><script src="/site-shell.js?v=20261118-b" defer></script></body></html>
+</footer><script type="module" src="/oauth.js?v=2"></script><script src="/site-shell.js?v=20261118-b" defer></script></body></html>
