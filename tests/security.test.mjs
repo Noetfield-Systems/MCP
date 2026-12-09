@@ -56,7 +56,8 @@ test('actual public assets and pages cannot exhaust the execution budget',()=>{
  const operations=[['/api/auth/login','POST'],['/api/auth/providers','GET'],['/api/auth/passkeys','GET'],['/mcp/foundry','POST'],['/api/private.js','GET'],['/oauth/token','POST'],['/identity.js','POST'],['/unknown.svg','GET'],['/privacy','POST'],['/api/chat','GET']];
  for(let i=0;i<180;i++)assert.equal(request(...operations[i%operations.length]).status,200);
  assert.equal(request('/api/auth/login','POST').status,429);
- assert.equal(request('/api/agent-commerce').status,429);
+ assert.equal(request('/api/agent-commerce').status,200);
+ assert.equal(request('/api/auth/register','POST').status,200);
  assert.equal(request('/api/auth/login','POST','203.0.113.2').status,200);
  clock+=30000;assert.equal(request('/api/auth/login','POST').headers['Retry-After'],'30');
  clock+=30000;assert.equal(request('/api/auth/login','POST').status,200);assert.equal(request('/identity.js').status,200);assert.equal(request('/privacy').status,200);
@@ -87,4 +88,18 @@ test('identity introspection has a bounded budget independent of mutations and o
  for(let i=0;i<179;i++)assert.equal(call('/api/servers'),200);
  assert.equal(call('/api/me','POST'),429);
  assert.equal(call('/api/me/orders'),429);
+});
+
+test('commerce discovery and registration retain finite independent quotas without bypassing other operations',()=>{
+ const middleware=throttle({now:()=>1000});
+ const call=(path,method='GET')=>{let status=200;const res={setHeader(){},status(n){status=n;return this},json(){return this}};middleware({path,method,ip:'203.0.113.2'},res,()=>{});return status};
+ for(let i=0;i<180;i++)assert.equal(call('/api/servers'),200);
+ assert.equal(call('/api/servers'),429);
+ for(let i=0;i<180;i++)assert.equal(i%2?call('/api/agent-commerce'):call('/api/agent-commerce/recommend','POST'),200);
+ assert.equal(call('/api/agent-commerce'),429);
+ assert.equal(call('/api/agent-commerce/recommend','POST'),429);
+ for(let i=0;i<180;i++)assert.equal(call('/api/auth/register','POST'),200);
+ assert.equal(call('/api/auth/register','POST'),429);
+ for(const path of ['/api/agent-commerce/checkout','/api/auth/register/other','/api/servers'])assert.equal(call(path,'POST'),429);
+ assert.equal(call('/api/agent-commerce','POST'),429);assert.equal(call('/api/auth/register','GET'),429);
 });
