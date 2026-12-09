@@ -5,6 +5,7 @@ import {PROVIDERS,storedKey,fetchCatalog} from './native-chat.mjs';
 import {explicitScope} from './agent-access.mjs';
 
 const modelPattern=/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$/;
+export const RESPONSES_PROVIDERS=Object.freeze({openai:'https://api.openai.com/v1/responses'});
 const roles=new Set(['system','developer','user','assistant','tool']);
 const fail=(res,status,code,extra={})=>res.status(status).json({error:{message:code,type:'invalid_request_error',code,...extra}});
 const int=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
@@ -62,6 +63,22 @@ export function validateChatCompletion(body,providers=PROVIDERS){
  return {...ref,stream:body.stream===true};
 }
 
+export function validateResponsesRequest(body,providers=RESPONSES_PROVIDERS){
+ if(!object(body))throw Error('INVALID_REQUEST_BODY');
+ const ref=parseModelRef(body.model,providers);
+ if(!ref)throw Error('INVALID_MODEL');
+ if(body.input===undefined&&typeof body.previous_response_id!=='string')throw Error('INVALID_INPUT');
+ if(typeof body.input==='string'&&body.input.length>1500000)throw Error('INPUT_TOO_LARGE');
+ if(Array.isArray(body.input)&&body.input.length>100)throw Error('INPUT_TOO_LARGE');
+ if(body.instructions!==undefined&&(typeof body.instructions!=='string'||body.instructions.length>100000))throw Error('INVALID_INSTRUCTIONS');
+ if(body.tools!==undefined&&(!Array.isArray(body.tools)||body.tools.length>128||JSON.stringify(body.tools).length>150000))throw Error('INVALID_TOOLS');
+ if(body.stream!==undefined&&typeof body.stream!=='boolean')throw Error('INVALID_STREAM');
+ if(body.max_output_tokens!==undefined&&!int(body.max_output_tokens,1,8192))throw Error('INVALID_MAX_OUTPUT_TOKENS');
+ if(body.temperature!==undefined&&(typeof body.temperature!=='number'||!Number.isFinite(body.temperature)||body.temperature<0||body.temperature>2))throw Error('INVALID_TEMPERATURE');
+ if(body.top_p!==undefined&&(typeof body.top_p!=='number'||!Number.isFinite(body.top_p)||body.top_p<0||body.top_p>1))throw Error('INVALID_TOP_P');
+ return {...ref,stream:body.stream===true};
+}
+
 export function normalizeUsage(usage,provider){
  if(!object(usage))return {prompt_tokens:null,completion_tokens:null,total_tokens:null,reported_cost_usd:null};
  const safe=v=>Number.isSafeInteger(v)&&v>=0?v:null;
@@ -79,7 +96,7 @@ export function extractSseUsage(text,provider){
   if(!line.startsWith('data:'))continue;
   const data=line.slice(5).trim();
   if(!data||data==='[DONE]')continue;
-  try{const parsed=JSON.parse(data);if(parsed?.usage)result=normalizeUsage(parsed.usage,provider);}catch{}
+  try{const parsed=JSON.parse(data);const rawUsage=parsed?.usage||parsed?.response?.usage;if(rawUsage)result=normalizeUsage(rawUsage,provider);}catch{}
  }
  return result;
 }
@@ -124,7 +141,7 @@ function providerError(status){
  return {status:400,code:'PROVIDER_REJECTED_REQUEST'};
 }
 
-export function modelApiRouter({readKey,query=q,resolveKey=storedKey,providerUrls=PROVIDERS,catalog=fetchCatalog,fetcher=fetch}={}){
+export function modelApiRouter({readKey,query=q,resolveKey=storedKey,providerUrls=PROVIDERS,responsesUrls=RESPONSES_PROVIDERS,catalog=fetchCatalog,fetcher=fetch}={}){
  if(typeof readKey!=='function')throw Error('MODEL_API_AUTH_REQUIRED');
  const r=express.Router();
  const auth=async(req,res,next)=>{
@@ -166,6 +183,60 @@ export function modelApiRouter({readKey,query=q,resolveKey=storedKey,providerUrl
     FROM model_api_usage WHERE account_id=$1 AND created_at>=date_trunc('month',now())`,[req.modelPrincipal.id])).rows[0]||{};
    res.set('Cache-Control','no-store').json({period:'current_calendar_month',requests:Number(row.requests||0),prompt_tokens:Number(row.prompt_tokens||0),completion_tokens:Number(row.completion_tokens||0),total_tokens:Number(row.total_tokens||0),provider_reported_cost_usd:Number(row.provider_reported_cost_usd||0),cost_basis:'provider_reported_only; missing provider cost is not estimated'});
   }catch{return fail(res,503,'USAGE_UNAVAILABLE');}
+ });
+ r.post('/responses',auth,async(req,res)=>{
+  let parsed;
+  try{parsed=validateResponsesRequest(req.body,responsesUrls);}catch(e){return fail(res,400,e.message||'INVALID_REQUEST');}
+  let providerKey;
+  try{providerKey=await resolveKey(req.modelPrincipal.id,parsed.provider);}catch(e){return fail(res,409,e.message==='PROVIDER_ENCRYPTION_NOT_CONFIGURED'?'PROVIDER_ENCRYPTION_NOT_CONFIGURED':'PROVIDER_CONNECTION_REQUIRED',{provider:parsed.provider});}
+  const requestId=randomUUID(),started=Date.now();
+  try{await start(req.modelPrincipal,requestId,parsed.provider,parsed.model);}catch{return fail(res,503,'USAGE_RESERVATION_UNAVAILABLE');}
+  const controller=new AbortController();
+  res.on('close',()=>{if(!res.writableEnded)controller.abort();});
+  let upstream;
+  try{
+   const body={...req.body,model:parsed.model};
+   const headers={Authorization:'Bearer '+providerKey,'Content-Type':'application/json',Accept:parsed.stream?'text/event-stream':'application/json'};
+   upstream=await fetcher(responsesUrls[parsed.provider],{method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(120000)])});
+  }catch{
+   await finish(requestId,parsed.provider,null,'upstream_unavailable',null,Date.now()-started).catch(()=>{});
+   return fail(res,502,'UPSTREAM_UNAVAILABLE',{provider:parsed.provider,request_id:requestId});
+  }
+  if(!upstream.ok){
+   const mapped=providerError(upstream.status);await upstream.body?.cancel().catch(()=>{});
+   await finish(requestId,parsed.provider,null,'upstream_error',upstream.status,Date.now()-started).catch(()=>{});
+   return fail(res,mapped.status,mapped.code,{provider:parsed.provider,upstream_status:upstream.status,request_id:requestId});
+  }
+  res.set('Cache-Control','no-store').set('X-Foundry-Request-Id',requestId).set('X-Foundry-Provider',parsed.provider).set('X-Foundry-Model',parsed.model);
+  if(parsed.stream){
+   if(!upstream.body){await finish(requestId,parsed.provider,null,'empty_stream',upstream.status,Date.now()-started).catch(()=>{});return fail(res,502,'EMPTY_PROVIDER_STREAM',{request_id:requestId});}
+   res.status(200).set('Content-Type',upstream.headers.get('content-type')||'text/event-stream').set('X-Accel-Buffering','no');
+   let carry='',usage=null,completed=true;const decoder=new TextDecoder();
+   const consume=text=>{
+    carry+=text;let index;
+    while((index=carry.indexOf('\n'))>=0){
+     const line=carry.slice(0,index).trim();carry=carry.slice(index+1);
+     if(line.startsWith('data:')){const data=line.slice(5).trim();if(data&&data!=='[DONE]'){try{const event=JSON.parse(data);const raw=event?.usage||event?.response?.usage;if(raw)usage=normalizeUsage(raw,parsed.provider);}catch{}}}
+    }
+   };
+   try{
+    for await(const chunk of upstream.body){if(res.destroyed){completed=false;break;}const buffer=Buffer.from(chunk);res.write(buffer);consume(decoder.decode(buffer,{stream:true}));}
+    consume(decoder.decode());if(carry.startsWith('data:')){const tail=extractSseUsage(carry,parsed.provider);if(tail)usage=tail;}
+    if(!res.destroyed)res.end();
+   }catch{completed=false;if(!res.destroyed)res.end();}
+   await finish(requestId,parsed.provider,usage,completed?'completed':'partial',upstream.status,Date.now()-started).catch(()=>{});
+   return;
+  }
+  try{
+   const text=await boundedText(upstream);
+   const payload=JSON.parse(text);
+   const usage=normalizeUsage(payload.usage||payload.response?.usage,parsed.provider);
+   await finish(requestId,parsed.provider,usage,'completed',upstream.status,Date.now()-started);
+   return res.status(200).json(payload);
+  }catch(e){
+   await finish(requestId,parsed.provider,null,'invalid_provider_response',upstream.status,Date.now()-started).catch(()=>{});
+   return fail(res,502,e.message==='UPSTREAM_RESPONSE_TOO_LARGE'?'UPSTREAM_RESPONSE_TOO_LARGE':'INVALID_PROVIDER_RESPONSE',{request_id:requestId});
+  }
  });
  r.post('/chat/completions',auth,async(req,res)=>{
   let parsed;
