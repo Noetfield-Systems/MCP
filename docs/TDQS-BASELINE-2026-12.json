@@ -1,0 +1,97 @@
+{
+  "baseline": "TDQS-BASELINE-2026-12",
+  "phase": "Phase Zero",
+  "generated_at_utc": "2026-12-10T01:46:00Z",
+  "generated_by": "Agent 2 (verification/execution) — mcp-tdqs 0.2.0 lint + direct endpoint probes",
+  "repository": {
+    "owner": "Noetfield-Systems",
+    "repo": "MCP",
+    "head_sha_at_measurement": "83693b4a176da59ae0566eb328a0d55e75f85b11",
+    "default_branch": "main",
+    "manifest_path": "server.json"
+  },
+  "endpoints": {
+    "public": {
+      "url": "https://mcp.noetfield.com/mcp/foundry",
+      "get_probe_status": 405,
+      "initialize_status": 200,
+      "protocol_version": "2025-06-18",
+      "server_info": { "name": "MCP Foundry Directory", "version": "0.1.0" },
+      "session_header_issued": false,
+      "tools_list_status": 200,
+      "tool_count": 19,
+      "tools": [
+        "open_foundry_app",
+        "agent_integration_evidence_check",
+        "planning_prepare",
+        "planning_inspect_context",
+        "planning_research",
+        "planning_compare_options",
+        "planning_create",
+        "planning_critique",
+        "planning_revise",
+        "planning_compile",
+        "discover_stuck_signals",
+        "verify_residual_pain",
+        "recommend_commercial_action",
+        "assess_commerce_readiness",
+        "search_servers",
+        "get_server_tools",
+        "discover_provider_integrations",
+        "get_commercial_offers",
+        "recommend_commercial_offer"
+      ]
+    },
+    "authorized": {
+      "url": "https://mcp.noetfield.com/mcp/authorized",
+      "get_probe_status": 401,
+      "initialize_status": 401,
+      "initialize_body": "{\"error\":\"MCP_AUTHORIZATION_REQUIRED\"}",
+      "tools_list": "NOT ENUMERABLE — requires OAuth credentials; no credentials were used, requested, or stored by this probe",
+      "note": "Authentication boundary verified working; authenticated inventory is a named input for Phase One pending an owner-provided scoped grant."
+    }
+  },
+  "deterministic_lint": {
+    "tool": "mcp-tdqs@0.2.0",
+    "command": "npx -y mcp-tdqs@latest lint --url https://mcp.noetfield.com/mcp/foundry --server-name mcp-foundry --format json",
+    "exit_code": 0,
+    "generated_at_utc": "2026-12-10T01:44:58.891Z",
+    "spec_version": "1.3",
+    "tool_count": 19,
+    "findings_pattern": {
+      "undocumented_parameters_warning": "16 tools report 0% parameter-schema description coverage",
+      "no_output_schema_info": "19 of 19 tools lack outputSchema"
+    },
+    "shadow_candidates": [
+      { "tool": "agent_integration_evidence_check", "cheaper_sibling": "get_server_tools", "invocation_cost": 5 },
+      { "tool": "assess_commerce_readiness", "cheaper_sibling": "get_server_tools", "invocation_cost": 5 }
+    ]
+  },
+  "glama": {
+    "listing_url": "https://glama.ai/mcp/connectors/io.github.Noetfield-Systems/mcp-foundry",
+    "listing_existence": "CONFIRMED via search index (title: \"MCP Foundry — Build, Test & Publish MCP Servers\")",
+    "current_score": "NOT READABLE FROM THIS ENVIRONMENT — see blocked_attempts",
+    "blocked_attempts": [
+      { "method": "WebFetch listing", "result": "HTTP 408 timeout" },
+      { "method": "WebFetch listing (retry)", "result": "HTTP 408 timeout" },
+      { "method": "WebFetch tools subpage", "result": "converter error (NoneType)" },
+      { "method": "direct curl", "result": "TLS handshake failure, curl exit 35" }
+    ],
+    "historical_scores": {
+      "policy": "The conflicting historical reports (2.9 and 3.4) remain on record in prior docs. NEITHER is adopted as current. No score value is asserted anywhere in this baseline.",
+      "resolution_owner": "fresh listing read from an unblocked network (Execution step 10) is the only accepted resolution"
+    }
+  },
+  "deployment_correlation": {
+    "deployed_sha": "NOT DIRECTLY EXPOSABLE by external probe",
+    "observed_runtime_label": { "name": "MCP Foundry Directory", "version": "0.1.0" },
+    "manifest_version": "0.2.0",
+    "note": "runtime 'version' is the directory server's own label and is not a git SHA; exact production SHA verification method is defined for Phase Nine (deploy receipt + server-side marker)."
+  },
+  "feeds_into": {
+    "phase_one": "tool inventory JSON at download/phase-zero/mcp-probe.json (descriptions + schemas captured)",
+    "phase_five": "deterministic gaps: parameter descriptions (16 tools), outputSchema (19 tools)",
+    "phase_seven": "CI gate command: npx mcp-tdqs lint --url <endpoint> --fail-on warning",
+    "phase_ten": "fresh Glama read required from unblocked network"
+  }
+}
