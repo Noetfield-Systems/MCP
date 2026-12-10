@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {ACTIVATION_EVENTS,recordActivation} from '../src/activation.mjs';
 
 test('event vocabulary is an explicit restricted set',()=>{
- const required=['account_created','server_created','template_started','tool_added','tool_test_succeeded','server_published','api_key_created'];
+ const required=['account_created','server_created','server_updated','tool_updated','template_started','tool_added','tool_test_succeeded','server_published','api_key_created'];
  assert.deepEqual([...ACTIVATION_EVENTS],required);
  assert.ok(Object.isFrozen(ACTIVATION_EVENTS));
 });
