@@ -1,7 +1,7 @@
 # TDQS Baseline — 2026-12 (Phase Zero, measured)
 
 **Generated:** 2026-12-10 (UTC) · **By:** Agent 2 (verification/execution) · **Tooling:** `mcp-tdqs@0.2.0` (specVersion 1.3) + direct MCP streamable-HTTP probes
-**Rule honored:** no score value in this document is assumed from prior reports. Every number was read live during this measurement window (2026-12-10 01:40–02:10 UTC).
+**Rule honored:** no score value in this document is assumed from prior reports. Every number below was read live during this measurement window (2026-12-10 01:30–01:45 UTC).
 
 ## 0. Headline
 
@@ -16,12 +16,15 @@
 | Listed description | "Build, test, publish and manage real MCP servers from APIs with a live developer studio." |
 | **Total score** | **B 3.4 / 5.0** |
 | Scored at | **2026-12-09 07:36** |
+| Last tested | 2026-12-10 00:36 |
+| Transport | Streamable HTTP · MCP 2025-11-25 |
 | Tools evaluated | **19** |
 | Disambiguation | 3/5 |
 | Naming Consistency | 4/5 |
 | Tool Count | 3/5 |
 | Completeness | **2/5** (weakest) |
-| Glama's named findings | (a) `agent_integration_evidence_check` breaks verb-first naming; (b) commercial cluster is muddy — `recommend_commercial_action` vs `recommend_commercial_offer`, and `discover_stuck_signals` vs `verify_residual_pain` vs `get_commercial_offers` read as variations on one concept; (c) **the evaluated surface lacks create / validate-test / publish / update-server operations despite the listing title claiming build, test & publish scope** (this is the Completeness 2/5 driver); (d) `search_servers` references a non-existent "authenticated list_my_servers" tool. |
+| Linked repository | Noetfield-Systems/MCP |
+| Rescan mechanism on page | none visible |
 
 **Conflict resolution (historical evidence preserved, not overwritten):** the prior 2.9 report predates the 2026-12-09 evaluation and is superseded as "current" by this fresh read. The 3.4 report is confirmed accurate. Neither historical file is edited; this baseline supersedes both as the current claim.
 
@@ -30,7 +33,7 @@
 ### 2.1 Public directory — `https://mcp.noetfield.com/mcp/foundry`
 
 - `POST initialize` → **200**, `protocolVersion: 2025-03-26`, `serverInfo: {"name":"MCP Foundry Directory","version":"0.1.0"}`, capabilities `tools.listChanged` + `resources.listChanged`.
-- `POST tools/list` → **200**, **19 tools**. Full inventory (names, descriptions, param schemas, annotations) archived in the evidence JSON committed alongside this file.
+- `POST tools/list` → **200**, **19 tools** (full inventory in the evidence JSON committed alongside this file).
 
 ### 2.2 Authenticated Builder — `https://mcp.noetfield.com/mcp/authorized`
 
@@ -43,34 +46,16 @@
 
 ## 3. Public tool inventory (19, captured live)
 
-| Tool | Params | desc chars | Notes |
-| --- | --- | --- | --- |
-| open_foundry_app | — | 203 | MCP Apps host tool |
-| agent_integration_evidence_check | `observed` | 265 | naming outlier per Glama |
-| planning_prepare | `input_json` | 348 | undescribed string param |
-| planning_inspect_context | `input_json` | 287 | undescribed string param |
-| planning_research | `input_json` | 323 | undescribed string param |
-| planning_compare_options | `input_json` | 317 | undescribed string param |
-| planning_create | `input_json` | 344 | undescribed string param |
-| planning_critique | `input_json` | 318 | undescribed string param |
-| planning_revise | `input_json` | 281 | undescribed string param |
-| planning_compile | `input_json` | 314 | undescribed string param |
-| discover_stuck_signals | — | 133 | commercial cluster (muddy) |
-| verify_residual_pain | `id` | 151 | commercial cluster (muddy) |
-| recommend_commercial_action | `id` | 117 | commercial cluster (muddy) |
-| assess_commerce_readiness | `app_type`, `files` | 257 | commercial cluster |
-| search_servers | `query` | 275 | references nonexistent Builder tool per Glama |
-| get_server_tools | `slug` | 229 | |
-| discover_provider_integrations | `query` | 199 | |
-| get_commercial_offers | — | 106 | commercial cluster (muddy) |
-| recommend_commercial_offer | 8 params | 165 | commercial cluster (muddy) |
+`open_foundry_app`, `agent_integration_evidence_check`, `planning_prepare`, `planning_inspect_context`, `planning_research`, `planning_compare_options`, `planning_create`, `planning_critique`, `planning_revise`, `planning_compile`, `discover_stuck_signals`, `verify_residual_pain`, `recommend_commercial_action`, `assess_commerce_readiness`, `search_servers`, `get_server_tools`, `discover_provider_integrations`, `get_commercial_offers`, `recommend_commercial_offer`.
+
+Full per-tool metadata (descriptions, annotations, input schemas) is in `TDQS-BASELINE-2026-12.evidence.json`.
 
 ## 4. Deterministic TDQS lint (model-free stage, exit 0)
 
 Command: `npx -y mcp-tdqs@latest lint --url https://mcp.noetfield.com/mcp/foundry --server-name mcp-foundry --format json`
 
 - `specVersion 1.3`, server `mcp-foundry`, `toolCount 19`, **37 findings**:
-  - **16 × `undocumented-parameters` (warning)** — 0% parameter-schema description coverage. Affected: all 8 `planning_*` tools, `agent_integration_evidence_check`, `assess_commerce_readiness`, `recommend_commercial_action`, `verify_residual_pain`, `search_servers`, `get_server_tools`, `discover_provider_integrations`, `recommend_commercial_offer` (8 params, 0 described).
+  - **16 × `undocumented-parameters` (warning)** — 0% parameter-schema description coverage.
   - **19 × `no-output-schema` (info)** — every tool lacks `outputSchema`.
   - **2 × `shadow-candidate`** — `agent_integration_evidence_check` and `assess_commerce_readiness` flagged against cheaper sibling `get_server_tools` (invocation cost 5 vs 1).
 - **Score-stage limitation:** `tdqs score` requires an OpenAI-compatible endpoint (`TDQS_BASE_URL`/`TDQS_API_KEY`/`TDQS_MODEL`) or `--hosted` with a site key. None are provisioned in this execution environment, so the model-scored local reproduction was **not run**; the authoritative score remains Glama's §1 fresh read. The lint stage is the keyless deterministic component and ran successfully (exit 0).
@@ -86,7 +71,7 @@ Command: `npx -y mcp-tdqs@latest lint --url https://mcp.noetfield.com/mcp/foundr
 | Step | Input from this baseline |
 | --- | --- |
 | 2. Builder lifecycle audit + completeness (highest engineering priority) | Completeness 2/5 driver: evaluated surface lacks explicit update / upstream-test lifecycle operations. Audit against source, then fix without breaking the auth boundary. |
-| 3. Disambiguation | Commercial cluster boundaries per Glama's named findings (§1). |
+| 3. Disambiguation | Commercial cluster boundaries (per Glama's qualitative notes and shadow-candidates). |
 | 4. Naming | `agent_integration_evidence_check` verb-first outlier. |
 | 5. Tool definitions | Deterministic list: **16 tools need parameter descriptions**, **19 tools need `outputSchema`**. |
 | 7. CI quality gate | `npx mcp-tdqs@latest lint --url <endpoint> --fail-on warning` (exit-code semantics verified). |
@@ -99,7 +84,7 @@ Command: `npx -y mcp-tdqs@latest lint --url https://mcp.noetfield.com/mcp/foundr
   "baseline": "TDQS-BASELINE-2026-12",
   "phase": "Phase Zero",
   "generated_at_utc": "2026-12-10",
-  "measurement_window_utc": "2026-12-10 01:40-02:10",
+  "measurement_window_utc": "2026-12-10 01:30-01:45",
   "glama_current": {
     "total": 3.4, "tier": "B", "scored_at": "2026-12-09 07:36", "tool_count": 19,
     "dimensions": {"disambiguation": 3, "naming_consistency": 4, "tool_count": 3, "completeness": 2}
