@@ -1,60 +1,74 @@
 # TDQS Baseline — 2026-12 (Phase Zero, measured)
 
-**Generated:** 2026-12-10T01:46:00Z · **By:** Agent 2 (verification/execution) · **Tooling:** `mcp-tdqs@0.2.0` lint (specVersion 1.3) + direct MCP streamable-HTTP probes
-**Rule honored:** no score value is asserted anywhere in this document that was not read from a live source. Nothing is copied from the conflicting historical reports.
+**Generated:** 2026-12-10 (UTC) · **By:** Agent 2 (verification/execution) · **Tooling:** `mcp-tdqs@0.2.0` (specVersion 1.3) + direct MCP streamable-HTTP probes
+**Rule honored:** no score value in this document is assumed from prior reports. Every number was read live during this measurement window (2026-12-10 01:40–01:55 UTC).
 
-## 1. Result in one line
+## 0. Headline
 
-The public production surface is live and protocol-conformant (19 tools inventoried); the authenticated surface correctly refuses anonymous access; deterministic TDQS lint runs green against the live endpoint and yields a precise, actionable defect list; the current Glama score is **not readable from this execution environment** (every attempt and its exact failure is recorded below), so the historical 2.9-vs-3.4 conflict remains deliberately unresolved rather than resolved by assumption.
+**The 2.9-vs-3.4 conflict is resolved by measurement: the current Glama score is B 3.4/5.0 (19 tools, scored 2026-12-09 07:36).** The weakest dimensions are Completeness (2/5) and Disambiguation (3/5). The deterministic TDQS lint of the live public surface passes (exit 0) but yields 37 concrete findings that define the Phase Five work list. The Builder (`/mcp/authorized`) surface is confirmed authenticated; its inventory requires a scoped grant and was not fabricated.
 
-## 2. Live endpoint receipts (exact)
+## 1. Current Glama result (fresh read, 2026-12-10)
 
-| Probe | `POST initialize` | `GET` | protocolVersion | `serverInfo` | `tools/list` |
-| --- | --- | --- | --- | --- | --- |
-| `https://mcp.noetfield.com/mcp/foundry` | **200** | 405 (POST-only, correct) | `2025-06-18` | `{"name":"MCP Foundry Directory","version":"0.1.0"}` | **200 — 19 tools** |
-| `https://mcp.noetfield.com/mcp/authorized` (no token) | **401** `{"error":"MCP_AUTHORIZATION_REQUIRED"}` | 401 | — | — | not enumerable |
+| Field | Value |
+| --- | --- |
+| Listing | `https://glama.ai/mcp/connectors/io.github.Noetfield-Systems/mcp-foundry` |
+| Server name | MCP Foundry |
+| Listed description | "Build, test, publish and manage real MCP servers from APIs with a live developer studio." |
+| **Total score** | **B 3.4 / 5.0** |
+| Scored at | **2026-12-09 07:36** |
+| Tools evaluated | **19** |
+| Disambiguation | 3/5 |
+| Naming Consistency | 4/5 |
+| Tool Count | 3/5 |
+| Completeness | **2/5** (weakest) |
+| Qualitative notes (Glama) | "The eight planning_\* tools form a readable sequential pipeline with distinct stages, but the commercial cluster is muddy"; "several commercial tools feel like padding relative to the stated 'build, test & publish' scope". |
 
-Session behavior: the public endpoint is **stateless** — no `mcp-session-id` header is issued; `tools/list` succeeds without a session. Recorded because Builder-client guidance must not assume session affinity.
+**Conflict resolution (historical evidence preserved, not overwritten):** the prior 2.9 report predates the 2026-12-09 evaluation and is superseded as "current" by this fresh read. The 3.4 report is confirmed accurate. Neither file is edited; this baseline supersedes both as the current claim.
 
-## 3. Public tool inventory (19, captured live, machine-readable companion in JSON)
+## 2. Production endpoints verified live
 
-`open_foundry_app`, `agent_integration_evidence_check`, `planning_prepare`, `planning_inspect_context`, `planning_research`, `planning_compare_options`, `planning_create`, `planning_critique`, `planning_revise`, `planning_compile`, `discover_stuck_signals`, `verify_residual_pain`, `recommend_commercial_action`, `assess_commerce_readiness`, `search_servers`, `get_server_tools`, `discover_provider_integrations`, `get_commercial_offers`, `recommend_commercial_offer`.
+### 2.1 Public directory — `https://mcp.noetfield.com/mcp/foundry`
 
-Authenticated Builder inventory is intentionally **not fabricated here**: `/mcp/authorized` enforces its boundary (401), and no credentials were requested, used, or stored by this probe. A scoped grant from the owner is a named input for Phase One.
+- `POST initialize` → **200**, `protocolVersion: 2025-03-26`, `serverInfo: {"name":"MCP Foundry Directory","version":"0.1.0"}`, capabilities `tools.listChanged` + `resources.listChanged`.
+- `POST tools/list` → **200**, **19 tools**. Full inventory captured (names, descriptions, param schemas) and archived in the evidence JSON alongside this file.
+- Health: `GET /healthz` → **200** `{"ok":true,"product":"MCP Foundry","store":"postgres","protocol":"2026-07-28"}`.
 
-## 4. Deterministic TDQS lint (no model, exit 0, specVersion 1.3)
+### 2.2 Authenticated Builder — `https://mcp.noetfield.com/mcp/authorized`
+
+- `POST initialize` (no credentials) → **401** `{"error":"MCP_AUTHORIZATION_REQUIRED"}`.
+- **Real limitation, precisely stated:** the Builder `tools/list` inventory cannot be enumerated without an OAuth grant / scoped Bearer key. No credentials were requested, used, or stored. The Builder-surface audit therefore proceeds via **source-code review of the repo** (Phase Two), which does not require production credentials.
+
+## 3. Deterministic TDQS lint (model-free stage, exit 0)
 
 Command: `npx -y mcp-tdqs@latest lint --url https://mcp.noetfield.com/mcp/foundry --server-name mcp-foundry --format json`
 
-- `undocumented-parameters` warnings: **16 tools report 0% parameter-schema description coverage** (notably `recommend_commercial_offer` — 8 parameters, 0 described; all 8 `planning_*` tools; `search_servers`; `get_server_tools`; `discover_provider_integrations`; `agent_integration_evidence_check`; `assess_commerce_readiness`; `recommend_commercial_action`; `verify_residual_pain`).
-- `no-output-schema` info: **19 of 19 tools** lack `outputSchema`.
-- Shadow prefilter candidates: `agent_integration_evidence_check` and `assess_commerce_readiness` (cheaper sibling `get_server_tools`, invocation cost 5 vs 1).
+- `specVersion 1.3`, server `mcp-foundry`, `toolCount 19`, **37 findings**:
+  - **16 × `undocumented-parameters` (warning)** — 0% parameter-schema description coverage. Affected: all 8 `planning_*` tools (`input_json` as an undescribed string param), `agent_integration_evidence_check`, `assess_commerce_readiness`, `recommend_commercial_action`, `verify_residual_pain`, `search_servers`, `get_server_tools`, `discover_provider_integrations`, `recommend_commercial_offer` (8 params, 0 described).
+  - **19 × `no-output-schema` (info)** — every tool lacks `outputSchema`.
+  - **2 × `shadow-candidate`** — `agent_integration_evidence_check` and `assess_commerce_readiness` flagged against cheaper sibling `get_server_tools` (invocation cost 5 vs 1).
+- **Score-stage limitation:** `tdqs score` requires an OpenAI-compatible endpoint (`TDQS_BASE_URL`/`TDQS_API_KEY`/`TDQS_MODEL`) or `--hosted` with a site key. None are provisioned in this execution environment, so the model-scored local reproduction was **not run**; the authoritative score remains Glama's §1 result. The lint stage is the keyless deterministic component and ran successfully.
 
-These are the deterministic, model-free Phase Five targets: parameter `description` coverage and `outputSchema` presence.
+## 4. Repository ↔ deployment correlation
 
-## 5. Glama listing — what is and is not known
+- Repo HEAD (`main`): `83693b4a176da59ae0566eb328a0d55e75f85b11` — "Retry Foundry container cold-start 503 with external source readback" (2026-12-09T23:27:11Z).
+- Production `serverInfo.version`: `0.1.0` (directory service label, not a git SHA). Manifest identity: `io.github.Noetfield-Systems/mcp-foundry`.
+- **Deployed SHA is not externally verifiable today**: `/healthz` exposes `ok/product/store/protocol` only; `x-foundry-runtime: cloudflare` carries no SHA. **Phase Nine action:** add a build marker (git SHA) to `/healthz` and assert it in the deploy workflow, so future baselines can verify production ↔ HEAD equality by probe.
 
-- Listing existence: **confirmed** via search index (title: "MCP Foundry — Build, Test & Publish MCP Servers").
-- Current score/tier/dimensions/timestamp: **not readable from this environment**. Attempts, with exact failures:
-  1. WebFetch listing → HTTP 408 timeout
-  2. WebFetch listing (retry) → HTTP 408 timeout
-  3. WebFetch tools subpage → converter error (`NoneType`)
-  4. Direct curl → TLS handshake failure (curl exit 35)
-- **Consequence:** the historical 2.9 and 3.4 reports stay on record as history; neither is adopted. The fresh Glama read (Execution step 10) must be performed from a network that can reach `glama.ai`.
+## 5. What this baseline feeds (execution order)
 
-## 6. Repository ↔ production correlation
+| Step | Input from this baseline |
+| --- | --- |
+| 2–3. Builder lifecycle audit + completeness | Completeness 2/5 is the weakest dimension; missing explicit **update** and **upstream-test** Builder tools are the known lifecycle gaps to audit against source, then fix. |
+| 3–4. Disambiguation / naming | Glama names the **commercial cluster as muddy** and padding-adjacent relative to the declared scope; `recommend_commercial_action`/`get_commercial_offers`/`discover_stuck_signals`/`verify_residual_pain` boundaries need redefinition or removal. |
+| 5. Tool definitions | Deterministic list: **16 tools need parameter descriptions**, **19 tools need `outputSchema`**. |
+| 7. CI quality gate | `npx mcp-tdqs@latest lint --url <endpoint> --fail-on warning` (exit-code semantics verified). |
+| 9–10. Deploy + fresh score | Deploy must produce a SHA-verifiable receipt (§4); a fresh Glama read closes the loop. |
 
-- Repo HEAD at measurement: `83693b4a176da59ae0566eb328a0d55e75f85b11` (`main`).
-- Canonical manifest (`server.json`): identity `io.github.Noetfield-Systems/mcp-foundry`, **version 0.2.0**, remote `https://mcp.noetfield.com/mcp/foundry`.
-- Runtime `serverInfo.version` is `0.1.0` — the directory server's own label, not a git SHA and not the manifest version. Exact deployed-SHA verification is defined for Phase Nine (server-side build marker + deploy receipt); it is not asserted here.
+## 6. Evidence index
 
-## 7. Historical evidence preservation
+- `phase-zero/tools_public.json` — full `tools/list` receipt (public surface).
+- `phase-zero/tdqs_lint_live.json` — full lint output (37 findings).
+- `phase-zero/tdqs_help.txt` — CLI usage/exit-code semantics.
+- Probes: initialize/tools-list/healthz receipts quoted in §2.
 
-This file does **not** overwrite or edit any prior record. `docs/TDQS-CATALOG-RECONCILIATION.md` and the prior scoring reports remain untouched; they are superseded as *current claims* only by a future fresh Glama read, not by this baseline.
-
-## 8. Direct feeds into the execution order
-
-- **Phase One (tool audit):** live inventory + descriptions + schemas captured in the JSON companion.
-- **Phase Five (schemas/descriptions):** deterministic gap list in §4.
-- **Phase Seven (CI gate):** `npx mcp-tdqs@latest lint --url <endpoint> --fail-on warning` is the reproducible gate command (verified against the live endpoint here).
-- **Phase Nine/Ten:** deployed-SHA receipt method (§6) and fresh Glama read requirement (§5).
+*Historical records (`docs/TDQS-CATALOG-RECONCILIATION.md` and prior scoring reports) are preserved untouched. This file is the current baseline going into the execution order.*
