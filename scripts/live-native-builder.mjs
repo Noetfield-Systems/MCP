@@ -146,7 +146,7 @@ try{
      console.log('PROVIDER_GATEWAY_SCOPED_DISCOVERY_AND_UNCONNECTED_DENIAL_PASS_NOT_PROVIDER_ACCEPTANCE');
    }finally{await gatewayClient.close();}
    const tools=await client.listTools();const names=tools.tools.map(t=>t.name);
-   for(const n of ['search_servers','create_server','list_my_servers','add_readonly_tool','import_openapi','test_readonly_tool','publish_server','get_server_usage','get_mcp_doctor_report','run_mcp_verification_checks','accept_mcp_contract_baseline']) assert.ok(names.includes(n),'missing '+n);
+   for(const n of ['search_servers','create_server','update_server','update_server_tool','validate_server','inspect_owned_server','list_my_servers','add_readonly_tool','import_openapi','test_readonly_tool','publish_server','get_server_usage','get_mcp_doctor_report','run_mcp_verification_checks','accept_mcp_contract_baseline']) assert.ok(names.includes(n),'missing '+n);
    assert.ok(names.includes('open_foundry_app'),'MCP Apps host tool discoverable');
    const appTool=tools.tools.find(t=>t.name==='open_foundry_app');
    assert.equal(appTool._meta?.ui?.resourceUri,'ui://mcp-foundry/studio.html');
@@ -170,6 +170,14 @@ try{
    assert.ok(server.id);
    const add=result(await client.callTool({name:'add_readonly_tool',arguments:{server_id:server.id,name:'max_hn_item',description:'Fetch current maximum public Hacker News item identifier',url:'https://hacker-news.firebaseio.com/v0/maxitem.json',params:[]}}));
    assert.equal(add.status,'draft');
+   const updatedServer=result(await client.callTool({name:'update_server',arguments:{server_id:server.id,name:'Disposable Conformance Updated '+suffix,description:'Updated by authenticated Builder'}}));
+   assert.ok(updatedServer.server.name.includes('Updated'));
+   const updatedTool=result(await client.callTool({name:'update_server_tool',arguments:{server_id:server.id,tool_id:add.tool.id,description:'Read current maximum Hacker News item identifier (updated definition)'}}));
+   assert.ok(updatedTool.tool.description.includes('updated definition'));
+   const definition=result(await client.callTool({name:'validate_server',arguments:{server_id:server.id}}));
+   assert.equal(definition.valid,true,'local server-definition validation');
+   const inspected=result(await client.callTool({name:'inspect_owned_server',arguments:{server_id:server.id}}));
+   assert.equal(inspected.configuration.get_operations,1);
    const test=result(await client.callTool({name:'test_readonly_tool',arguments:{server_id:server.id,tool_name:'max_hn_item',arguments_json:'{}'}}));
    assert.equal(test.ok,true);assert.ok(Number.isInteger(Number(test.response))&&Number(test.response)>0);
    const doctorBefore=result(await client.callTool({name:'get_mcp_doctor_report',arguments:{server_id:server.id}}));

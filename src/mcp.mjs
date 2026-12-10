@@ -20,7 +20,7 @@ import {schemaFor,executeTool} from './managed-execution.mjs';
 import {providerCatalog} from './provider-starters.mjs';
 import {randomUUID} from 'node:crypto';
 import {allows,builderScope,writeScope,explicitScope} from './agent-access.mjs';
-import {writeAllowed} from './managed-write.mjs';
+import {writeAllowed,writeDefinition} from './managed-write.mjs';
 import {verificationLabSnapshot,runVerificationChecks,acceptVerificationBaseline} from './verification-lab.mjs';
 
 export function managedMcp(server,tools,principal){
@@ -167,6 +167,19 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
         const server=await myServer(server_id);
         return await acceptVerificationBaseline(server,tool_id,expected_schema_hash);
       }));
+      scoped('update_server',{
+        title:'Update owned server metadata',
+        description:'Update the name or description of an MCP server you own. Published directory metadata changes immediately; this does not change its tool definitions, publish a new tool revision, or invoke an upstream API.',
+        inputSchema:z.strictObject({server_id:z.string().uuid(),name:z.string().trim().min(2).max(100).optional(),description:z.string().max(400).optional()}),
+        annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}
+      },guarded(async({server_id,name,description})=>{
+        if(name===undefined&&description===undefined)throw Error('SERVER_UPDATE_FIELD_REQUIRED');
+        const server=await myServer(server_id);
+        const {rows}=await q('UPDATE servers SET name=COALESCE($2,name),description=COALESCE($3,description),updated_at=now() WHERE id=$1 AND owner_id=$4 RETURNING id,name,slug,status,visibility,updated_at',[server.id,name??null,description??null,principal.id]);
+        if(!rows.length)throw Error('SERVER_NOT_FOUND');
+        await recordActivation('server_updated',principal.id,server.id,'native_mcp');
+        return {server:rows[0],tool_definitions_changed:false,published_tool_revision_unchanged:true};
+      }));
       scoped('create_server',{
         description:'Create a new draft MCP server in your Foundry workspace. This does not publish it.',
         inputSchema:z.object({name:z.string().trim().min(2).max(100),slug:z.string().regex(/^[a-z][a-z0-9-]{2,48}$/),description:z.string().max(400).default('')}),annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}
@@ -183,8 +196,57 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
         type:z.enum(['string','integer','number','boolean']),
         required:z.boolean().default(false)
       });
+      scoped('update_server_tool',{
+        title:'Update an existing read-only server tool',
+        description:'Update the description, HTTPS target or declared path/query parameters of an existing GET tool in a server you own. Changes stay in draft until you publish. Managed write operations are not modified by this tool.',
+        inputSchema:z.strictObject({server_id:z.string().uuid(),tool_id:z.string().uuid(),description:z.string().trim().min(3).max(280).optional(),url:z.url().max(1500).optional(),params:z.array(param).max(18).optional()}),
+        annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}
+      },guarded(async({server_id,tool_id,description,url,params})=>{
+        if(description===undefined&&url===undefined&&params===undefined)throw Error('TOOL_UPDATE_FIELD_REQUIRED');
+        const server=await myServer(server_id);
+        const existing=await q('SELECT * FROM tools WHERE id=$1 AND server_id=$2',[tool_id,server.id]);
+        if(!existing.rows.length)throw Error('TOOL_NOT_FOUND_IN_SERVER');
+        const current=existing.rows[0];
+        if(current.method!=='GET')throw Error('UPDATE_SERVER_TOOL_SUPPORTS_GET_ONLY');
+        const nextUrl=url??current.url,nextParams=params??current.params??[];
+        validatedTarget(nextUrl);
+        const sample={};
+        for(const p of nextParams)if(p.required)sample[p.name]=p.type==='integer'||p.type==='number'?1:p.type==='boolean'?true:'foundry-test';
+        schemaFor(nextParams).parse(sample);
+        toolUrl({url:nextUrl,params:nextParams},sample);
+        const updated=await q('UPDATE tools SET description=COALESCE($3,description),url=$4,params=$5::jsonb WHERE id=$1 AND server_id=$2 AND method=\'GET\' RETURNING id,name,description,url,params',[tool_id,server.id,description??null,nextUrl,JSON.stringify(nextParams)]);
+        if(!updated.rows.length)throw Error('TOOL_NOT_FOUND_IN_SERVER');
+        await markDraftChanged(server.id);
+        await recordActivation('tool_updated',principal.id,server.id,'native_mcp');
+        return {tool:updated.rows[0],status:server.status,unpublished_changes:server.status==='published'};
+      }));
+      scoped('validate_server',{
+        title:'Validate an owned server definition',
+        description:'Validate the saved tool definitions of a server you own before upstream testing or publication. Checks tool names, HTTPS targets, declared parameter schemas and managed-write policies. This is a local definition check: it makes no upstream request and does not publish.',
+        inputSchema:z.strictObject({server_id:z.string().uuid()}),
+        annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}
+      },guarded(async({server_id})=>{
+        const server=await myServer(server_id);
+        const {rows}=await q('SELECT id,name,description,method,url,params,write_policy FROM tools WHERE server_id=$1 ORDER BY name',[server.id]);
+        const errors=[];
+        for(const tool of rows){
+          try{
+            if(!/^[a-z][a-z0-9_]{1,59}$/.test(tool.name))throw Error('INVALID_TOOL_NAME');
+            if(typeof tool.description!=='string'||tool.description.trim().length<3||tool.description.length>280)throw Error('INVALID_TOOL_DESCRIPTION');
+            validatedTarget(tool.url);
+            if(!['GET','POST','PUT','PATCH','DELETE'].includes(tool.method))throw Error('UNSUPPORTED_METHOD');
+            if(tool.method==='GET'){
+              const args={};
+              for(const p of tool.params||[])if(p.required)args[p.name]=p.type==='integer'||p.type==='number'?1:p.type==='boolean'?true:'foundry-test';
+              schemaFor(tool.params||[]).parse(args);
+              toolUrl(tool,args);
+            }else writeDefinition(tool);
+          }catch(e){errors.push({tool_name:tool.name,code:String(e.message||'INVALID_TOOL_DEFINITION').slice(0,100)});}
+        }
+        return {server:{id:server.id,slug:server.slug,status:server.status,visibility:server.visibility},valid:rows.length>0&&errors.length===0,operation_count:rows.length,errors,upstream_tested:false,published_revision:server.published_revision??null,has_unpublished_changes:!!server.has_unpublished_changes};
+      }));
       scoped('add_readonly_tool',{
-        description:'Add a GET-only HTTPS tool to a server that you own. Values are allowed only in declared query/path parameters. Editing a published server keeps its live revision running until the next publish.',
+        description:'Add a read-only GET operation to a server you own. The target must be a public HTTPS endpoint; only declared path/query parameters are accepted. Adding to a published server changes its draft while the previous published revision remains live until you publish again.',
         inputSchema:z.object({
           server_id:z.string().uuid(),name:z.string().regex(/^[a-z][a-z0-9_]{1,59}$/),
           description:z.string().trim().min(3).max(280),url:z.url().max(1500),
@@ -203,7 +265,7 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
         }catch(e){if(e.code==='23505')throw Error('Duplicate tool name');throw e;}
       }));
       scoped('import_openapi',{
-        description:'Import OpenAPI JSON or YAML GET operations as draft MCP tools. Only public HTTPS servers and read-only GET operations are supported.',
+        description:'Import up to 30 supported OpenAPI GET operations from a supplied JSON or YAML document into a server draft you own. Only public HTTPS targets and declared path/query parameters are imported; POST/PUT/PATCH/DELETE operations are ignored. This changes the Foundry draft, not the upstream API. Validate, test and publish separately.',
         inputSchema:z.object({
           server_id:z.string().uuid(),base_url:z.url(),openapi_json:z.string().min(5).max(262144)
         }),annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}
@@ -222,8 +284,8 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
         if(added){await markDraftChanged(server.id);await recordActivation('tool_added',principal.id,server.id,'native_mcp');}
         return {found:entries.length,added,status:server.status,unpublished_changes:!!added&&server.status==='published'};
       }));
-      if(!directoryPlugin)scoped('test_readonly_tool',{
-        description:'Run one real read-only tool against its upstream HTTPS API, only for an MCP server you own. This is a test, not a customer invocation.',
+      scoped('test_readonly_tool',{
+        description:'Execute the selected GET operation against the exact HTTPS API target configured on a server you own, using only its declared path/query arguments and existing scoped upstream credential. Makes a real external read request and records a Foundry test event; it never writes upstream data, publishes a revision or represents a customer invocation. Use after validate_server and before publication. Not for arbitrary URLs or managed write operations.',
         inputSchema:z.object({server_id:z.string().uuid(),tool_name:z.string().max(60),arguments_json:z.string().max(10000).default('{}')}),annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true}
       },guarded(async({server_id,tool_name,arguments_json})=>{
         const server=await myServer(server_id);
@@ -236,7 +298,7 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
         await recordActivation('tool_test_succeeded',principal.id,server.id,'native_mcp');
         return {ok:true,source,status:data.status,content_type:data.contentType,response:data.body.slice(0,16000)};
       }));
-      if(directoryPlugin)scoped('inspect_owned_server',{
+      scoped('inspect_owned_server',{
         title:'Inspect owned server configuration',
         description:'Inspect the saved configuration of one owned Foundry server, including draft status, visibility, number of configured operations, and whether any operation definitions are present. This does not call upstream APIs, run tools, change settings, or prove runtime readiness.',
         inputSchema:z.strictObject({server_id:z.string().uuid()}),
@@ -248,7 +310,7 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
         return {server:{id:server.id,name:server.name,slug:server.slug,status:server.status,visibility:server.visibility},configuration:{configured_operations:count.configured_operations,get_operations:count.get_operations,has_operation_definitions:count.configured_operations>0},upstream_tested:false};
       }));
       scoped('publish_server',{
-        description:'Publish one of your MCP servers after at least one tool has been registered. Visibility may be public or private.',
+        description:'Publish a validated draft of a server you own as an immutable tool revision. Requires at least one valid configured operation; publication validates endpoint and managed-write policy but does not itself run an upstream test or prove customer usage. Visibility may be public or private; authenticated upstream credentials and managed writes require private visibility.',
         inputSchema:z.object({server_id:z.string().uuid(),visibility:z.enum(['public','private']).default('public')}),annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:true}
       },guarded(async({server_id,visibility})=>{
         const server=await myServer(server_id);

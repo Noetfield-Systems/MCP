@@ -27,7 +27,7 @@ test('anonymous directory, authenticated Builder and standalone native contracts
   for(const n of ['open_foundry_app','agent_integration_evidence_check','assess_commerce_readiness','search_servers','get_server_tools','discover_provider_integrations','get_commercial_offers','recommend_commercial_offer','planning_prepare','planning_inspect_context','planning_research','planning_compare_options','planning_create','planning_critique','planning_revise','planning_compile','discover_stuck_signals','verify_residual_pain','recommend_commercial_action']){
    assert.ok(publicNames.includes(n),'anonymous public catalog missing '+n);
   }
-  for(const n of ['get_authenticated_identity','list_my_servers','create_server','add_readonly_tool','import_openapi','publish_server','get_server_usage','inspect_owned_server']){
+  for(const n of ['get_authenticated_identity','list_my_servers','create_server','update_server','update_server_tool','validate_server','add_readonly_tool','import_openapi','publish_server','get_server_usage','inspect_owned_server','test_readonly_tool']){
    assert.ok(!publicNames.includes(n),'anonymous public catalog exposed Builder operation '+n);
    assert.ok(directoryNames.includes(n),'authenticated Builder catalog missing '+n);
   }
@@ -37,13 +37,24 @@ test('anonymous directory, authenticated Builder and standalone native contracts
    assert.ok(!directoryNames.includes(n),'OAuth Directory contract must not expose '+n);
    assert.ok(nativeNames.includes(n),'standalone native contract lost '+n);
   }
-  for(const n of ['list_owned_read_tools','invoke_owned_read_tool','test_readonly_tool']){
+  for(const n of ['list_owned_read_tools','invoke_owned_read_tool']){
    assert.ok(!publicNames.includes(n),'anonymous catalog exposed '+n);
    assert.ok(nativeNames.includes(n),'standalone native contract lost '+n);
   }
   assert.ok(!directoryNames.includes('provider_gateway_read'));
   assert.ok(nativeNames.includes('provider_gateway_read'));
-  assert.ok(!nativeNames.includes('inspect_owned_server'));
+  for(const n of ['inspect_owned_server','test_readonly_tool','update_server','update_server_tool','validate_server'])assert.ok(nativeNames.includes(n),'native Builder catalog missing '+n);
+  const updateServer=lists.directory.find(t=>t.name==='update_server');
+  const updateTool=lists.directory.find(t=>t.name==='update_server_tool');
+  const validate=lists.directory.find(t=>t.name==='validate_server');
+  const upstreamTest=lists.directory.find(t=>t.name==='test_readonly_tool');
+  assert.ok(updateServer.inputSchema.properties.name&&updateServer.inputSchema.properties.description);
+  assert.ok(updateTool.inputSchema.properties.tool_id&&updateTool.inputSchema.properties.url&&updateTool.inputSchema.properties.params);
+  assert.ok(validate.inputSchema.properties.server_id);
+  assert.match(upstreamTest.description,/real external read request/i);
+  assert.match(upstreamTest.description,/never writes upstream data/i);
+  assert.equal(validate.annotations.readOnlyHint,true);
+  assert.equal(upstreamTest.annotations.openWorldHint,true);
   const search=lists.public.find(t=>t.name==='search_servers');
   const getTools=lists.public.find(t=>t.name==='get_server_tools');
   assert.match(search.description,/published, public.*name or description/i);
