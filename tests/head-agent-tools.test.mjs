@@ -17,7 +17,7 @@ test('plugin principal has five bounded operations and cannot approve a gate or 
  const spawn=r.tools.get('agent_spawn').fn;const args={mission_id:'ha_'+'a'.repeat(32),role:'analyst',task:'analyze example',request_id:'request-123456'};
  assert.equal((await spawn({...args,effect:'delete'})).isError,true);assert.equal(calls.length,0);
  const result=await spawn(args);assert.equal(result.structuredContent.scope,'MODEL_ONLY');assert.equal(calls.length,1);
- assert.equal(calls[0].url,'https://noetfield-agent-fabric-staging-staging.up.railway.app/api/head-agent/v1/missions/'+args.mission_id+'/agents');
+ assert.equal(calls[0].url,'https://agent-fabric.noetfield.com/api/head-agent/v1/missions/'+args.mission_id+'/agents');
  assert.equal(calls[0].options.headers['X-Head-Owner'],'owner');
  assert.equal(JSON.parse(calls[0].options.body).task,args.task);
 });
