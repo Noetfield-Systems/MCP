@@ -92,7 +92,8 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
       return {content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data};
     });
     mcp.registerTool('get_commercial_offers',{
-      description:'Read native Foundry integration offers, scope, prices and purchase links. No purchase or order is created.',
+      title:'List Commercial Integration Offers',
+      description:'Return the complete published Foundry offer catalog with service scope, price basis, currency and current checkout or scope-request links. This is catalog retrieval only: it does not assess a requirement, create an order, submit a booking or collect payment. Use recommend_commercial_offer to match a stated API scope or supported commerce problem to an offer.',
       inputSchema:z.object({}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}
     },async()=>{
       const data=commercialOffers();return {content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data};
