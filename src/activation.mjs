@@ -6,6 +6,8 @@ import {q} from './db.mjs';
 export const ACTIVATION_EVENTS=Object.freeze([
   'account_created',
   'server_created',
+  'server_updated',
+  'tool_updated',
   'template_started',
   'tool_added',
   'tool_test_succeeded',
