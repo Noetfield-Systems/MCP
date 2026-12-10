@@ -1,0 +1,94 @@
+name: TDQS catalog quality
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "public/**"
+      - "scripts/export-tdqs-catalog.mjs"
+      - ".github/workflows/tdqs-quality.yml"
+      - "package.json"
+      - "package-lock.json"
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "public/**"
+      - "scripts/export-tdqs-catalog.mjs"
+      - ".github/workflows/tdqs-quality.yml"
+      - "package.json"
+      - "package-lock.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tdqs-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  catalog-lint-and-score:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install locked dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build MCP App resource
+        run: npm run build:mcp-app
+
+      - name: Export actual MCP tools/list catalogs
+        run: node scripts/export-tdqs-catalog.mjs tdqs-artifacts
+
+      - name: Run pinned deterministic TDQS lint on all three surfaces
+        run: |
+          set -euo pipefail
+          for surface in public native-builder oauth-builder; do
+            npx --yes mcp-tdqs@0.2.0 lint \
+              --file "tdqs-artifacts/${surface}.json" \
+              --fail-on error \
+              --format json \
+              --output "tdqs-artifacts/${surface}-lint.json"
+          done
+
+      - name: Score with a fixed calibrated model when configured
+        env:
+          TDQS_BASE_URL: ${{ vars.TDQS_BASE_URL || 'https://openrouter.ai/api/v1' }}
+          TDQS_API_KEY: ${{ secrets.TDQS_API_KEY }}
+          TDQS_MODEL: ${{ vars.TDQS_MODEL }}
+          TDQS_REQUEST_OVERRIDES: ${{ vars.TDQS_REQUEST_OVERRIDES || '{"reasoning":{"enabled":false}}' }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${TDQS_API_KEY}" || -z "${TDQS_MODEL}" ]]; then
+            {
+              echo "### TDQS model score not run"
+              echo "Deterministic lint is separate from model scoring. Configure the dedicated TDQS_API_KEY secret and fixed, calibrated TDQS_MODEL variable to enable the B-tier model gate."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          for surface in public native-builder oauth-builder; do
+            npx --yes mcp-tdqs@0.2.0 score \
+              --file "tdqs-artifacts/${surface}.json" \
+              --fail-under B \
+              --format markdown \
+              --output "tdqs-artifacts/${surface}-score.md"
+            {
+              echo "### ${surface} TDQS score"
+              cat "tdqs-artifacts/${surface}-score.md"
+              echo
+            } >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Preserve catalog and scoring evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tdqs-catalog-and-score-${{ github.run_id }}
+          path: tdqs-artifacts/
+          if-no-files-found: warn
+          retention-days: 30

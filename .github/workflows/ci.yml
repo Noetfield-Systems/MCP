@@ -25,6 +25,26 @@ jobs:
           node-version: '22'
       - run: npm install --no-audit --no-fund
       - run: npm run check
+      - name: Export actual public and authenticated MCP tool catalogs
+        run: node scripts/export-tdqs-catalog.mjs tdqs-artifacts
+      - name: Run pinned deterministic TDQS lint
+        run: |
+          set -euo pipefail
+          for surface in public native-builder oauth-builder; do
+            npx --yes mcp-tdqs@0.2.0 lint \
+              --file "tdqs-artifacts/${surface}.json" \
+              --fail-on error \
+              --format json \
+              --output "tdqs-artifacts/${surface}-lint.json"
+          done
+      - name: Upload TDQS catalog and lint evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tdqs-ci-catalog-${{ github.run_id }}
+          path: tdqs-artifacts/
+          if-no-files-found: warn
+          retention-days: 30
       - run: npm test
       - name: Execute native-chat migration against PostgreSQL twice, including legacy constraint
         env:

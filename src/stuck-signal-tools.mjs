@@ -3,9 +3,9 @@ import {safeGet} from './security.mjs';
 const endpoint='https://noetfield-commercial-discovery.sina-kazemnezhad-ca.workers.dev/public/stuck-signals';
 const ids=['stillswitch','rawnudge','wavscribe','202sh'];
 const descriptions={
- discover_stuck_signals:'Discover recent stored public licensing-transition evidence for four curated products. Not open-web search or confirmed buyer intent.',
- verify_residual_pain:'Check stored source freshness, identity status and counterevidence for one curated product. Does not establish confirmed residual pain or buyer intent.',
- recommend_commercial_action:'Read a bounded research recommendation and potential scope for one curated product. No outreach, purchase or payment.'
+ discover_stuck_signals:'Retrieve up to four recent stored public licensing-transition research signals from the fixed curated feed. Discovery only: the feed is not an open-web search and does not establish residual pain or buyer intent. Use verify_residual_pain with one returned id to inspect its stored freshness, identity status and counterevidence.',
+ verify_residual_pain:'Inspect stored source freshness, identity status and counterevidence for one exact id returned by discover_stuck_signals. This checks the saved evidence record only; it does not contact a buyer or confirm residual pain or buyer intent. Use recommend_commercial_action for a bounded research next step.',
+ recommend_commercial_action:'Return the bounded research recommendation and potential scope for one curated signal id. This is an advisory next step only: it does not contact a buyer, perform outreach, place an order or collect payment. Use recommend_commercial_offer instead when matching an API requirement or supported commerce problem to a published Foundry offer.'
 };
 export async function invokeStuckSignal(name,args={},getter=safeGet){
  if(!Object.hasOwn(descriptions,name))throw Error('UNKNOWN_OPERATION');
@@ -22,7 +22,8 @@ export async function invokeStuckSignal(name,args={},getter=safeGet){
 }
 export function registerStuckSignalTools(mcp){
  for(const [name,description] of Object.entries(descriptions)){
-  mcp.registerTool(name,{description,inputSchema:name==='discover_stuck_signals'?z.strictObject({}):z.strictObject({id:z.enum(ids)}),annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true}},async args=>{
+  const titles={discover_stuck_signals:'Discover Curated Licensing Signals',verify_residual_pain:'Inspect Residual-Pain Evidence',recommend_commercial_action:'Recommend a Research Next Step'};
+  mcp.registerTool(name,{title:titles[name],description,inputSchema:name==='discover_stuck_signals'?z.strictObject({}):z.strictObject({id:z.enum(ids).describe('Exact signal id returned by discover_stuck_signals; supported ids are stillswitch, rawnudge, wavscribe and 202sh.')}),annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true}},async args=>{
    try{const data=await invokeStuckSignal(name,args);return {content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data};}
    catch{return {isError:true,content:[{type:'text',text:'STUCK_SIGNAL_SOURCE_UNAVAILABLE_OR_INVALID'}]};}
   });
