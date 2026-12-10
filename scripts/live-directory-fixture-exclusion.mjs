@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {Client,StreamableHTTPClientTransport} from '@modelcontextprotocol/client';
+import {assertProductionSourceSha} from './production-source-sha.mjs';
 
 const base=(process.env.FOUNDRY_BASE_URL||'https://mcp.noetfield.com').replace(/\/$/,'');
 const suffix=randomUUID().slice(0,12);
@@ -31,8 +32,7 @@ const absent=(items,labelOf,id)=>{
 };
 try{
  const release=await ok('/api/status');
- const expectedSha=process.env.FOUNDRY_EXPECTED_SHA||process.env.GITHUB_SHA;
- if(expectedSha)assert.equal(release.deployment.git_sha,expectedSha,'directory acceptance requires the exact deployed application-source commit');
+ assertProductionSourceSha(release.deployment.git_sha);
  const signup=await api('/api/auth/register',{method:'POST',body:{email,password}});
  assert.equal(signup.status,201,'disposable fixture account registered');
  registered=true;
