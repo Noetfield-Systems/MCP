@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {workflowClient} from '../public/examples/foundry-workflow-client.mjs';
 import {Client,StreamableHTTPClientTransport} from '@modelcontextprotocol/client';
+import {expectedProductionSourceSha} from './production-source-sha.mjs';
 
 const base=(process.env.FOUNDRY_BASE_URL||'https://mcp-foundry-web-production.up.railway.app').replace(/\/$/,'');
 const nativeFetch=globalThis.fetch.bind(globalThis);
@@ -23,7 +24,7 @@ async function safeFetch(input,init){
 const suffix=randomUUID().slice(0,12).toLowerCase();
 const email='conformance-'+suffix+'@foundry.invalid';
 const password='Conformance!'+randomUUID();
-const expectedDeploySha=process.env.FOUNDRY_EXPECTED_DEPLOY_SHA||process.env.GITHUB_SHA||null;
+const expectedDeploySha=expectedProductionSourceSha();
 let cookie='',created=false;
 const externalSourceReadback=async(endpoint,selectedTools=[])=>{
  const response=await safeFetch(base+'/api/external-mcp',{headers:{...(cookie?{cookie}:{}),'Cache-Control':'no-store'},signal:AbortSignal.timeout(10000)});
@@ -121,9 +122,9 @@ try{
      const deploy=await safeFetch(base+'/api/status',{signal:AbortSignal.timeout(10000)});
      assert.equal(deploy.status,200);
      const git=(await deploy.json()).deployment.git_sha;
-     const expected=process.env.FOUNDRY_EXPECTED_DEPLOY_SHA||process.env.GITHUB_SHA;
+     const expected=expectedProductionSourceSha();
       const exactCommit=!expected||git===expected;
-     console.log(JSON.stringify({classification:exactCommit?'LIVE_FOUNDRY_BOUNDARY_NOT_PROVIDER_QA':'STALE_PROVIDER_BOUNDARY_EVIDENCE_NOT_ACCEPTED',result:exactCommit?'PASS':'STALE_NOT_ACCEPTED',endpoint:base+'/mcp/judgeme',commit:git,expected_commit:process.env.GITHUB_SHA||null,client:'official Node MCP SDK',configured:jm.configured,connected:false,tools:names,unauthorized_denied:true,unconnected_calls_denied:true,activation_link:true}));
+     console.log(JSON.stringify({classification:exactCommit?'LIVE_FOUNDRY_BOUNDARY_NOT_PROVIDER_QA':'STALE_PROVIDER_BOUNDARY_EVIDENCE_NOT_ACCEPTED',result:exactCommit?'PASS':'STALE_NOT_ACCEPTED',endpoint:base+'/mcp/judgeme',commit:git,expected_commit:expectedDeploySha,client:'official Node MCP SDK',configured:jm.configured,connected:false,tools:names,unauthorized_denied:true,unconnected_calls_denied:true,activation_link:true}));
    }finally{await jmClient.close();}
    // Scoped gateway acceptance: disposable account, no external provider grant.
    const gatewayKey=await post('/api/keys',{label:'Gateway acceptance',scopes:['judgeme:invoke'],expires_in_seconds:600});
