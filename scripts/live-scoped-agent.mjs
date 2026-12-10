@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {Client,StreamableHTTPClientTransport} from '@modelcontextprotocol/client';
+import {expectedProductionSourceSha} from './production-source-sha.mjs';
 const base=(process.env.FOUNDRY_BASE_URL||'https://mcp-foundry-web-production.up.railway.app').replace(/\/$/,'');
 const suffix=randomUUID().slice(0,12),fixtures=[],clients=[];
 async function api(path,{method='GET',cookie,body}={}){
@@ -35,7 +36,7 @@ async function call(c,name,args={}){
 }
 try{
  const status=await api('/api/status');
- const expected=process.env.FOUNDRY_EXPECTED_DEPLOY_SHA||process.env.GITHUB_SHA;if(expected)assert.equal(status.data.deployment.git_sha,expected,'wait for exact deployed source commit');
+ const expected=expectedProductionSourceSha();assert.equal(status.data.deployment.git_sha,expected,'wait for exact deployed source commit');
  const pub=await client('/mcp/foundry');const names=(await pub.listTools()).tools.map(t=>t.name);
  assert.ok(names.includes('search_servers'));assert.ok(!names.includes('create_server'));await call(pub,'search_servers',{query:'agent-conformance'});
  await reject('/mcp/foundry','fdy_invalid',401,'MCP_INVALID_CREDENTIALS');
