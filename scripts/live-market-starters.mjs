@@ -3,9 +3,10 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {Client,StreamableHTTPClientTransport} from '@modelcontextprotocol/client';
+import {assertProductionSourceSha, expectedProductionSourceSha} from './production-source-sha.mjs';
 
 const base=(process.env.FOUNDRY_BASE_URL||'https://mcp.noetfield.com').replace(/\/$/,'');
-const expected=process.env.FOUNDRY_EXPECTED_SHA||process.env.GITHUB_SHA;
+const expected=expectedProductionSourceSha();
 const id=randomUUID(),email='conformance-market-'+id.slice(0,12)+'@foundry.invalid';
 const password='Foundry-Market!'+randomUUID();
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -29,11 +30,11 @@ try{
  let deployed=null;
  for(let attempt=0;attempt<18;attempt++){
   try{const r=await fetch(base+'/api/status',{cache:'no-store',signal:AbortSignal.timeout(8000)});if(r.ok)deployed=(await r.json()).deployment.git_sha;}catch{}
-  if(deployed&&(!expected||deployed===expected))break;
+  if(deployed&&deployed===expected)break;
   if(attempt===17)throw Error('EXACT_PRODUCTION_SOURCE_SHA_NOT_OBSERVED expected='+expected+' actual='+deployed);
   await wait(10000);
  }
- assert.ok(deployed);if(expected)assert.equal(deployed,expected);
+ assert.ok(deployed);assertProductionSourceSha(deployed);
 
  const signup=await request('/api/auth/register',{method:'POST',data:{email,password}});
  assert.equal(signup.status,201,'disposable owner account registered');created=true;
