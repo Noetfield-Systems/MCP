@@ -1,6 +1,6 @@
 import * as z from 'zod/v4';
 import {explicitScope} from './agent-access.mjs';
-const ORIGIN='https://noetfield-agent-fabric-staging-staging.up.railway.app';
+const ORIGIN='https://agent-fabric.noetfield.com';
 const ROOT='/api/head-agent/v1';
 const rid=z.string().min(12).max(100);
 const mid=z.string().regex(/^ha_[a-f0-9]{32}$/);
