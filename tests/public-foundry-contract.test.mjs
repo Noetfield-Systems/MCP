@@ -44,6 +44,17 @@ test('anonymous directory, authenticated Builder and standalone native contracts
   assert.ok(!directoryNames.includes('provider_gateway_read'));
   assert.ok(nativeNames.includes('provider_gateway_read'));
   for(const n of ['inspect_owned_server','test_readonly_tool','update_server','update_server_tool','validate_server'])assert.ok(nativeNames.includes(n),'native Builder catalog missing '+n);
+  const updateServer=lists.directory.find(t=>t.name==='update_server');
+  const updateTool=lists.directory.find(t=>t.name==='update_server_tool');
+  const validate=lists.directory.find(t=>t.name==='validate_server');
+  const upstreamTest=lists.directory.find(t=>t.name==='test_readonly_tool');
+  assert.ok(updateServer.inputSchema.properties.name&&updateServer.inputSchema.properties.description);
+  assert.ok(updateTool.inputSchema.properties.tool_id&&updateTool.inputSchema.properties.url&&updateTool.inputSchema.properties.params);
+  assert.ok(validate.inputSchema.properties.server_id);
+  assert.match(upstreamTest.description,/real external read request/i);
+  assert.match(upstreamTest.description,/never writes upstream data/i);
+  assert.equal(validate.annotations.readOnlyHint,true);
+  assert.equal(upstreamTest.annotations.openWorldHint,true);
   const search=lists.public.find(t=>t.name==='search_servers');
   const getTools=lists.public.find(t=>t.name==='get_server_tools');
   assert.match(search.description,/published, public.*name or description/i);
