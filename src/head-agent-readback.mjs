@@ -2,7 +2,7 @@
 import {q} from './db.mjs';
 import {lookupHeadOwner} from './head-agent-owner-lookup.mjs';
 import {summarize} from '../scripts/head-agent-receipt.mjs';
-const origin='https://noetfield-agent-fabric-staging-staging.up.railway.app';
+const origin='https://agent-fabric.noetfield.com';
 export async function readback(){
  const owner=process.env.HEAD_AGENT_OWNER_ID;
  const mid=process.env.HEAD_AGENT_READBACK_MISSION_ID;
