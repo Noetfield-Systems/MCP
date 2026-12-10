@@ -36,10 +36,15 @@ try{
  const slug='oauth-'+randomUUID().slice(0,12);const result=await client.callTool({name:'create_server',arguments:{name:'OAuth receipt',slug,description:'Temporary actual OAuth acceptance'}});assert.ok(!result.isError);const record=result.structuredContent.server;
  const independent=await req('/api/servers/'+record.id,'GET',undefined,false,true);assert.equal(independent.status,200);assert.equal((await independent.json()).server.id,record.id);
  const added=await client.callTool({name:'add_readonly_tool',arguments:{server_id:record.id,name:'max_hn_item',description:'Real Hacker News item maximum',url:'https://hacker-news.firebaseio.com/v0/maxitem.json',params:[]}});assert.ok(!added.isError);
+ const metadata=await client.callTool({name:'update_server',arguments:{server_id:record.id,description:'Updated through the OAuth authenticated Builder'}});assert.ok(!metadata.isError);
+ const toolUpdate=await client.callTool({name:'update_server_tool',arguments:{server_id:record.id,tool_id:added.structuredContent.tool.id,description:'Real Hacker News item maximum (revised)'}});assert.ok(!toolUpdate.isError);
+ const validation=await client.callTool({name:'validate_server',arguments:{server_id:record.id}});assert.ok(!validation.isError);assert.equal(validation.structuredContent.valid,true);
+ const liveTest=await client.callTool({name:'test_readonly_tool',arguments:{server_id:record.id,tool_name:'max_hn_item',arguments_json:'{}'}});assert.ok(!liveTest.isError);assert.equal(liveTest.structuredContent.ok,true);assert.ok(Number(liveTest.structuredContent.response)>0);
  const pub=await client.callTool({name:'publish_server',arguments:{server_id:record.id,visibility:'private'}});assert.ok(!pub.isError);
  if(new URL(base).hostname==='mcp.noetfield.com'){
   const names=(await client.listTools()).tools.map(t=>t.name);
-  assert.ok(names.includes('inspect_owned_server'));assert.ok(!names.includes('invoke_owned_read_tool'),'submitted directory contract must remain unchanged');
+  for(const name of ['inspect_owned_server','test_readonly_tool','validate_server','update_server','update_server_tool','run_mcp_verification_checks','accept_mcp_contract_baseline'])assert.ok(names.includes(name),'OAuth Builder missing '+name);
+  assert.ok(!names.includes('invoke_owned_read_tool'),'submitted directory contract must remain unchanged');
   const inspected=await client.callTool({name:'inspect_owned_server',arguments:{server_id:record.id}});assert.ok(!inspected.isError);assert.equal(inspected.structuredContent.configuration.get_operations,1);
   const keyResponse=await req('/api/keys','POST',{label:'Disposable native acceptance',scopes:['managed:invoke'],expires_in_seconds:3600},false,true);assert.equal(keyResponse.status,201);
   const {secret}=await keyResponse.json();
