@@ -11,8 +11,8 @@ test('legacy compatible, scoped grants explicit and expiring',()=>{
  assert.equal(allows({scopes:['managed:invoke']},'judgeme:invoke'),false);
 });
 test('all native builder operations explicitly classified',()=>{
- for(const n of ['create_server','add_readonly_tool','import_openapi','publish_server'])assert.equal(builderScope(n),'builder:write');
- for(const n of ['list_my_servers','get_server_usage','test_readonly_tool','inspect_owned_server','get_mcp_doctor_report'])assert.equal(builderScope(n),'builder:read');
+ for(const n of ['create_server','update_server','update_server_tool','add_readonly_tool','import_openapi','publish_server'])assert.equal(builderScope(n),'builder:write');
+ for(const n of ['list_my_servers','get_server_usage','test_readonly_tool','inspect_owned_server','get_mcp_doctor_report','validate_server'])assert.equal(builderScope(n),'builder:read');
  for(const n of ['create_server','add_readonly_tool','import_openapi','publish_server','run_mcp_verification_checks','accept_mcp_contract_baseline'])assert.equal(builderScope(n),'builder:write');
  assert.throws(()=>builderScope('unknown'),/UNCLASSIFIED/);
 });
