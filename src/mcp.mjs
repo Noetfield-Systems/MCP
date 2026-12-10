@@ -82,9 +82,9 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
     });
     if(!directoryPlugin){
     mcp.registerTool('discover_provider_integrations',{
-      title:'Discover Foundry provider integration starters',
-      description:'Find source-backed provider starters, supported reads and customer setup links. Does not connect an account, execute a provider call or establish partner status. Never supply API credentials in chat.',
-      inputSchema:z.object({query:z.string().max(100).default('')}),
+      title:'Discover Provider Integration Starters',
+      description:'Search Foundry's fixed provider-starter catalog by provider name, category, starter ID or declared tool name; an empty query lists available starters. Results describe supported reads and customer setup links only. This does not connect an account, execute an upstream provider call, validate a customer credential or establish partner status. Never submit API credentials in chat.',
+      inputSchema:z.object({query:z.string().max(100).default('').describe('Optional substring for provider name, category, starter ID or declared tool name. Empty string returns the catalog.')}),
       annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}
     },async({query})=>{
       const term=query.trim().toLowerCase();
