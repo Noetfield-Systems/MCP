@@ -57,8 +57,7 @@ jobs:
               --output "tdqs-artifacts/${surface}-lint.json"
           done
 
-      - name: Score all surfaces with calibrated model when configured
-        if: ${{ secrets.TDQS_API_KEY != '' && vars.TDQS_MODEL != '' }}
+      - name: Score with a fixed calibrated model when configured
         env:
           TDQS_BASE_URL: ${{ vars.TDQS_BASE_URL || 'https://openrouter.ai/api/v1' }}
           TDQS_API_KEY: ${{ secrets.TDQS_API_KEY }}
@@ -66,6 +65,13 @@ jobs:
           TDQS_REQUEST_OVERRIDES: ${{ vars.TDQS_REQUEST_OVERRIDES || '{"reasoning":{"enabled":false}}' }}
         run: |
           set -euo pipefail
+          if [[ -z "${TDQS_API_KEY}" || -z "${TDQS_MODEL}" ]]; then
+            {
+              echo "### TDQS model score not run"
+              echo "Deterministic lint is separate from model scoring. Configure the dedicated TDQS_API_KEY secret and fixed, calibrated TDQS_MODEL variable to enable the B-tier model gate."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           for surface in public native-builder oauth-builder; do
             npx --yes mcp-tdqs@0.2.0 score \
               --file "tdqs-artifacts/${surface}.json" \
@@ -78,14 +84,6 @@ jobs:
               echo
             } >> "$GITHUB_STEP_SUMMARY"
           done
-
-      - name: Explain skipped model scoring
-        if: ${{ secrets.TDQS_API_KEY == '' || vars.TDQS_MODEL == '' }}
-        run: |
-          {
-            echo "### TDQS model score not run"
-            echo "Deterministic lint passed or failed above. Model scoring needs the dedicated TDQS_API_KEY secret and TDQS_MODEL repository variable; no score is inferred from lint."
-          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Preserve catalog and scoring evidence
         if: always()
