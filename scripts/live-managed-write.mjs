@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';import {randomUUID} from 'node:crypto';import {Client,StreamableHTTPClientTransport} from '@modelcontextprotocol/client';
+import assert from 'node:assert/strict';import {randomUUID} from 'node:crypto';import {Client,StreamableHTTPClientTransport} from '@modelcontextprotocol/client';import {expectedProductionSourceSha} from './production-source-sha.mjs';
 const base=(process.env.FOUNDRY_BASE_URL||'https://mcp.noetfield.com').replace(/\/$/,'');
 const password='Conformance!'+randomUUID(),tag=randomUUID().slice(0,12);let cookie,client,reader,registered;
 async function api(path,method='GET',body,bearer){const r=await fetch(base+path,{method,headers:{...(cookie&&!bearer?{cookie}:{}),...(bearer?{Authorization:'Bearer '+bearer}:{}),...(body!==undefined?{'content-type':'application/json'}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(15000)});return {status:r.status,data:await r.json(),cookie:r.headers.get('set-cookie')?.split(';')[0]};}
@@ -7,7 +7,7 @@ async function key(scopes){return (await ok('/api/keys','POST',{label:'Managed w
 async function connect(slug,key){const c=new Client({name:'write-receipt-client',version:'1.0.0'});await c.connect(new StreamableHTTPClientTransport(new URL(base+'/mcp/'+slug),{requestInit:{headers:{Authorization:'Bearer '+key}}}));return c;}
 async function invoke(c,name,args){const out=await c.callTool({name,arguments:args});assert.ok(!out.isError,JSON.stringify(out.content));return out.structuredContent;}
 try{
- const s=await ok('/api/status');const expected=process.env.FOUNDRY_EXPECTED_DEPLOY_SHA||process.env.FOUNDRY_EXPECTED_SHA||process.env.GITHUB_SHA;if(expected)assert.equal(s.deployment.git_sha,expected);assert.equal(s.features.private_upstream_key_configured,true,'configured existing BYOK encryption');
+ const s=await ok('/api/status');const expected=expectedProductionSourceSha();assert.equal(s.deployment.git_sha,expected);assert.equal(s.features.private_upstream_key_configured,true,'configured existing BYOK encryption');
  const signup=await api('/api/auth/register','POST',{email:'write-'+tag+'@foundry.invalid',password});assert.equal(signup.status,201);cookie=signup.cookie;registered=true;
  const target=(await ok('/api/servers/from-template','POST',{template_id:'hacker_news'})).server;
  const proxy=(await ok('/api/servers','POST',{name:'Write acceptance '+tag,slug:'write-'+tag})).server;
