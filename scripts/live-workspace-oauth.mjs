@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID,randomBytes,createHash} from 'node:crypto';
 import {Client,StreamableHTTPClientTransport} from '@modelcontextprotocol/client';
+import {expectedProductionSourceSha} from './production-source-sha.mjs';
 const base='https://mcp.noetfield.com',resource=base+'/mcp/google-workspace',prefix='/oauth/google-workspace',issuer=base+prefix,redirect_uri='http://127.0.0.1:18765/callback';
 const password='Workspace-QA!'+randomUUID(),email='workspace-oauth-'+randomUUID()+'@foundry.invalid';
 let cookie,registered=false,client;
@@ -20,7 +21,7 @@ async function consent(clientId,scope,decision='allow',testCrossResource=false){
  const code=u.searchParams.get('code');assert.ok(code);return {grant_type:'authorization_code',client_id:clientId,code,code_verifier:verifier,redirect_uri,resource}
 }
 try{
- const status=await (await req('/api/status')).json();const expected=process.env.FOUNDRY_EXPECTED_DEPLOY_SHA||process.env.FOUNDRY_EXPECTED_SHA||process.env.GITHUB_SHA;if(expected)assert.equal(status.deployment.git_sha,expected);
+ const status=await (await req('/api/status')).json();const expected=expectedProductionSourceSha();assert.equal(status.deployment.git_sha,expected);
  const denied=await req('/mcp/google-workspace','POST',rpc);assert.equal(denied.status,401);assert.match(denied.headers.get('www-authenticate'),/oauth-protected-resource\/mcp\/google-workspace/);
  const metadata=await (await req('/.well-known/oauth-protected-resource/mcp/google-workspace')).json();assert.equal(metadata.resource,resource);assert.deepEqual(metadata.authorization_servers,[issuer]);assert.deepEqual(metadata.scopes_supported,['google-workspace:read']);
  const as=await (await req('/.well-known/oauth-authorization-server/oauth/google-workspace')).json();assert.equal(as.issuer,issuer);assert.equal(as.token_endpoint,base+prefix+'/token');assert.deepEqual(as.scopes_supported,['google-workspace:read']);
