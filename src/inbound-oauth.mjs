@@ -19,7 +19,7 @@ export const oauthResource=(branded=false)=>foundryOrigin(branded)+'/mcp/authori
 // A resource-less request is supported only for the configured, registered OpenAI callback.
 export async function implicitOpenAIResource({host,path,method,params},query=q,configured=process.env.FOUNDRY_OPENAI_PLUGIN_REDIRECT_URI){
  const p=params||{},audience=oauthResource(true);
- if(!['mcp.noetfield.com',legacyOAuthHost].includes(host)||p.resource!==undefined||typeof configured!=='string'||!/^https:\/\/chatgpt\.com\/connector\/oauth\/[a-zA-Z0-9_-]{1,180}$/.test(configured)||typeof p.client_id!=='string'||!p.client_id||p.client_id.length>256)return;
+ if(!['mcp.noetfield.com',legacyOAuthHost].includes(host)||p.resource!==undefined||typeof configured!=='string'||!/^https:\/\/chatgpt\.com(?:\/connector_platform_oauth_redirect|\/connector\/oauth\/[a-zA-Z0-9_-]{1,180})$/.test(configured)||typeof p.client_id!=='string'||!p.client_id||p.client_id.length>256)return;
  const authorize=method==='GET'&&path==='/oauth/authorize';
  const exchange=method==='POST'&&path==='/oauth/token';
  const revoke=method==='POST'&&path==='/oauth/revoke';
