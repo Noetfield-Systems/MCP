@@ -51,21 +51,27 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
       try{sessionId=extra?.sessionId==null?null:String(extra.sessionId);}catch{}
       const digest=value=>createHash('sha256').update(value).digest('hex');
       const persist=async(success,responseHash)=>{
-        try{await q('INSERT INTO mcp_invocation_events(trace_id,account_id,key_id,oauth_client_id,resource,session_id,jsonrpc_request_id,mcp_client_name,mcp_client_version,tool_name,arguments_sha256,response_sha256,success,duration_ms) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)',[
-          traceId,principal.id,principal.key_id??null,principal.oauth_client_id??null,principal.oauth_resource??null,sessionId,requestId,
-          typeof clientInfo?.name==='string'?clientInfo.name.slice(0,120):null,typeof clientInfo?.version==='string'?clientInfo.version.slice(0,80):null,
-          name,digest(JSON.stringify(args??{})),responseHash,success,Math.min(2147483647,Date.now()-started)
-        ]);}catch(error){console.error('mcp_invocation_receipt_write_failed',error?.code||'UNKNOWN');}
+        try{
+          await q('INSERT INTO mcp_invocation_events(trace_id,account_id,key_id,oauth_client_id,resource,session_id,jsonrpc_request_id,mcp_client_name,mcp_client_version,tool_name,arguments_sha256,response_sha256,success,duration_ms) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)',[
+            traceId,principal.id,principal.key_id??null,principal.oauth_client_id??null,principal.oauth_resource??null,sessionId,requestId,
+            typeof clientInfo?.name==='string'?clientInfo.name.slice(0,120):null,typeof clientInfo?.version==='string'?clientInfo.version.slice(0,80):null,
+            name,digest(JSON.stringify(args??{})),responseHash,success,Math.min(2147483647,Date.now()-started)
+          ]);
+          return true;
+        }catch(error){console.error('mcp_invocation_receipt_write_failed',error?.code||'UNKNOWN');return false;}
       };
-      try{
-        const result=await handler(args,extra);
-        const receipt={trace_id:traceId,jsonrpc_request_id:requestId,recorded:true};
+      const attachReceipt=(result,recorded)=>{
+        const receipt={trace_id:traceId,jsonrpc_request_id:requestId,recorded};
         const structured=result?.structuredContent&&typeof result.structuredContent==='object'&&!Array.isArray(result.structuredContent)
           ?{...result.structuredContent,server_receipt:receipt}:result?.structuredContent;
         const content=[...(Array.isArray(result?.content)?result.content:[]),{type:'text',text:'Server invocation receipt: '+JSON.stringify(receipt)}];
-        const enriched={...result,content,...(structured===undefined?{}:{structuredContent:structured})};
-        await persist(!result?.isError,digest(JSON.stringify(enriched)));
-        return enriched;
+        return {...result,content,...(structured===undefined?{}:{structuredContent:structured})};
+      };
+      try{
+        const result=await handler(args,extra);
+        const enriched=attachReceipt(result,true);
+        const saved=await persist(!result?.isError,digest(JSON.stringify(enriched)));
+        return saved?enriched:attachReceipt(result,false);
       }catch(error){
         await persist(false,digest(JSON.stringify({error:true,name:String(error?.name||'Error')})));
         throw error;
