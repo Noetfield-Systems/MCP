@@ -122,6 +122,7 @@ try{
  if(!response.ok){
    const failure=await response.json().catch(()=>({}));
    const code=/^[A-Z][A-Z0-9_]{2,100}$/.test(failure.error||'')?failure.error:'UNKNOWN';
+   if(failure.provider&&Array.isArray(failure.attempts))console.log(JSON.stringify({classification:'MANAGED_PROVIDER_FAILURE_DIAGNOSTIC',commit:deployed,provider:failure.provider,model:failure.model||null,attempts:failure.attempts.map(x=>({provider:x.provider,model:x.model,status:x.status,ok:x.ok}))}));
    if(response.status===429&&code==='MANAGED_DAILY_LIMIT'){
     managedInference='budget_gated';
     console.log(JSON.stringify({classification:'MANAGED_INFERENCE_BUDGET_GATED_NOT_RUN',commit:deployed,reason:code,spend_avoided:true,acceptance:'not_exercised'}));
