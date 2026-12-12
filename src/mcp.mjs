@@ -148,6 +148,8 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
     if(principal){
       const ok=data=>({content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data});
       const failed=message=>{const text=String(message).slice(0,250);const code=text==='Server not found in your workspace'?'NOT_FOUND_OR_FORBIDDEN':/already taken|Duplicate tool name/.test(text)?'DUPLICATE_REQUEST':'BUILDER_REQUEST_FAILED';return {isError:true,content:[{type:'text',text}],structuredContent:{code,message:text}};};
+      const scoped=(name,config,fn)=>{if(allows(principal,builderScope(name)))mcp.registerTool(name,config,fn);};
+      const guarded=fn=>async args=>{try{return ok(await fn(args));}catch(e){return failed(e.message||e);}};
       mcp.registerTool('get_authenticated_identity',{description:'Return authenticated account, resource-bound grant and server-observed MCP client metadata without exposing credentials.',inputSchema:z.object({}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async()=>{
         const registration=principal.oauth_client_id?(await q('SELECT id,redirect_uris FROM inbound_oauth_clients WHERE id=$1',[principal.oauth_client_id])).rows[0]||null:null;
         const redirects=registration?.redirect_uris||[];
@@ -160,8 +162,6 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
         if(!rows.length)throw Error('INVOCATION_RECEIPT_NOT_FOUND_OR_FORBIDDEN');
         return {receipt:rows[0],independent_readback:true};
       }));
-      const scoped=(name,config,fn)=>{if(allows(principal,builderScope(name)))mcp.registerTool(name,config,fn);};
-      const guarded=fn=>async args=>{try{return ok(await fn(args));}catch(e){return failed(e.message||e);}};
       const myServer=async id=>{
         const {rows}=await q('SELECT * FROM servers WHERE id=$1 AND owner_id=$2',[id,principal.id]);
         if(!rows.length)throw Error('Server not found in your workspace');return rows[0];
