@@ -145,6 +145,7 @@ export function nativeChatRouter(){
   const abort=new AbortController(),signal=AbortSignal.any([abort.signal,AbortSignal.timeout(90000)]);
   const onClose=()=>abort.abort();res.on('close',onClose);
   const event=(type,data)=>{if(!res.destroyed)res.write('data: '+JSON.stringify({type,...data})+'\n\n')};
+  let transport=null;
   try{
    const history=locked.rows[0].messages;
    if(!Array.isArray(history)||history.length>=100)return fail(res,409,'CONVERSATION_LIMIT_START_NEW_CHAT');
@@ -153,11 +154,11 @@ export function nativeChatRouter(){
    const managed=input.provider==='managed';
    const endpoint=managed?MANAGED_ENDPOINT:PROVIDERS[input.provider];
    let lane='customer';if(managed){try{lane=await managedLane(req)}catch{return fail(res,401,'ACCEPTANCE_IDENTITY_INVALID')}}
-   const transport=managed?createManagedTransport(process.env,fetch,lane):null;const request=transport?transport.request:fetch;
+   transport=managed?createManagedTransport(process.env,fetch,lane):null;const request=transport?transport.request:fetch;
    if(managed){if(!managedContextAllowed(messages))return fail(res,413,'MANAGED_CONTEXT_LIMIT');try{await reserveManagedTurn(owner,undefined,lane,managedRoutes()[0]?.provider==='fabric')}catch(e){if(e.message==='MANAGED_DAILY_LIMIT')return managedLimitResponse(res,owner,lane,managedRoutes()[0]?.provider==='fabric');throw e;}}
    const augmented=await augmentChat({owner,source:input.source,messages,endpoint,key:input.key,model:input.model,signal,request,maxRounds:managed?2:4,planEvidence:input.mode==='plan'});
    const upstream=await request(endpoint,{method:'POST',redirect:'error',signal,headers:{'Authorization':'Bearer '+input.key,'Content-Type':'application/json'},body:JSON.stringify({model:input.model,messages:augmented.messages,stream:true,max_tokens:managed?1024:2048})});
-   if(!upstream.ok){await upstream.body?.cancel();if(managed)observeManagedProvider(classifyManagedProviderStatus(upstream.status));console.warn(JSON.stringify({event:'chat_provider_failure',provider:input.provider,status:upstream.status}));return fail(res,502,'PROVIDER_HTTP_'+upstream.status);}
+   if(!upstream.ok){await upstream.body?.cancel();const actualProvider=transport?.lastAttempt?.provider||transport?.provider||input.provider;if(managed)observeManagedProvider(classifyManagedProviderStatus(upstream.status),Date.now(),actualProvider);console.warn(JSON.stringify({event:'chat_provider_failure',provider:actualProvider,model:transport?.lastAttempt?.model||input.model,status:upstream.status,attempts:transport?.attempts||[]}));return lane==='acceptance'?res.status(502).json({error:'PROVIDER_HTTP_'+upstream.status,provider:actualProvider,model:transport?.lastAttempt?.model||input.model,attempts:transport?.attempts||[]}):fail(res,502,'PROVIDER_HTTP_'+upstream.status);}
    if(!upstream.body||!upstream.headers.get('content-type')?.includes('text/event-stream')){await upstream.body?.cancel();return fail(res,502,'PROVIDER_STREAM_UNAVAILABLE');}
    res.set({'Content-Type':'text/event-stream; charset=utf-8','X-Accel-Buffering':'no','Cache-Control':'no-store'});res.flushHeaders();
    for(const receipt of augmented.receipts)event('tool',receipt);
@@ -181,7 +182,7 @@ export function nativeChatRouter(){
    event('done',{usage,observed_model:observedModel||transport?.model||null,actual_provider:transport?.provider||input.provider});res.end();
   }catch(e){
    if(input.provider==='managed'){const http=/^TOOL_MODEL_HTTP_(\d+)$/.exec(String(e?.message));if(http)observeManagedProvider(classifyManagedProviderStatus(Number(http[1])));}
-   if(input.provider==='managed')console.warn(JSON.stringify({event:'managed_chat_failure',code:/^[A-Z][A-Z0-9_]{2,100}$/.test(String(e?.message))?e.message:'MANAGED_OPERATION_FAILED'}));
+   if(input.provider==='managed')console.warn(JSON.stringify({event:'managed_chat_failure',provider:transport?.lastAttempt?.provider||transport?.provider||null,model:transport?.lastAttempt?.model||transport?.model||null,attempts:transport?.attempts||[],code:/^[A-Z][A-Z0-9_]{2,100}$/.test(String(e?.message))?e.message:'MANAGED_OPERATION_FAILED'}));
    if(!res.destroyed){if(res.headersSent){event('error',{error:'CHAT_INTERRUPTED_NOT_SAVED'});res.end()}else fail(res,502,/^(TOOL_MODEL_HTTP_[0-9]+|NO_READ_TOOLS_AVAILABLE|GOOGLE_[A-Z0-9_]+|JUDGEME_[A-Z0-9_]+|INVALID_TOOL_CALL|INVALID_TOOL_ARGUMENTS|TOOL_CALL_LIMIT)$/.test(e.message)?e.message:'PROVIDER_OR_CHAT_UNAVAILABLE');}
   }finally{
    res.off('close',onClose);

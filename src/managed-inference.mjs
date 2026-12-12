@@ -19,13 +19,16 @@ export function managedCredential(env=process.env){const route=managedRoutes(env
 export function createManagedTransport(env=process.env,request=fetch,lane='customer'){
  const routes=managedRoutes(env);
  if(!routes.length)throw Error('MANAGED_INFERENCE_NOT_CONFIGURED');
- let index=0,locked=false,observedProvider=null,observedModel=null;
- return {get provider(){return observedProvider||routes[index].provider},get model(){return observedModel||routes[index].model},async request(_url,init){
+ let index=0,locked=false,observedProvider=null,observedModel=null,lastAttempt=null;const attempts=[];
+ return {get provider(){return observedProvider||routes[index].provider},get model(){return observedModel||routes[index].model},get lastAttempt(){return lastAttempt?{...lastAttempt}:null},get attempts(){return attempts.map(x=>({...x}))},async request(_url,init){
+  attempts.length=0;lastAttempt=null;
   const body=JSON.parse(init.body);
   for(;;){
    const route=routes[index],headers=new Headers(init.headers);headers.set('Authorization','Bearer '+route.key);
    const payload={...body,model:route.model};if(route.provider==='deepseek')payload.thinking={type:'disabled'};
    const response=await request(route.endpoint,{...init,headers,redirect:'error',body:JSON.stringify(payload)});
+   lastAttempt={provider:route.provider,model:route.model,status:response.status,ok:response.ok};attempts.push({...lastAttempt});
+   observedProvider=route.provider;observedModel=route.model;
    // Explicit provider rejections may fall back to a separately configured
    // route. A successful/streaming request remains sticky.
    if(!locked&&[401,403,402,429].includes(response.status)&&index+1<routes.length){await response.body?.cancel();index++;continue}
@@ -37,14 +40,15 @@ export function createManagedTransport(env=process.env,request=fetch,lane='custo
 // Process-local observation of the configured provider only. No keys, account
 // information or model output are exposed. Configuration is not execution proof.
 let observation=null;
-export function observeManagedProvider(state,now=Date.now()){
+export function observeManagedProvider(state,now=Date.now(),provider=null){
  if(!['authorization_failed','rate_limited','provider_error','inference_succeeded'].includes(state))throw Error('INVALID_MANAGED_OBSERVATION');
- observation={state,at:now};
+ if(provider!==null&&!['cloudflare','deepseek','openrouter'].includes(provider))throw Error('INVALID_MANAGED_PROVIDER');
+ observation={state,at:now,provider};
 }
 export function managedStatus(env=process.env,now=Date.now()){
  const configured=managedReady(env);
  const recent=configured&&observation&&now-observation.at>=0&&now-observation.at<300000?observation:null;
- return {configured,model:MANAGED_MODEL,account_daily_turns:MANAGED_ACCOUNT_DAILY_TURNS,global_daily_turns:MANAGED_DAILY_TURNS,pricing:managedRoutes(env).some(r=>r.provider!=='openrouter')?'company_funded_bounded':'free_model_router',configured_providers:managedRoutes(env).map(r=>r.provider),provider_execution_verified:recent?.state==='inference_succeeded',observed_state:recent?.state||(configured?'unverified':'not_configured'),observed_at:recent?new Date(recent.at).toISOString():null};
+ return {configured,model:MANAGED_MODEL,account_daily_turns:MANAGED_ACCOUNT_DAILY_TURNS,global_daily_turns:MANAGED_DAILY_TURNS,pricing:managedRoutes(env).some(r=>r.provider!=='openrouter')?'company_funded_bounded':'free_model_router',configured_providers:managedRoutes(env).map(r=>r.provider),provider_execution_verified:recent?.state==='inference_succeeded',observed_state:recent?.state||(configured?'unverified':'not_configured'),observed_provider:recent?.provider||null,observed_at:recent?new Date(recent.at).toISOString():null};
 }
 export function classifyManagedProviderStatus(status){
  return status===401||status===403?'authorization_failed':status===429?'rate_limited':'provider_error';

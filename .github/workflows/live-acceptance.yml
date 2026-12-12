@@ -135,7 +135,16 @@ jobs:
           FOUNDRY_BASE_URL: https://mcp.noetfield.com
         run: |
           export FOUNDRY_EXPECTED_SHA="$(git log -1 --format=%H -- src public package.json package-lock.json cloudflare-runtime.mjs)"
-          node scripts/live-native-workspace.mjs
+          set -o pipefail
+          node scripts/live-native-workspace.mjs | tee native-workspace-acceptance.jsonl
+      - name: Preserve native-workspace acceptance receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-workspace-acceptance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: native-workspace-acceptance.jsonl
+          if-no-files-found: warn
+          retention-days: 30
 
   canonical-runtime:
     runs-on: ubuntu-latest
