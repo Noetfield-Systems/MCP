@@ -21,6 +21,7 @@ export function createManagedTransport(env=process.env,request=fetch,lane='custo
  if(!routes.length)throw Error('MANAGED_INFERENCE_NOT_CONFIGURED');
  let index=0,locked=false,observedProvider=null,observedModel=null,lastAttempt=null;const attempts=[];
  return {get provider(){return observedProvider||routes[index].provider},get model(){return observedModel||routes[index].model},get lastAttempt(){return lastAttempt?{...lastAttempt}:null},get attempts(){return attempts.map(x=>({...x}))},async request(_url,init){
+  attempts.length=0;lastAttempt=null;
   const body=JSON.parse(init.body);
   for(;;){
    const route=routes[index],headers=new Headers(init.headers);headers.set('Authorization','Bearer '+route.key);
