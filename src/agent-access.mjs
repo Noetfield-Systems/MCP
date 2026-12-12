@@ -12,7 +12,7 @@ export function keyGrant(body={}){
  return {scopes:[...new Set(scopes)],expiresIn:expiry};
 }
 export function builderScope(name){
- if(['list_my_servers','get_server_usage','test_readonly_tool','inspect_owned_server','get_mcp_doctor_report','validate_server'].includes(name))return 'builder:read';
+ if(['list_my_servers','get_server_usage','test_readonly_tool','inspect_owned_server','get_mcp_doctor_report','get_client_invocation_receipt','validate_server'].includes(name))return 'builder:read';
  if(['create_server','update_server','update_server_tool','add_readonly_tool','import_openapi','publish_server','run_mcp_verification_checks','accept_mcp_contract_baseline'].includes(name))return 'builder:write';
  throw Error('UNCLASSIFIED_BUILDER_TOOL');
 }
