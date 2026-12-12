@@ -18,7 +18,7 @@ import {guardedManagedGet} from './oauth.mjs';
 import {markDraftChanged,publishDraftServer} from './publication.mjs';
 import {schemaFor,executeTool} from './managed-execution.mjs';
 import {providerCatalog} from './provider-starters.mjs';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import {allows,builderScope,writeScope,explicitScope} from './agent-access.mjs';
 import {writeAllowed,writeDefinition} from './managed-write.mjs';
 import {verificationLabSnapshot,runVerificationChecks,acceptVerificationBaseline} from './verification-lab.mjs';
@@ -39,6 +39,38 @@ export function managedMcp(server,tools,principal){
 export function foundryMcp(principal=null,{directoryPlugin=false}={}){
   const handler=createMcpHandler(()=>{
     const mcp=new McpServer({name:'MCP Foundry Directory',version:'0.1.0'});
+    // Capture authenticated native-client calls at the MCP server boundary. ClientInfo is
+    // protocol metadata supplied by the peer; OAuth callback binding remains the identity proof.
+    const register=mcp.registerTool.bind(mcp);
+    mcp.registerTool=(name,config,handler)=>register(name,config,async(args,extra)=>{
+      if(!principal)return handler(args,extra);
+      const traceId=randomUUID(),started=Date.now();
+      let clientInfo=null,requestId=null,sessionId=null;
+      try{clientInfo=mcp.server.getClientVersion?.()??null;}catch{}
+      try{requestId=extra?.requestId==null?null:String(extra.requestId);}catch{}
+      try{sessionId=extra?.sessionId==null?null:String(extra.sessionId);}catch{}
+      const digest=value=>createHash('sha256').update(value).digest('hex');
+      const persist=async(success,responseHash)=>{
+        try{await q('INSERT INTO mcp_invocation_events(trace_id,account_id,key_id,oauth_client_id,resource,session_id,jsonrpc_request_id,mcp_client_name,mcp_client_version,tool_name,arguments_sha256,response_sha256,success,duration_ms) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)',[
+          traceId,principal.id,principal.key_id??null,principal.oauth_client_id??null,principal.oauth_resource??null,sessionId,requestId,
+          typeof clientInfo?.name==='string'?clientInfo.name.slice(0,120):null,typeof clientInfo?.version==='string'?clientInfo.version.slice(0,80):null,
+          name,digest(JSON.stringify(args??{})),responseHash,success,Math.min(2147483647,Date.now()-started)
+        ]);}catch(error){console.error('mcp_invocation_receipt_write_failed',error?.code||'UNKNOWN');}
+      };
+      try{
+        const result=await handler(args,extra);
+        const receipt={trace_id:traceId,jsonrpc_request_id:requestId,recorded:true};
+        const structured=result?.structuredContent&&typeof result.structuredContent==='object'&&!Array.isArray(result.structuredContent)
+          ?{...result.structuredContent,server_receipt:receipt}:result?.structuredContent;
+        const content=[...(Array.isArray(result?.content)?result.content:[]),{type:'text',text:'Server invocation receipt: '+JSON.stringify(receipt)}];
+        const enriched={...result,content,...(structured===undefined?{}:{structuredContent:structured})};
+        await persist(!result?.isError,digest(JSON.stringify(enriched)));
+        return enriched;
+      }catch(error){
+        await persist(false,digest(JSON.stringify({error:true,name:String(error?.name||'Error')})));
+        throw error;
+      }
+    });
     // MCP Apps extension: an authenticated or anonymous host can render a
     // self-contained Foundry View. All actions invoke existing owner-scoped
     // server tools through the host; no API keys are embedded in HTML.
@@ -110,7 +142,18 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
     if(principal){
       const ok=data=>({content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data});
       const failed=message=>{const text=String(message).slice(0,250);const code=text==='Server not found in your workspace'?'NOT_FOUND_OR_FORBIDDEN':/already taken|Duplicate tool name/.test(text)?'DUPLICATE_REQUEST':'BUILDER_REQUEST_FAILED';return {isError:true,content:[{type:'text',text}],structuredContent:{code,message:text}};};
-      mcp.registerTool('get_authenticated_identity',{description:'Return authenticated account and credential grant without exposing the secret.',inputSchema:z.object({}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async()=>ok({account_id:principal.id,key_id:principal.key_id,scopes:principal.scopes??null,expires_at:principal.expires_at??null,legacy_unscoped:principal.scopes==null}));
+      mcp.registerTool('get_authenticated_identity',{description:'Return authenticated account, resource-bound grant and server-observed MCP client metadata without exposing credentials.',inputSchema:z.object({}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async()=>{
+        const registration=principal.oauth_client_id?(await q('SELECT id,redirect_uris FROM inbound_oauth_clients WHERE id=$1',[principal.oauth_client_id])).rows[0]||null:null;
+        const redirects=registration?.redirect_uris||[];
+        const chatgptCallbackBound=redirects.some(uri=>uri==='https://chatgpt.com/connector_platform_oauth_redirect'||/^https:\/\/chatgpt\.com\/connector\/oauth\/[A-Za-z0-9_-]{1,180}$/.test(uri));
+        let clientInfo=null;try{clientInfo=mcp.server.getClientVersion?.()??null;}catch{}
+        return ok({account_id:principal.id,key_id:principal.key_id,scopes:principal.scopes??null,expires_at:principal.expires_at??null,legacy_unscoped:principal.scopes==null,resource_audience:principal.oauth_resource??null,oauth_client_id:principal.oauth_client_id??null,oauth_redirect_uris:redirects,chatgpt_callback_bound:chatgptCallbackBound,mcp_client_info:clientInfo,mcp_client_info_trust:'peer-supplied initialize metadata; corroborate with OAuth callback binding and host evidence'});
+      });
+      scoped('get_client_invocation_receipt',{description:'Independently read one durable server-generated invocation receipt belonging to your authenticated account. Returns request correlation, OAuth principal/client/resource, peer MCP metadata and response hashes; never returns credentials or raw arguments/results.',inputSchema:z.object({trace_id:z.string().uuid()}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},guarded(async({trace_id})=>{
+        const {rows}=await q('SELECT trace_id,account_id,key_id,oauth_client_id,resource,session_id,jsonrpc_request_id,mcp_client_name,mcp_client_version,tool_name,arguments_sha256,response_sha256,success,duration_ms,created_at FROM mcp_invocation_events WHERE trace_id=$1 AND account_id=$2',[trace_id,principal.id]);
+        if(!rows.length)throw Error('INVOCATION_RECEIPT_NOT_FOUND_OR_FORBIDDEN');
+        return {receipt:rows[0],independent_readback:true};
+      }));
       const scoped=(name,config,fn)=>{if(allows(principal,builderScope(name)))mcp.registerTool(name,config,fn);};
       const guarded=fn=>async args=>{try{return ok(await fn(args));}catch(e){return failed(e.message||e);}};
       const myServer=async id=>{
