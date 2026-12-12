@@ -40,43 +40,44 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
   const handler=createMcpHandler(()=>{
     const mcp=new McpServer({name:'MCP Foundry Directory',version:'0.1.0'});
     // Capture authenticated native-client calls at the MCP server boundary. ClientInfo is
-    // protocol metadata supplied by the peer; OAuth callback binding remains the identity proof.
-    const register=mcp.registerTool.bind(mcp);
-    mcp.registerTool=(name,config,handler)=>register(name,config,async(args,extra)=>{
-      if(!principal)return handler(args,extra);
-      const traceId=randomUUID(),started=Date.now();
-      let clientInfo=null,requestId=null,sessionId=null;
-      try{clientInfo=mcp.server.getClientVersion?.()??null;}catch{}
-      try{requestId=extra?.requestId==null?null:String(extra.requestId);}catch{}
-      try{sessionId=extra?.sessionId==null?null:String(extra.sessionId);}catch{}
-      const digest=value=>createHash('sha256').update(value).digest('hex');
-      const persist=async(success,responseHash)=>{
+    // peer-supplied protocol metadata; OAuth callback binding remains the identity evidence.
+    const registerTrackedTool=(name,config,handler)=>{
+      if(!principal)return mcp.registerTool(name,config,handler);
+      return mcp.registerTool(name,config,async(args,extra)=>{
+        const traceId=randomUUID(),started=Date.now();
+        let clientInfo=null,requestId=null,sessionId=null;
+        try{clientInfo=mcp.server.getClientVersion?.()??null;}catch{}
+        try{requestId=extra?.requestId==null?null:String(extra.requestId);}catch{}
+        try{sessionId=extra?.sessionId==null?null:String(extra.sessionId);}catch{}
+        const digest=value=>createHash('sha256').update(value).digest('hex');
+        const persist=async(success,responseHash)=>{
+          try{
+            await q('INSERT INTO mcp_invocation_events(trace_id,account_id,key_id,oauth_client_id,resource,session_id,jsonrpc_request_id,mcp_client_name,mcp_client_version,tool_name,arguments_sha256,response_sha256,success,duration_ms) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)',[
+              traceId,principal.id,principal.key_id??null,principal.oauth_client_id??null,principal.oauth_resource??null,sessionId,requestId,
+              typeof clientInfo?.name==='string'?clientInfo.name.slice(0,120):null,typeof clientInfo?.version==='string'?clientInfo.version.slice(0,80):null,
+              name,digest(JSON.stringify(args??{})),responseHash,success,Math.min(2147483647,Date.now()-started)
+            ]);
+            return true;
+          }catch(error){console.error('mcp_invocation_receipt_write_failed',error?.code||'UNKNOWN');return false;}
+        };
+        const attachReceipt=(result,recorded)=>{
+          const receipt={trace_id:traceId,jsonrpc_request_id:requestId,recorded};
+          const structured=result?.structuredContent&&typeof result.structuredContent==='object'&&!Array.isArray(result.structuredContent)
+            ?{...result.structuredContent,server_receipt:receipt}:result?.structuredContent;
+          const content=[...(Array.isArray(result?.content)?result.content:[]),{type:'text',text:'Server invocation receipt: '+JSON.stringify(receipt)}];
+          return {...result,content,...(structured===undefined?{}:{structuredContent:structured})};
+        };
         try{
-          await q('INSERT INTO mcp_invocation_events(trace_id,account_id,key_id,oauth_client_id,resource,session_id,jsonrpc_request_id,mcp_client_name,mcp_client_version,tool_name,arguments_sha256,response_sha256,success,duration_ms) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)',[
-            traceId,principal.id,principal.key_id??null,principal.oauth_client_id??null,principal.oauth_resource??null,sessionId,requestId,
-            typeof clientInfo?.name==='string'?clientInfo.name.slice(0,120):null,typeof clientInfo?.version==='string'?clientInfo.version.slice(0,80):null,
-            name,digest(JSON.stringify(args??{})),responseHash,success,Math.min(2147483647,Date.now()-started)
-          ]);
-          return true;
-        }catch(error){console.error('mcp_invocation_receipt_write_failed',error?.code||'UNKNOWN');return false;}
-      };
-      const attachReceipt=(result,recorded)=>{
-        const receipt={trace_id:traceId,jsonrpc_request_id:requestId,recorded};
-        const structured=result?.structuredContent&&typeof result.structuredContent==='object'&&!Array.isArray(result.structuredContent)
-          ?{...result.structuredContent,server_receipt:receipt}:result?.structuredContent;
-        const content=[...(Array.isArray(result?.content)?result.content:[]),{type:'text',text:'Server invocation receipt: '+JSON.stringify(receipt)}];
-        return {...result,content,...(structured===undefined?{}:{structuredContent:structured})};
-      };
-      try{
-        const result=await handler(args,extra);
-        const enriched=attachReceipt(result,true);
-        const saved=await persist(!result?.isError,digest(JSON.stringify(enriched)));
-        return saved?enriched:attachReceipt(result,false);
-      }catch(error){
-        await persist(false,digest(JSON.stringify({error:true,name:String(error?.name||'Error')})));
-        throw error;
-      }
-    });
+          const result=await handler(args,extra);
+          const enriched=attachReceipt(result,true);
+          const saved=await persist(!result?.isError,digest(JSON.stringify(enriched)));
+          return saved?enriched:attachReceipt(result,false);
+        }catch(error){
+          await persist(false,digest(JSON.stringify({error:true,name:String(error?.name||'Error')})));
+          throw error;
+        }
+      });
+    };
     // MCP Apps extension: an authenticated or anonymous host can render a
     // self-contained Foundry View. All actions invoke existing owner-scoped
     // server tools through the host; no API keys are embedded in HTML.
@@ -95,7 +96,7 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
       contents:[{uri:appUri,mimeType:RESOURCE_MIME_TYPE,text:readFileSync(new URL('../dist/index.html',import.meta.url),'utf8')}]
     }));
 
-    mcp.registerTool('agent_integration_evidence_check',{
+    registerTrackedTool('agent_integration_evidence_check',{
       title:'Agent Integration Evidence Check',
       description:directoryPlugin?'Assess seven caller-reported integration acceptance items and report missing evidence. No independent verification or runtime scan. Submit nonconfidential evidence identifiers only.':'Free Noetfield Engineering assessment of seven caller-reported acceptance items. No API scan, independent verification, customer record or purchase. Returns missing evidence and existing engineering offer reference. Submit nonconfidential evidence identifiers only.',
       inputSchema:evidenceInput,annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}
@@ -106,20 +107,20 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
       registerProviderGateway(mcp,principal);
       registerHeadAgentTools(mcp,principal);
     }
-    mcp.registerTool('assess_commerce_readiness',{title:'Commerce Source Readiness',description:'Inspect caller-provided REDACTED source snippets for Shopify offline-token and Gadget dependency signals. Static lexical triage only; no provider connection, runtime verification, source execution or purchase. Do not submit secrets or private customer data.',inputSchema:z.strictObject({app_type:z.enum(['public','custom','unknown']).default('unknown'),files:z.array(z.strictObject({name:z.string().min(1).max(180),text:z.string().max(60000)})).min(1).max(16)}),annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}},async args=>{try{const data=assessCommerce(args);return {content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data}}catch(e){return {isError:true,content:[{type:'text',text:e.message}]}}});
-    mcp.registerTool('search_servers',{description:'Search published, public Foundry servers by name or description. Results exclude private and draft servers; this does not test upstream health or invoke tools. Use get_server_tools to inspect one public catalog and authenticated list_my_servers to inspect your own workspace.',inputSchema:z.object({query:z.string().max(100).optional()}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}
+    registerTrackedTool('assess_commerce_readiness',{title:'Commerce Source Readiness',description:'Inspect caller-provided REDACTED source snippets for Shopify offline-token and Gadget dependency signals. Static lexical triage only; no provider connection, runtime verification, source execution or purchase. Do not submit secrets or private customer data.',inputSchema:z.strictObject({app_type:z.enum(['public','custom','unknown']).default('unknown'),files:z.array(z.strictObject({name:z.string().min(1).max(180),text:z.string().max(60000)})).min(1).max(16)}),annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}},async args=>{try{const data=assessCommerce(args);return {content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data}}catch(e){return {isError:true,content:[{type:'text',text:e.message}]}}});
+    registerTrackedTool('search_servers',{description:'Search published, public Foundry servers by name or description. Results exclude private and draft servers; this does not test upstream health or invoke tools. Use get_server_tools to inspect one public catalog and authenticated list_my_servers to inspect your own workspace.',inputSchema:z.object({query:z.string().max(100).optional()}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}
       },async({query=''})=>{
       const {rows}=await q("SELECT s.slug,s.name,s.description FROM servers s JOIN accounts a ON a.id=s.owner_id WHERE s.status='published' AND s.visibility='public' AND s.published_snapshot IS NOT NULL AND lower(a.email) NOT LIKE '%@foundry.invalid' AND (s.name ILIKE $1 OR s.description ILIKE $1) ORDER BY s.updated_at DESC LIMIT 25",['%'+query+'%']);
       return {content:[{type:'text',text:JSON.stringify(rows)}]};
     });
-    mcp.registerTool('get_server_tools',{description:'List the declared tool names, descriptions and parameters in one published public Foundry server by exact slug. This is catalog inspection only: it does not invoke tools, test upstream health, or expose private and draft servers.',inputSchema:z.object({slug:z.string().max(80)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}
+    registerTrackedTool('get_server_tools',{description:'List the declared tool names, descriptions and parameters in one published public Foundry server by exact slug. This is catalog inspection only: it does not invoke tools, test upstream health, or expose private and draft servers.',inputSchema:z.object({slug:z.string().max(80)}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}
       },async({slug})=>{
       const {rows}=await q("SELECT s.name,s.published_snapshot->'tools' AS tools FROM servers s JOIN accounts a ON a.id=s.owner_id WHERE s.slug=$1 AND s.status='published' AND s.visibility='public' AND s.published_snapshot IS NOT NULL AND lower(a.email) NOT LIKE '%@foundry.invalid'",[slug]);
       const tools=rows[0]?.tools||[];
       return {content:[{type:'text',text:JSON.stringify(tools.map(t=>({name:rows[0].name,tool_name:t.name,description:t.description,params:t.params})))}]};
     });
     if(!directoryPlugin){
-    mcp.registerTool('discover_provider_integrations',{
+    registerTrackedTool('discover_provider_integrations',{
       title:'Discover Foundry provider integration starters',
       description:'Find source-backed provider starters, supported reads and customer setup links. Does not connect an account, execute a provider call or establish partner status. Never supply API credentials in chat.',
       inputSchema:z.object({query:z.string().max(100).default('')}),
@@ -129,13 +130,13 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
       const data={providers:providerCatalog().filter(p=>[p.id,p.name,p.category,...p.tools.map(t=>t.name)].join(' ').toLowerCase().includes(term)).map(p=>({...p,setup_url:'https://mcp.noetfield.com/?provider='+encodeURIComponent(p.id)+'#studio'}))};
       return {content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data};
     });
-    mcp.registerTool('get_commercial_offers',{
+    registerTrackedTool('get_commercial_offers',{
       description:'Read native Foundry integration offers, scope, prices and purchase links. No purchase or order is created.',
       inputSchema:z.object({}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}
     },async()=>{
       const data=commercialOffers();return {content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data};
     });
-    mcp.registerTool('recommend_commercial_offer',{
+    registerTrackedTool('recommend_commercial_offer',{
       description:'Match an API scope (supply all five scope fields) or a commerce problem and USD/CAD preference to published offers. No purchase, booking or guaranteed compatibility.',
       inputSchema:z.object({public_https:z.boolean().optional(),requires_auth:z.boolean().optional(),requires_write:z.boolean().optional(),get_tools:z.number().int().min(1).max(100).optional(),api_count:z.number().int().min(1).max(100).optional(),prefer_self_serve:z.boolean().optional(),commerce_problem:z.enum(['shopify_token_review','shopify_token_migration','gadget_dependency_review','gadget_cutover','agency_delivery']).optional(),currency:z.enum(['USD','CAD']).optional()}),
       annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}
@@ -148,9 +149,9 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
     if(principal){
       const ok=data=>({content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data});
       const failed=message=>{const text=String(message).slice(0,250);const code=text==='Server not found in your workspace'?'NOT_FOUND_OR_FORBIDDEN':/already taken|Duplicate tool name/.test(text)?'DUPLICATE_REQUEST':'BUILDER_REQUEST_FAILED';return {isError:true,content:[{type:'text',text}],structuredContent:{code,message:text}};};
-      const scoped=(name,config,fn)=>{if(allows(principal,builderScope(name)))mcp.registerTool(name,config,fn);};
+      const scoped=(name,config,fn)=>{if(allows(principal,builderScope(name)))registerTrackedTool(name,config,fn);};
       const guarded=fn=>async args=>{try{return ok(await fn(args));}catch(e){return failed(e.message||e);}};
-      mcp.registerTool('get_authenticated_identity',{description:'Return authenticated account, resource-bound grant and server-observed MCP client metadata without exposing credentials.',inputSchema:z.object({}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async()=>{
+      registerTrackedTool('get_authenticated_identity',{description:'Return authenticated account, resource-bound grant and server-observed MCP client metadata without exposing credentials.',inputSchema:z.object({}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async()=>{
         const registration=principal.oauth_client_id?(await q('SELECT id,redirect_uris FROM inbound_oauth_clients WHERE id=$1',[principal.oauth_client_id])).rows[0]||null:null;
         const redirects=registration?.redirect_uris||[];
         const chatgptCallbackBound=redirects.some(uri=>uri==='https://chatgpt.com/connector_platform_oauth_redirect'||/^https:\/\/chatgpt\.com\/connector\/oauth\/[A-Za-z0-9_-]{1,180}$/.test(uri));
@@ -169,11 +170,11 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
       // Inbound OAuth clients use the existing published, owner-scoped runtime.
       // No draft, arbitrary URL, or write operation may be invoked via this read bridge.
       if(!directoryPlugin&&explicitScope(principal,'managed:invoke')){
-        mcp.registerTool('list_owned_read_tools',{description:'List published read-only operations in your own workspace.',inputSchema:z.object({}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},guarded(async()=>{
+        registerTrackedTool('list_owned_read_tools',{description:'List published read-only operations in your own workspace.',inputSchema:z.object({}),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},guarded(async()=>{
           const {rows}=await q("SELECT id,slug,name,published_snapshot FROM servers WHERE owner_id=$1 AND status='published' AND published_snapshot IS NOT NULL ORDER BY updated_at DESC LIMIT 100",[principal.id]);
           return {servers:rows.map(s=>({server_id:s.id,slug:s.slug,name:s.name,tools:(s.published_snapshot.tools||[]).filter(t=>t.method==='GET').map(t=>({name:t.name,description:t.description,params:t.params}))}))};
         }));
-        mcp.registerTool('invoke_owned_read_tool',{description:'Execute one published GET tool you own, using its declared argument schema and bound upstream identity. Returns the original upstream response.',inputSchema:z.object({server_id:z.string().uuid(),tool_name:z.string().max(60),arguments_json:z.string().max(10000).default('{}')}),annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true}},async({server_id,tool_name,arguments_json})=>{
+        registerTrackedTool('invoke_owned_read_tool',{description:'Execute one published GET tool you own, using its declared argument schema and bound upstream identity. Returns the original upstream response.',inputSchema:z.object({server_id:z.string().uuid(),tool_name:z.string().max(60),arguments_json:z.string().max(10000).default('{}')}),annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true}},async({server_id,tool_name,arguments_json})=>{
           try{
             const {rows}=await q("SELECT s.*,a.plan AS owner_plan FROM servers s JOIN accounts a ON a.id=s.owner_id WHERE s.id=$1 AND s.owner_id=$2 AND s.status='published' AND s.published_snapshot IS NOT NULL",[server_id,principal.id]);
             const server=rows[0],tool=server?.published_snapshot?.tools?.find(t=>t.name===tool_name&&t.method==='GET');
