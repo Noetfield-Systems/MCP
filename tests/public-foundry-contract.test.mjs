@@ -27,7 +27,7 @@ test('anonymous directory, authenticated Builder and standalone native contracts
   for(const n of ['open_foundry_app','agent_integration_evidence_check','assess_commerce_readiness','search_servers','get_server_tools','discover_provider_integrations','get_commercial_offers','recommend_commercial_offer','planning_prepare','planning_inspect_context','planning_research','planning_compare_options','planning_create','planning_critique','planning_revise','planning_compile','discover_stuck_signals','verify_residual_pain','recommend_commercial_action']){
    assert.ok(publicNames.includes(n),'anonymous public catalog missing '+n);
   }
-  for(const n of ['get_authenticated_identity','list_my_servers','create_server','update_server','update_server_tool','validate_server','add_readonly_tool','import_openapi','publish_server','get_server_usage','inspect_owned_server','test_readonly_tool']){
+  for(const n of ['get_authenticated_identity','get_client_invocation_receipt','list_my_servers','create_server','update_server','update_server_tool','validate_server','add_readonly_tool','import_openapi','publish_server','get_server_usage','inspect_owned_server','test_readonly_tool']){
    assert.ok(!publicNames.includes(n),'anonymous public catalog exposed Builder operation '+n);
    assert.ok(directoryNames.includes(n),'authenticated Builder catalog missing '+n);
   }
@@ -44,6 +44,9 @@ test('anonymous directory, authenticated Builder and standalone native contracts
   assert.ok(!directoryNames.includes('provider_gateway_read'));
   assert.ok(nativeNames.includes('provider_gateway_read'));
   for(const n of ['inspect_owned_server','test_readonly_tool','update_server','update_server_tool','validate_server'])assert.ok(nativeNames.includes(n),'native Builder catalog missing '+n);
+  const receiptTool=lists.directory.find(t=>t.name==='get_client_invocation_receipt');
+  assert.ok(receiptTool.inputSchema.properties.trace_id);
+  assert.match(receiptTool.description,/server-generated invocation receipt/i);
   const updateServer=lists.directory.find(t=>t.name==='update_server');
   const updateTool=lists.directory.find(t=>t.name==='update_server_tool');
   const validate=lists.directory.find(t=>t.name==='validate_server');

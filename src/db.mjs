@@ -95,6 +95,15 @@ export async function initDb(){
   ALTER TABLE tool_events ADD COLUMN IF NOT EXISTS upstream_status integer;
   CREATE INDEX IF NOT EXISTS tool_events_server_date_idx ON tool_events(server_id,created_at DESC);
   CREATE INDEX IF NOT EXISTS tool_events_server_error_idx ON tool_events(server_id,error_code) WHERE success=false;
+  CREATE TABLE IF NOT EXISTS mcp_invocation_events (
+    trace_id uuid PRIMARY KEY,account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    key_id uuid,oauth_client_id text,resource text,session_id text,jsonrpc_request_id text,
+    mcp_client_name text,mcp_client_version text,tool_name text NOT NULL,
+    arguments_sha256 text NOT NULL,response_sha256 text NOT NULL,success boolean NOT NULL,
+    duration_ms integer NOT NULL,created_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE INDEX IF NOT EXISTS mcp_invocation_events_account_date ON mcp_invocation_events(account_id,created_at DESC);
+  CREATE INDEX IF NOT EXISTS mcp_invocation_events_oauth_client ON mcp_invocation_events(oauth_client_id,created_at DESC) WHERE oauth_client_id IS NOT NULL;
   CREATE TABLE IF NOT EXISTS pilot_leads (
     id uuid PRIMARY KEY,
     email text NOT NULL UNIQUE,

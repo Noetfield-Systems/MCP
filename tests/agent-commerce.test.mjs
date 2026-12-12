@@ -31,8 +31,8 @@ test('invalid scope does not produce a purchase recommendation',()=>{
 test('actual native HTTP and MCP surfaces register both functions',()=>{
  const m=readFileSync(new URL('../src/mcp.mjs',import.meta.url),'utf8');
  const h=readFileSync(new URL('../src/server.mjs',import.meta.url),'utf8');
- assert.match(m,/registerTool\('get_commercial_offers'/);
- assert.match(m,/registerTool\('recommend_commercial_offer'/);
+ assert.match(m,/(?:registerTool|registerTrackedTool)\('get_commercial_offers'/);
+ assert.match(m,/(?:registerTool|registerTrackedTool)\('recommend_commercial_offer'/);
  assert.ok(h.includes("app.get('/api/agent-commerce'"));
  assert.ok(h.includes("app.post('/api/agent-commerce/recommend'"));
 });
