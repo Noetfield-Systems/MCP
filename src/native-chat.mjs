@@ -145,6 +145,7 @@ export function nativeChatRouter(){
   const abort=new AbortController(),signal=AbortSignal.any([abort.signal,AbortSignal.timeout(90000)]);
   const onClose=()=>abort.abort();res.on('close',onClose);
   const event=(type,data)=>{if(!res.destroyed)res.write('data: '+JSON.stringify({type,...data})+'\n\n')};
+  let transport=null;
   try{
    const history=locked.rows[0].messages;
    if(!Array.isArray(history)||history.length>=100)return fail(res,409,'CONVERSATION_LIMIT_START_NEW_CHAT');
@@ -153,7 +154,7 @@ export function nativeChatRouter(){
    const managed=input.provider==='managed';
    const endpoint=managed?MANAGED_ENDPOINT:PROVIDERS[input.provider];
    let lane='customer';if(managed){try{lane=await managedLane(req)}catch{return fail(res,401,'ACCEPTANCE_IDENTITY_INVALID')}}
-   const transport=managed?createManagedTransport(process.env,fetch,lane):null;const request=transport?transport.request:fetch;
+   transport=managed?createManagedTransport(process.env,fetch,lane):null;const request=transport?transport.request:fetch;
    if(managed){if(!managedContextAllowed(messages))return fail(res,413,'MANAGED_CONTEXT_LIMIT');try{await reserveManagedTurn(owner,undefined,lane,managedRoutes()[0]?.provider==='fabric')}catch(e){if(e.message==='MANAGED_DAILY_LIMIT')return managedLimitResponse(res,owner,lane,managedRoutes()[0]?.provider==='fabric');throw e;}}
    const augmented=await augmentChat({owner,source:input.source,messages,endpoint,key:input.key,model:input.model,signal,request,maxRounds:managed?2:4,planEvidence:input.mode==='plan'});
    const upstream=await request(endpoint,{method:'POST',redirect:'error',signal,headers:{'Authorization':'Bearer '+input.key,'Content-Type':'application/json'},body:JSON.stringify({model:input.model,messages:augmented.messages,stream:true,max_tokens:managed?1024:2048})});
