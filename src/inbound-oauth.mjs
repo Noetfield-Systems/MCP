@@ -50,7 +50,10 @@ export function allowedRedirect(value){
  try{
   const u=new URL(value);
   if(u.username||u.password||u.hash||u.search)return false;
-  if(u.protocol==='https:'&&u.hostname==='chatgpt.com'&&!u.port)return u.pathname==='/connector_platform_oauth_redirect'||/^\/connector\/oauth\/[a-zA-Z0-9_-]{1,180}$/.test(u.pathname);
+  if(u.protocol==='https:'&&!u.port){
+   if(u.hostname==='chatgpt.com')return u.pathname==='/connector_platform_oauth_redirect'||/^\/connector\/oauth\/[a-zA-Z0-9_-]{1,180}$/.test(u.pathname);
+   if(u.hostname==='claude.ai')return u.pathname==='/api/mcp/auth_callback';
+  }
   return u.protocol==='http:'&&['127.0.0.1','[::1]'].includes(u.hostname)&&!!u.port&&u.pathname==='/callback';
  }catch{return false;}
 }
