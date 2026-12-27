@@ -21,6 +21,7 @@ import {providerCatalog,resolveProviderStarter} from './provider-starters.mjs';
 import {listOwnedSources} from './owned-read-source.mjs';
 import {listExternalSources,externalSourceRouter} from './external-mcp.mjs';
 import {externalAccessRouter,ownedExternalOperation} from './external-access.mjs';
+import {initSecureAccessV1,secureAccessV1Router} from './secure-access-v1.mjs';
 import {inspectMcp,inspectionRemedies} from './mcp-inspection.mjs';
 import {publicTemplates,findTemplate} from './templates.mjs';
 import {recordActivation} from './activation.mjs';
@@ -337,6 +338,7 @@ app.use(googleAgentRouter({auth,operator}));
 app.use(providerGatewayRouter({auth}));
 app.use(externalSourceRouter({auth}));
 app.use(externalAccessRouter({readKey}));
+app.use(secureAccessV1Router({auth,readKey}));
 app.post('/api/doctor/external',auth,async(req,res)=>{try{res.set('Cache-Control','no-store');const report=await inspectMcp(req.body?.endpoint);res.json({...report,recommendations:inspectionRemedies(report)})}catch{return j(res,400,'INVALID_EXTERNAL_ENDPOINT')}});
 app.use(outcomeEvidenceRouter({operator,stripe}));
 app.get('/llms.txt',(_req,res)=>res.type('text/plain').set('Cache-Control','public, max-age=300').send(commercialDiscoveryText()));
@@ -732,7 +734,7 @@ app.get(['/marketplace','/marketplace.html'],(_req,res)=>{
 });
 app.use(express.static(ROOT,{extensions:['html'],maxAge:'5m',setHeaders(res,file){if(file.endsWith('.html'))res.setHeader('Cache-Control','no-cache');}}));
 app.use((err,req,res,next)=>{
- if(/^\/api\/keys\/?$/i.test(req.path)||/^\/api\/external-mcp(?:\/|$)/i.test(req.path)){
+ if(/^\/api\/keys\/?$/i.test(req.path)||/^\/api\/(?:external-mcp|secure-access)(?:\/|$)/i.test(req.path)){
   console.error('secure_access_request_error');
   if(res.headersSent)return next(Error('SECURE_ACCESS_REQUEST_ERROR'));
   res.set('Cache-Control','no-store');
@@ -751,6 +753,7 @@ if(process.env.HEAD_AGENT_OWNER_LOOKUP_GOOGLE_SUBJECT&&!process.env.HEAD_AGENT_O
 await initNativeChat();
 await initManagedInference();
 await initWorkspaceAssets();
+await initSecureAccessV1();
 await initWorkflows();
 if(!edgeKey)startWorkflowRecovery();
 await initOrganizations();

@@ -12,7 +12,34 @@ on:
       - "scripts/**"
       - ".github/workflows/live-acceptance.yml"
 jobs:
+  secure-access-gate:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: foundry_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - name: Gate secure access leakage, authorization and isolation
+        env:
+          FOUNDRY_SECURE_ACCESS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/foundry_ci
+        run: |
+          test -n "$FOUNDRY_SECURE_ACCESS_TEST_DATABASE_URL"
+          node --test tests/external-access.test.mjs tests/secure-access-v1.test.mjs
   live-mcp:
+    needs: secure-access-gate
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:

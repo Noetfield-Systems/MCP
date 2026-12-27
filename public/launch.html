@@ -51,6 +51,13 @@
  <div class="launch-actions"><button class="launch-button" id="external-import" disabled type="button">Import selected reads</button><a href="/oauth">Manage provider connections</a><a href="/chat">Open Chat</a><a href="/workflows">Workflows</a></div>
  <div class="launch-message" id="external-status" role="status">No external source selected.</div>
  <h3>My imported sources</h3><div id="external-sources"></div>
+ </section>
+ <section id="secure-access-review" class="launch-panel" aria-labelledby="secure-review-title" style="margin-top:24px">
+ <h2 id="secure-review-title">Secure access approvals</h2>
+ <p>Compare each request with the workflow you authorized. Use the full binding digest from its trusted workflow view to approve.</p>
+ <button type="button" class="launch-button secondary" id="secure-review-refresh">Load pending requests</button>
+ <div id="secure-review-status" class="launch-message" role="status"></div>
+ <div id="secure-review-requests"></div>
  </section><div class="launch-grid"><section class="launch-panel" aria-labelledby="launch-title">
  <h2 id="launch-title">Start a working integration</h2>
  <label class="launch-field">Choose a documented public API starter<select id="launch-template"><option value="">Loading actual sources…</option></select></label>
@@ -77,4 +84,4 @@
  <div><strong>RESOURCES</strong><a href="/developers">Developer docs</a><a href="/team">Teams</a><a href="/oauth">OAuth</a><a href="/privacy">Privacy &amp; data</a></div>
  </div></div>
  <div class="foundry-footer-bottom"><span>© 2026 MCP Foundry · An independent Noetfield Systems Inc. product.</span><span><a href="https://github.com/Noetfield-Systems/MCP" target="_blank" rel="noopener noreferrer">GitHub</a> &nbsp;·&nbsp; <a href="https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Noetfield-Systems%2Fmcp-foundry/versions/0.2.0" target="_blank" rel="noopener noreferrer">MCP Registry</a></span></div>
-</footer><script src="/site-shell.js?v=20261118-b" defer></script><script type="module" src="/launch.js?v=5"></script></body></html>
+</footer><script src="/site-shell.js?v=20261118-b" defer></script><script type="module" src="/launch.js?v=6"></script></body></html>

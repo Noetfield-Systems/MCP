@@ -256,3 +256,55 @@ remoteButton.onclick=()=>void remoteAction(async()=>{
  remoteStatus('Imported '+result.tools.length+' operations into existing Chat, Agents and Workflows. Execute a real read to establish an invocation result.');
 });
 void (async()=>{try{const result=await api('/api/oauth/providers');for(const p of result.providers.filter(x=>x.connected))remoteForm.elements.provider.append(new Option(p.name+' · '+p.api_host,p.id))}catch{}await remoteInventory()})();
+
+const reviewRefresh=$('secure-review-refresh');
+const reviewRequests=$('secure-review-requests');
+const reviewStatus=$('secure-review-status');
+const reviewPath='/api/secure-access/v1/review';
+
+async function loadSecureReviews(){
+ reviewRefresh.disabled=true;
+ reviewStatus.textContent='Loading requests…';
+ try{
+  const {approvals}=await api(reviewPath);
+  reviewRequests.replaceChildren();
+  for(const request of approvals){
+   const binding=request.binding, panel=document.createElement('article'), title=document.createElement('h3');
+   title.textContent=binding.operation;
+   const context=document.createElement('dl');
+   for(const [label,value] of [
+    ['Workflow',binding.workflow_id],['Project',binding.project_id],['Workload',binding.workload_id],
+    ['Connection',binding.source_id],['Revision',binding.source_revision],['Expires',new Date(request.expires_at).toLocaleString()]
+   ]){
+    const dt=document.createElement('dt'),dd=document.createElement('dd');
+    dt.textContent=label;dd.textContent=value;context.append(dt,dd);
+   }
+   const form=document.createElement('form'),label=document.createElement('label'),digest=document.createElement('input');
+   form.method='post';
+   label.textContent='Binding digest from your trusted workflow view ';
+   digest.required=true;digest.autocomplete='off';digest.pattern='[a-f0-9]{64}';digest.maxLength=64;
+   label.append(digest);
+   const approve=document.createElement('button'),deny=document.createElement('button');
+   approve.textContent='Approve once';approve.className='launch-button secondary';approve.type='submit';
+   deny.textContent='Deny';deny.className='launch-button secondary';deny.type='button';
+   async function decision(choice,value){
+    approve.disabled=deny.disabled=true;
+    try{
+     await api(reviewPath+'/'+encodeURIComponent(binding.request_id),jsonBody({decision:choice,binding_sha256:value}));
+     await loadSecureReviews();
+     reviewStatus.textContent=choice==='approve'?'Request approved.':'Request denied.';
+    }catch(e){reviewStatus.textContent=e.message}
+    finally{approve.disabled=deny.disabled=false}
+   }
+   form.onsubmit=event=>{event.preventDefault();void decision('approve',digest.value)};
+   deny.onclick=()=>void decision('deny',request.binding_sha256);
+   form.append(label,approve,deny);
+   panel.append(title,context,form);reviewRequests.append(panel);
+  }
+  reviewStatus.textContent=approvals.length?'Review the operation and workflow before approving.':'No pending requests.';
+ }catch{reviewStatus.textContent='Sign in to Foundry to review secure access requests.'}
+ finally{reviewRefresh.disabled=false}
+}
+
+reviewRefresh.onclick=()=>void loadSecureReviews();
+if(location.hash==='#secure-access-review')void loadSecureReviews();

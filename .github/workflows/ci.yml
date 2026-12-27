@@ -26,10 +26,12 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: npm run check
       - run: npm test
-      - name: Exercise secure access against disposable PostgreSQL
+      - name: Gate secure access leakage, authorization and isolation
         env:
           FOUNDRY_SECURE_ACCESS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/foundry_ci
-        run: node --test tests/external-access.test.mjs
+        run: |
+          test -n "$FOUNDRY_SECURE_ACCESS_TEST_DATABASE_URL"
+          node --test tests/external-access.test.mjs tests/secure-access-v1.test.mjs
       - name: Execute native-chat migration against PostgreSQL twice, including legacy constraint
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/foundry_ci
