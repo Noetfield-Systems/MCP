@@ -86,17 +86,20 @@ export async function listExternalSources(owner,query=q){
  const {rows}=await query('SELECT id,name,tools FROM external_mcp_sources WHERE owner_id=$1 ORDER BY created_at DESC LIMIT 100',[owner]);
  return rows.map(r=>({source:'external:'+r.id,name:r.name,tool_count:r.tools.length,kind:'external'}));
 }
-export async function openExternalSource(owner,source,signal,{query=q,open=openRemote,readCredential=credential}={}){
+export async function openExternalSource(owner,source,signal,{query=q,open=openRemote,readCredential=credential,expectedRevision,authorizedTool}={}){
  if(!owner||!isExternalSource(source))throw Error('INVALID_EXTERNAL_SOURCE');
  const load=async()=>{const row=(await query('SELECT * FROM external_mcp_sources WHERE id=$1 AND owner_id=$2',[source.slice(9),owner])).rows[0];if(!row||row.owner_id!==owner)throw Error('EXTERNAL_SOURCE_NOT_FOUND');return row};
- const row=await load(),remote=await open(row.endpoint,await readCredential(row),signal);
+ const row=await load();
+ if(expectedRevision!==undefined&&row.revision!==expectedRevision)throw Error('EXTERNAL_CONTRACT_CHANGED');
+ if(authorizedTool!==undefined&&!row.tools.some(tool=>tool.name===authorizedTool))throw Error('TOOL_NOT_ALLOWED');
+ const remote=await open(row.endpoint,await readCredential(row),signal);
  try{
   const current=new Map(remote.tools.map(t=>[t.name,t]));
   const selected=row.tools.map(t=>{const live=current.get(t.name);if(!live||live.contract!==t.contract)throw Error('EXTERNAL_CONTRACT_CHANGED');return live});
   return {tools:selected.map(({contract,...t})=>t),close:remote.close,run:async(name,args)=>{
    if(signal?.aborted)throw Error('CANCELLED');
    const next=await load();if(next.revision!==row.revision)throw Error('EXTERNAL_CONTRACT_CHANGED');
-   const t=selected.find(x=>x.name===name);if(!t)throw Error('TOOL_NOT_ALLOWED');
+   const t=selected.find(x=>x.name===name);if(!t||(authorizedTool!==undefined&&authorizedTool!==name))throw Error('TOOL_NOT_ALLOWED');
    if(JSON.stringify(args||{}).length>30000)throw Error('INVALID_TOOL_ARGUMENTS');
    const parsed=managedParamSchema({name:'input',type:'object',required:true,schema:t.inputSchema}).safeParse(args);
    if(!parsed.success)throw Error('INVALID_TOOL_ARGUMENTS');
@@ -105,10 +108,15 @@ export async function openExternalSource(owner,source,signal,{query=q,open=openR
   }};
  }catch(e){await remote.close();throw e}
 }
-export function externalSourceRouter({auth}){
+export function externalSourceRouter({auth,query=q,open=openRemote}){
  const r=express.Router();
- const error=(res,e)=>res.status(400).json({error:/^[A-Z_0-9]{3,100}$/.test(e.message)?e.message:'EXTERNAL_MCP_UNAVAILABLE'});
- r.get('/api/external-mcp',auth,async(req,res)=>{res.set('Cache-Control','no-store');const {rows}=await q('SELECT id,name,endpoint,auth_kind,provider,tools,revision,created_at FROM external_mcp_sources WHERE owner_id=$1 ORDER BY created_at DESC LIMIT 100',[req.user.id]);res.json({sources:rows})});
+ const error=(res,e)=>res.status(400).json({error:[
+  'INVALID_EXTERNAL_ENDPOINT','INVALID_EXTERNAL_SOURCE','EXTERNAL_AUTH_REQUIRED','EXTERNAL_AUTH_HOST_MISMATCH',
+  'INVALID_EXTERNAL_AUTH','EXTERNAL_SELECTION_OR_CONTRACT_CHANGED','TOOL_NOT_ALLOWED','EXTERNAL_SOURCE_ALREADY_EXISTS',
+  'UPSTREAM_ENCRYPTION_NOT_CONFIGURED'
+ ].includes(e?.message)?e.message:'EXTERNAL_MCP_UNAVAILABLE'});
+ r.use('/api/external-mcp',(_req,res,next)=>{res.set('Cache-Control','no-store');next()});
+ r.get('/api/external-mcp',auth,async(req,res)=>{res.set('Cache-Control','no-store');const {rows}=await query('SELECT id,name,endpoint,auth_kind,provider,tools,revision,credential_version,created_at FROM external_mcp_sources WHERE owner_id=$1 ORDER BY created_at DESC LIMIT 100',[req.user.id]);res.json({sources:rows})});
  r.post('/api/external-mcp',auth,async(req,res)=>{
   let remote;
   try{
@@ -118,16 +126,68 @@ export function externalSourceRouter({auth}){
    if(auth_kind==='bearer'){if(!allowedBearer(api_key))throw Error('EXTERNAL_AUTH_REQUIRED');token=api_key;cipher=encryptUpstreamKey(token,id,url.hostname)}
    else if(auth_kind==='oauth'){if(!outboundTargetAllowed(provider,url.href))throw Error('EXTERNAL_AUTH_HOST_MISMATCH');token=await outboundAccessToken(req.user.id,provider)}
    else if(api_key!==undefined||provider!==undefined)throw Error('INVALID_EXTERNAL_AUTH');
-   remote=await openRemote(url.href,token,AbortSignal.timeout(30000));
+   remote=await open(url.href,token,AbortSignal.timeout(30000));
    const contract=fingerprint(remote.tools);
    if(selected_tools===undefined)return res.json({discovered:true,tools:remote.tools,contract,execution_verified:false,note:'Read-only annotations are provider claims. Select only operations you authorize as reads.'});
    if(!Array.isArray(selected_tools)||!selected_tools.length||selected_tools.length>20||new Set(selected_tools).size!==selected_tools.length||expected_contract!==contract)throw Error('EXTERNAL_SELECTION_OR_CONTRACT_CHANGED');
    const tools=selected_tools.map(n=>remote.tools.find(t=>t.name===n));if(tools.some(t=>!t))throw Error('TOOL_NOT_ALLOWED');
-   const saved=await q('INSERT INTO external_mcp_sources(id,owner_id,name,endpoint,auth_kind,provider,token_cipher,tools) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb) ON CONFLICT(owner_id,endpoint) DO NOTHING RETURNING id',[id,req.user.id,name.trim(),url.href,auth_kind,auth_kind==='oauth'?provider:null,cipher,JSON.stringify(tools)]);
+   const saved=await query(`WITH inserted AS (
+     INSERT INTO external_mcp_sources(id,owner_id,name,endpoint,auth_kind,provider,token_cipher,tools)
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb) ON CONFLICT(owner_id,endpoint) DO NOTHING
+     RETURNING id,owner_id,revision
+    ) INSERT INTO external_access_events(id,owner_id,source_id,source_revision,event,state,completed_at)
+      SELECT $9,owner_id,id,revision,'register','recorded',now() FROM inserted RETURNING source_id`,
+    [id,req.user.id,name.trim(),url.href,auth_kind,auth_kind==='oauth'?provider:null,cipher,JSON.stringify(tools),randomUUID()]);
    if(!saved.rowCount)throw Error('EXTERNAL_SOURCE_ALREADY_EXISTS');
    res.status(201).json({source:'external:'+id,tools:tools.map(t=>t.name),execution_verified:false});
   }catch(e){return error(res,e)}finally{await remote?.close()}
  });
- r.delete('/api/external-mcp/:id',auth,async(req,res)=>{if(!uuid.test(req.params.id))return res.status(400).json({error:'INVALID_EXTERNAL_SOURCE'});const x=await q('DELETE FROM external_mcp_sources WHERE id=$1 AND owner_id=$2',[req.params.id,req.user.id]);res.json({removed:x.rowCount===1})});
+ r.patch('/api/external-mcp/:id/credential',auth,async(req,res)=>{
+  let remote;
+  try {
+   const {id}=req.params, key=req.body?.api_key, version=req.body?.credential_version, owner=req.user.id;
+   if(!uuid.test(id)||!req.is('application/json')||!allowedBearer(key)||
+      !Number.isInteger(version)||version<1||version>=2147483647) {
+    return res.status(400).json({error:'INVALID_CREDENTIAL_REPLACEMENT'});
+   }
+   const {rows:[source]}=await query(
+    "SELECT endpoint,tools,revision,credential_version FROM external_mcp_sources WHERE id=$1 AND owner_id=$2 AND auth_kind='bearer'",
+    [id,owner]);
+   if(!source)return res.status(404).json({error:'EXTERNAL_SOURCE_NOT_FOUND'});
+   if(source.credential_version!==version)return res.status(409).json({error:'EXTERNAL_CREDENTIAL_CHANGED'});
+   const cipher=encryptUpstreamKey(key,id,new URL(source.endpoint).hostname);
+   remote=await open(source.endpoint,key,AbortSignal.timeout(30000));
+   if(!source.tools.every(t=>remote.tools.some(live=>live.name===t.name&&live.contract===t.contract))) {
+    return res.status(409).json({error:'EXTERNAL_CONTRACT_CHANGED'});
+   }
+   const updated=await query(`WITH changed AS (
+     UPDATE external_mcp_sources
+       SET token_cipher=$4,credential_version=credential_version+1,revision=revision+1
+       WHERE id=$1 AND owner_id=$2 AND revision=$3 AND credential_version=$6
+       RETURNING id,owner_id,revision
+    ) INSERT INTO external_access_events(id,owner_id,source_id,source_revision,event,state,completed_at)
+      SELECT $5,owner_id,id,revision,'rotate','recorded',now() FROM changed RETURNING source_id`,
+    [id,owner,source.revision,cipher,randomUUID(),version]);
+   if(!updated.rowCount)return res.status(409).json({error:'EXTERNAL_CREDENTIAL_CHANGED'});
+   return res.json({source_id:id,credential_version:version+1,catalog_validated:true});
+  } catch(e) {
+   return error(res,e);
+  } finally {
+   if(remote)await remote.close().catch(()=>{});
+  }
+ });
+ r.delete('/api/external-mcp/:id',auth,async(req,res)=>{
+  try {
+   if(!uuid.test(req.params.id))return res.status(400).json({error:'INVALID_EXTERNAL_SOURCE'});
+   const result=await query(`WITH removed AS (
+     DELETE FROM external_mcp_sources WHERE id=$1 AND owner_id=$2 RETURNING id,owner_id,revision
+    ) INSERT INTO external_access_events(id,owner_id,source_id,source_revision,event,state,completed_at)
+      SELECT $3,owner_id,id,revision,'revoke','recorded',now() FROM removed RETURNING source_id`,
+    [req.params.id,req.user.id,randomUUID()]);
+   return res.json({removed:result.rowCount===1});
+  } catch {
+   return res.status(503).json({error:'EXTERNAL_MCP_UNAVAILABLE'});
+  }
+ });
  return r;
 }

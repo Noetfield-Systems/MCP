@@ -1,3 +1,5 @@
+import {bearerValue} from './agent-access.mjs';
+import {sha} from './security.mjs';
 import pg from 'pg';
 const {Pool}=pg;
 export const pool=new Pool({connectionString:process.env.DATABASE_URL, max:10,connectionTimeoutMillis:8000, idleTimeoutMillis:30000});
@@ -296,6 +298,22 @@ export async function initDb(){
           (auth_kind='bearer' AND provider IS NULL AND token_cipher IS NOT NULL) OR
           (auth_kind='oauth' AND provider IS NOT NULL AND token_cipher IS NULL))
   );
+
+  ALTER TABLE external_mcp_sources ADD COLUMN IF NOT EXISTS credential_version integer NOT NULL DEFAULT 1;
+  CREATE TABLE IF NOT EXISTS external_access_events (
+   id uuid PRIMARY KEY,
+   owner_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+   source_id uuid NOT NULL,
+   key_id uuid,
+   operation text,
+   source_revision integer NOT NULL,
+   event text NOT NULL CHECK(event IN ('register','rotate','revoke','execute')),
+   state text NOT NULL CHECK(state IN ('recorded','started','denied','provider_success','provider_error','outcome_unknown')),
+   created_at timestamptz NOT NULL DEFAULT now(),
+   completed_at timestamptz
+ );
+ CREATE INDEX IF NOT EXISTS external_access_events_owner_source
+   ON external_access_events (owner_id,source_id,created_at DESC);
   CREATE TABLE IF NOT EXISTS server_upstream_keys (
     server_id uuid PRIMARY KEY REFERENCES servers(id) ON DELETE CASCADE,
     hostname text NOT NULL,
@@ -409,7 +427,6 @@ export async function initDb(){
 export async function sessionAccount(req){
   const sid=req.headers.cookie?.split(';').map(s=>s.trim()).find(s=>s.startsWith('mcpf_session='))?.slice('mcpf_session='.length);
   if(!sid)return null;
-  const {sha}=await import('./security.mjs');
   const sessionHash=sha(sid);
   const {rows}=await q('SELECT a.id,a.email,a.plan,a.stripe_customer_id FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token_hash=$1 AND s.expires_at>now()',[sessionHash]);
   return rows[0]?{account:rows[0],sessionHash}:null;
@@ -421,4 +438,16 @@ export async function requireAuth(req,res,next){
 }
 export async function ownedServer(id,ownerId){
  const {rows}=await q('SELECT * FROM servers WHERE id=$1 AND owner_id=$2',[id,ownerId]); return rows[0];
+}
+
+export async function readKey(header,resource=null){
+ const raw=bearerValue(header);
+ if(!raw)return null;
+ const {rows}=await q(
+  `SELECT a.id,a.email,a.plan,k.id AS key_id,k.scopes,k.expires_at,k.oauth_resource,k.oauth_client_id
+   FROM api_keys k JOIN accounts a ON a.id=k.owner_id
+   WHERE k.token_hash=$1 AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at>now())
+     AND (k.oauth_resource IS NULL OR k.oauth_resource=$2)`,
+  [sha(raw),resource]);
+ return rows[0]||null;
 }

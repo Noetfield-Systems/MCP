@@ -53,6 +53,9 @@ export class FoundryRuntime extends DurableObject{
 export default{async fetch(req,env){
  const u=new URL(req.url),privateProbe=env.FOUNDRY_EDGE_PROBE_KEY&&req.headers.get('x-cf349-probe')===env.FOUNDRY_EDGE_PROBE_KEY;
  if(u.hostname!=='mcp.noetfield.com'&&!privateProbe)return new Response('Not found',{status:404});
+ if(u.protocol!=='https:'&&(/^\/api\/external-mcp(?:\/|$)/i.test(u.pathname)||/^\/api\/keys\/?$/i.test(u.pathname))){
+  return new Response('HTTPS required',{status:403,headers:{'Cache-Control':'no-store'}});
+ }
  if(!env.FOUNDRY_EDGE_ACTIVE&&!privateProbe)return new Response('Not ready',{status:503});
  if(u.pathname.startsWith('/__edge/')){
   if(!privateProbe||!['/__edge/stop','/__edge/kick'].includes(u.pathname)||req.method!=='POST')return new Response('Not found',{status:404});

@@ -192,13 +192,34 @@ const remoteStatus=message=>{$('external-status').textContent=message};
 const remoteSelection=()=>[...$('external-catalog').querySelectorAll('input:checked')].map(x=>x.value);
 const remoteEnable=()=>{remoteButton.disabled=remoteBusy||!remoteContract||!remoteSelection().length;remoteForm.querySelector('button').disabled=remoteBusy};
 function resetRemote(){remoteContract=null;remoteInput=null;$('external-catalog').replaceChildren();remoteEnable()}
-remoteForm.addEventListener('input',resetRemote);
+remoteForm.addEventListener('input',event=>{if(event.target!==remoteForm.elements.api_key)resetRemote()});
 remoteForm.elements.auth_kind.addEventListener('change',()=>{$('external-key-label').hidden=remoteForm.elements.auth_kind.value!=='bearer';$('external-provider-label').hidden=remoteForm.elements.auth_kind.value!=='oauth';remoteForm.elements.api_key.value='';resetRemote()});
 async function remoteInventory(){
  try{
   const r=await api('/api/external-mcp');const root=$('external-sources');root.replaceChildren();
   for(const s of r.sources){
-   const row=document.createElement('p');row.textContent=s.name+' · '+s.tools.length+' selected operations · '+s.auth_kind+' ';
+   const row=document.createElement('div');row.textContent=s.name+' · '+s.tools.length+' selected operations · '+s.auth_kind+' ';
+   if(s.auth_kind==='bearer'){
+    const form=document.createElement('form');form.method='post';
+    const label=document.createElement('label');
+    label.textContent='Replace bearer credential (version '+s.credential_version+') ';
+    const key=document.createElement('input');
+    key.type='password';key.autocomplete='off';key.required=true;key.maxLength=6000;label.append(key);
+    const save=document.createElement('button');
+    save.className='launch-button secondary';save.textContent='Validate and replace';form.append(label,save);
+    form.onsubmit=event=>{
+     event.preventDefault();save.disabled=true;
+     const request=jsonBody({api_key:key.value,credential_version:s.credential_version});
+     key.value='';
+     void (async()=>{
+      try{
+       await api('/api/external-mcp/'+encodeURIComponent(s.id)+'/credential',{...request,method:'PATCH'});
+       await remoteInventory();remoteStatus('Replacement credential validated against the selected tool catalog.');
+      }catch(e){remoteStatus(e.message)}finally{save.disabled=false}
+     })();
+    };
+    row.append(form);
+   }
    const remove=document.createElement('button');remove.type='button';remove.className='launch-button secondary';remove.textContent='Disconnect';remove.onclick=async()=>{try{await api('/api/external-mcp/'+encodeURIComponent(s.id),{method:'DELETE'});await remoteInventory();remoteStatus('Source disconnected from Chat, Agents and Workflows.')}catch(e){remoteStatus(e.message)}};row.append(remove);root.append(row);
   }
   if(!r.sources.length)root.textContent='No imported sources.';
@@ -210,20 +231,28 @@ remoteForm.onsubmit=e=>{e.preventDefault();void remoteAction(async()=>{
  const values=new FormData(remoteForm),input={name:String(values.get('name')).trim(),endpoint:String(values.get('endpoint')).trim(),auth_kind:String(values.get('auth_kind'))};
  if(input.auth_kind==='bearer')input.api_key=String(values.get('api_key'));if(input.auth_kind==='oauth')input.provider=String(values.get('provider'));
  remoteStatus('Negotiating MCP and reading the actual catalog…');
- const result=await api('/api/external-mcp',jsonBody(input));remoteContract=result.contract;
+ const request=jsonBody(input);
+ remoteForm.elements.api_key.value='';
+ const result=await api('/api/external-mcp',request);remoteContract=result.contract;
  // Keep only nonsecret input metadata; read the credential again from the current form at save.
  const {api_key,...metadata}=input;remoteInput=metadata;
  for(const tool of result.tools){
   const label=document.createElement('label');label.className='launch-field';const check=document.createElement('input');check.type='checkbox';check.value=tool.name;check.onchange=remoteEnable;label.append(check,document.createTextNode(' '+tool.name+' — '+tool.description));$('external-catalog').append(label);
  }
- remoteStatus(result.tools.length+' compatible annotated read operations discovered. Select the operations you authorize. No operation has been invoked.');
+ remoteStatus(result.tools.length+' compatible annotated read operations discovered. Select the operations you authorize.'+
+  (metadata.auth_kind==='bearer'?' Re-enter the bearer credential to save.':''));
 })};
 remoteButton.onclick=()=>void remoteAction(async()=>{
  const selected=remoteSelection();if(!remoteInput||!remoteContract||!selected.length||selected.length>20)throw Error('Select one to twenty authorized reads.');
  const payload={...remoteInput,selected_tools:selected,expected_contract:remoteContract};
- if(payload.auth_kind==='bearer')payload.api_key=remoteForm.elements.api_key.value;
- const result=await api('/api/external-mcp',jsonBody(payload));
- remoteForm.elements.api_key.value='';resetRemote();await remoteInventory();
+ if(payload.auth_kind==='bearer'){
+  payload.api_key=remoteForm.elements.api_key.value;
+  if(!payload.api_key)throw Error('Re-enter the bearer credential to save the connection.');
+ }
+ const request=jsonBody(payload);
+ remoteForm.elements.api_key.value='';
+ const result=await api('/api/external-mcp',request);
+ resetRemote();await remoteInventory();
  remoteStatus('Imported '+result.tools.length+' operations into existing Chat, Agents and Workflows. Execute a real read to establish an invocation result.');
 });
 void (async()=>{try{const result=await api('/api/oauth/providers');for(const p of result.providers.filter(x=>x.connected))remoteForm.elements.provider.append(new Option(p.name+' · '+p.api_host,p.id))}catch{}await remoteInventory()})();
