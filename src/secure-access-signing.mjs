@@ -1,10 +1,19 @@
 import {createHash,createPrivateKey,createPublicKey,sign} from 'node:crypto';
 
-export function secureAccessCanonical(value){
- if(Array.isArray(value))return '['+value.map(secureAccessCanonical).join(',')+']';
+const unicode=value=>{
+ if(!value.isWellFormed())throw Error('INVALID_CANONICAL_JSON');
+ return JSON.stringify(value);
+};
+
+export function secureAccessCanonical(value,depth=0){
+ if(depth>48)throw Error('INVALID_CANONICAL_JSON');
+ if(typeof value==='string')return unicode(value);
+ if(typeof value==='number'&&(!Number.isFinite(value)||(Number.isInteger(value)&&!Number.isSafeInteger(value))))throw Error('INVALID_CANONICAL_JSON');
+ if(Array.isArray(value))return '['+value.map(item=>secureAccessCanonical(item,depth+1)).join(',')+']';
  if(value&&typeof value==='object'){
-  return '{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+secureAccessCanonical(value[k])).join(',')+'}';
+  return '{'+Object.keys(value).sort().map(k=>unicode(k)+':'+secureAccessCanonical(value[k],depth+1)).join(',')+'}';
  }
+ if(value!==null&&!['boolean','number'].includes(typeof value))throw Error('INVALID_CANONICAL_JSON');
  return JSON.stringify(value);
 }
 
@@ -22,4 +31,19 @@ export function secureAccessSigner(encoded=process.env.FOUNDRY_SECURE_ACCESS_SIG
    envelope:receipt=>({receipt,key_id:keyId,signature:sign(null,Buffer.from(secureAccessCanonical(receipt)),key).toString('base64url')})
   };
  }catch{return null}
+}
+
+export function secureAccessVerificationKeys(raw=process.env.FOUNDRY_SECURE_ACCESS_RETIRED_PUBLIC_KEYS){
+ if(!raw)return new Map();
+ const keys=JSON.parse(raw);
+ if(!Array.isArray(keys)||keys.length>20)throw Error('INVALID_RETIRED_SIGNING_KEYS');
+ const entries=keys.map(value=>{
+  if(typeof value!=='string'||!/^[A-Za-z0-9_-]{59}$/.test(value))throw Error('INVALID_RETIRED_SIGNING_KEYS');
+  const der=Buffer.from(value,'base64url');
+  const key=createPublicKey({key:der,type:'spki',format:'der'});
+  if(key.asymmetricKeyType!=='ed25519'||!key.export({type:'spki',format:'der'}).equals(der)||der.toString('base64url')!==value)throw Error('INVALID_RETIRED_SIGNING_KEYS');
+  const key_id=createHash('sha256').update(der).digest('hex');
+  return [key_id,{key_id,public_key:value}];
+ });
+ return new Map(entries);
 }

@@ -37,7 +37,12 @@ jobs:
           FOUNDRY_SECURE_ACCESS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/foundry_ci
         run: |
           test -n "$FOUNDRY_SECURE_ACCESS_TEST_DATABASE_URL"
-          node --test tests/external-access.test.mjs tests/secure-access-v1.test.mjs
+          node --test tests/external-access.test.mjs tests/external-mcp.test.mjs tests/oauth.test.mjs tests/secure-access-v1.test.mjs
+      - name: Independently verify secure access receipts across runtimes
+        run: |
+          python3 -m venv "$RUNNER_TEMP/secure-access-receipt-verifier"
+          "$RUNNER_TEMP/secure-access-receipt-verifier/bin/python3" -m pip install "rfc8785==0.1.4" "cryptography==50.0.0"
+          PATH="$RUNNER_TEMP/secure-access-receipt-verifier/bin:$PATH" node scripts/verify-secure-access-cross-runtime.mjs
   live-mcp:
     needs: secure-access-gate
     runs-on: ubuntu-latest

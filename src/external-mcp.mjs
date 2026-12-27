@@ -36,8 +36,8 @@ export function externalCatalog(tools){
  }
  return out;
 }
-export async function openRemote(endpoint,token,signal,{inspectOnly=false}={}){
- const url=endpointURL(endpoint),dispatcher=await publicDispatcher(url,{connections:2}),stop=new AbortController(),lifetime=AbortSignal.any([signal||new AbortController().signal,stop.signal,AbortSignal.timeout(60000)]);
+export async function openRemote(endpoint,token,signal,{inspectOnly=false,beforeToolDispatch,createDispatcher=publicDispatcher,request=undiciFetch}={}){
+ const url=endpointURL(endpoint),dispatcher=await createDispatcher(url,{connections:2}),stop=new AbortController(),lifetime=AbortSignal.any([signal||new AbortController().signal,stop.signal,AbortSignal.timeout(60000)]);
  const negotiation={requested:null,negotiated:null,http_status:null};
  let catalogStatus=null;
  const guardedFetch=async(input,init={})=>{
@@ -46,7 +46,13 @@ export async function openRemote(endpoint,token,signal,{inspectOnly=false}={}){
   const headers=new Headers(init.headers);headers.delete('authorization');headers.delete('cookie');
   if(token)headers.set('Authorization','Bearer '+token);
   let initializing=false,listing=false;try{const message=JSON.parse(init.body);initializing=message.method==='initialize';listing=message.method==='tools/list';if(initializing)negotiation.requested=message.params?.protocolVersion||null}catch{}
-  const response=await undiciFetch(url,{...init,headers,dispatcher,redirect:'error',signal:AbortSignal.any([lifetime,...(init.signal?[init.signal]:[])])});
+  if(beforeToolDispatch&&String(init.method).toUpperCase()==='POST'){
+   let message;
+   try{message=JSON.parse(init.body)}catch{throw Error('EXTERNAL_RPC_DENIED')}
+   if(message?.method==='tools/call'&&!await beforeToolDispatch(message.params))throw Error('EXTERNAL_DISPATCH_DENIED');
+   if(!['initialize','notifications/initialized','tools/list','tools/call','notifications/cancelled'].includes(message?.method))throw Error('EXTERNAL_RPC_DENIED');
+  }
+  const response=await request(url,{...init,headers,dispatcher,redirect:'error',signal:AbortSignal.any([lifetime,...(init.signal?[init.signal]:[])])});
   if(initializing)negotiation.http_status=response.status;
   if(listing)catalogStatus=response.status;
   if(Number(response.headers.get('content-length')||0)>262144){await response.body?.cancel();throw Error('EXTERNAL_RESPONSE_TOO_LARGE')}
@@ -86,13 +92,13 @@ export async function listExternalSources(owner,query=q){
  const {rows}=await query('SELECT id,name,tools FROM external_mcp_sources WHERE owner_id=$1 ORDER BY created_at DESC LIMIT 100',[owner]);
  return rows.map(r=>({source:'external:'+r.id,name:r.name,tool_count:r.tools.length,kind:'external'}));
 }
-export async function openExternalSource(owner,source,signal,{query=q,open=openRemote,readCredential=credential,expectedRevision,authorizedTool}={}){
+export async function openExternalSource(owner,source,signal,{query=q,open=openRemote,readCredential=credential,expectedRevision,authorizedTool,beforeToolDispatch}={}){
  if(!owner||!isExternalSource(source))throw Error('INVALID_EXTERNAL_SOURCE');
  const load=async()=>{const row=(await query('SELECT * FROM external_mcp_sources WHERE id=$1 AND owner_id=$2',[source.slice(9),owner])).rows[0];if(!row||row.owner_id!==owner)throw Error('EXTERNAL_SOURCE_NOT_FOUND');return row};
  const row=await load();
  if(expectedRevision!==undefined&&row.revision!==expectedRevision)throw Error('EXTERNAL_CONTRACT_CHANGED');
  if(authorizedTool!==undefined&&!row.tools.some(tool=>tool.name===authorizedTool))throw Error('TOOL_NOT_ALLOWED');
- const remote=await open(row.endpoint,await readCredential(row),signal);
+ const remote=await open(row.endpoint,await readCredential(row),signal,{beforeToolDispatch});
  try{
   const current=new Map(remote.tools.map(t=>[t.name,t]));
   const selected=row.tools.map(t=>{const live=current.get(t.name);if(!live||live.contract!==t.contract)throw Error('EXTERNAL_CONTRACT_CHANGED');return live});

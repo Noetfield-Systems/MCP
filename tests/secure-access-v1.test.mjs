@@ -6,7 +6,7 @@ import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import express from 'express';
 import pg from 'pg';
-import {secureAccessSigner,secureAccessCanonical} from '../src/secure-access-signing.mjs';
+import {secureAccessSigner,secureAccessCanonical,secureAccessVerificationKeys} from '../src/secure-access-signing.mjs';
 
 const database=process.env.FOUNDRY_SECURE_ACCESS_TEST_DATABASE_URL;
 const makeSigner=()=>{
@@ -58,6 +58,16 @@ test('v1 release gate covers credential canaries, tenant and project isolation, 
  const {openExternalSource}=await import('../src/external-mcp.mjs');
  const {encryptUpstreamKey}=await import('../src/upstream.mjs');
  const {sha}=await import('../src/security.mjs');
+ const {outboundAccessToken,encryptToken,exchangeOutbound,revokeOutboundConnection,outboundProviders}=await import('../src/oauth.mjs');
+ process.env.PUBLIC_URL='https://foundry.example';
+ process.env.FOUNDRY_OAUTH_ENCRYPTION_KEY=randomBytes(32).toString('hex');
+ const providerConfig={authorization_url:'https://issuer.example/authorize',token_url:'https://issuer.example/token',
+  revocation_url:'https://issuer.example/revoke',api_origin:'https://fixture.example',client_id:'test-client',
+  client_secret:randomBytes(24).toString('hex'),scope:'read'};
+ process.env.FOUNDRY_OUTBOUND_OAUTH_PROVIDERS_JSON=JSON.stringify({
+  fixture:providerConfig,invalid:{...providerConfig,revocation_url:'https://wrong.example/revoke'}
+ });
+ assert.equal(outboundProviders().invalid,undefined);
  let server,root;
  const stop=async()=>{if(server){await new Promise(resolve=>server.close(resolve));server=null}};
  t.after(async()=>{
@@ -84,24 +94,49 @@ test('v1 release gate covers credential canaries, tenant and project isolation, 
  for(const [id,tenant] of [[source,owner],[secondSource,other]])await q(`INSERT INTO external_mcp_sources
   (id,owner_id,name,endpoint,auth_kind,token_cipher,tools) VALUES($1,$2,'Fixture',$3,'bearer',$4,$5)`,
   [id,tenant,endpoint,encryptUpstreamKey(providerCanary,id,'fixture.example'),JSON.stringify(tools)]);
- const signer=makeSigner(), canaries=[cookie,otherCookie,providerCanary,argumentCanary];
+ const initialAccess=randomBytes(24).toString('hex'),initialRefresh=randomBytes(24).toString('hex');
+ const freshAccess=randomBytes(24).toString('hex'),freshRefresh=randomBytes(24).toString('hex');
+ await q(`INSERT INTO oauth_connections(account_id,provider,access_cipher,refresh_cipher,scopes,expires_at)
+  VALUES($1,'fixture',$2,$3,'read',now()-interval '1 second')`,
+  [owner,encryptToken(initialAccess,owner,'fixture'),encryptToken(initialRefresh,owner,'fixture')]);
+ let refreshCalls=0;
+ const oauthFixture=async(url,options)=>{
+  assert.equal(url,'https://issuer.example/token');assert.equal(options.redirect,'error');
+  assert.equal(options.body.get('refresh_token'),initialRefresh);refreshCalls++;
+  return Response.json({access_token:freshAccess,refresh_token:freshRefresh,expires_in:3600,scope:'read'});
+ };
+ const refreshed=await Promise.all([1,2].map(()=>outboundAccessToken(owner,'fixture',['read'],
+  {exchange:(id,form)=>exchangeOutbound(id,form,oauthFixture)})));
+ assert.deepEqual(refreshed,[freshAccess,freshAccess]);assert.equal(refreshCalls,1);
+ const storedConnection=(await q("DELETE FROM oauth_connections WHERE account_id=$1 AND provider='fixture' RETURNING access_cipher,refresh_cipher",[owner])).rows[0];
+ const revoked=[];
+ assert.equal(await revokeOutboundConnection(owner,'fixture',storedConnection,async(url,options)=>{
+  assert.equal(url,'https://issuer.example/revoke');assert.equal(options.redirect,'error');
+  revoked.push([options.body.get('token_type_hint'),options.body.get('token')]);
+  return new Response(null,{status:200});
+ }),'accepted');
+ assert.deepEqual(revoked,[['refresh_token',freshRefresh],['access_token',freshAccess]]);
+ assert.equal(await revokeOutboundConnection(owner,'fixture',storedConnection,async()=>new Response(null,{status:503})),'unconfirmed');
+ const signer=makeSigner(), canaries=[cookie,otherCookie,providerCanary,argumentCanary,initialAccess,initialRefresh,freshAccess,freshRefresh,providerConfig.client_secret];
  let calls=0,opens=0, failCompletion=false, unavailableProvider=false, expireDuringOpen;
- const connector=async(target,secret)=>{
+ const connector=async(target,secret,_signal,{beforeToolDispatch})=>{
   assert.equal(target,endpoint);assert.equal(secret,providerCanary);opens++;
   if(expireDuringOpen)await q("UPDATE secure_access_approvals SET expires_at=now()-interval '1 second' WHERE id=$1",[expireDuringOpen]);
   return {tools,close:async()=>{},run:async(tool,args)=>{
+   if(!await beforeToolDispatch({name:tool,arguments:args}))throw Error('EXTERNAL_DISPATCH_DENIED');
+   assert.equal(await beforeToolDispatch({name:tool,arguments:args}),false,'transport replay must not dispatch');
    assert.equal(tool,name);assert.deepEqual(args,safeArgs);calls++;
    if(unavailableProvider)throw Error(providerCanary+' '+argumentCanary);
    return {content:[{type:'text',text:providerCanary+' '+argumentCanary}]};
   }};
  };
- async function restart(activeSigner=signer){
+ async function restart(activeSigner=signer,options={}){
   await stop();
   const query=(sql,args)=>{
    if(failCompletion&&sql.includes('WITH completed AS'))throw Error(providerCanary);
    return q(sql,args);
   };
-  const app=express().use(express.json(),secureAccessV1Router({auth:requireAuth,readKey,query,signer:activeSigner,
+  const app=express().use(express.json(),secureAccessV1Router({auth:requireAuth,readKey,query,signer:activeSigner,...options,
    open:(tenant,ref,signal,options)=>openExternalSource(tenant,ref,signal,{...options,open:connector})}));
   server=app.listen(0,'127.0.0.1');await once(server,'listening');
   root='http://127.0.0.1:'+server.address().port;
@@ -166,7 +201,14 @@ test('v1 release gate covers credential canaries, tenant and project isolation, 
  assert.ok(competing.every(r=>[200,202].includes(r.status)));
  assert.equal(calls,1);
  const verified=(await call('/approvals/'+request.request_id+'/execution',{agent:a.secret})).body;
- assertSignature(verified,(await call('/verification-key')).body);
+ const originalKey=(await call('/verification-key')).body;
+ assertSignature(verified,originalKey);
+ const nextSigner=makeSigner(),retiredKeys=secureAccessVerificationKeys(JSON.stringify([originalKey.public_key]));
+ await restart(nextSigner,{retiredKeys});
+ assert.notEqual((await call('/verification-key')).body.key_id,originalKey.key_id);
+ assertSignature(verified,(await call('/verification-key/'+originalKey.key_id)).body);
+ assert.equal((await call('/verification-key/'+randomBytes(32).toString('hex'))).status,404);
+ await restart();
  assert.equal(verified.receipt.binding.workflow_id,request.workflow_id);
  assert.equal(verified.receipt.state,'provider_success');
  assert.equal(verified.receipt.verification,'authenticated_mcp_response');
@@ -213,6 +255,13 @@ test('v1 release gate covers credential canaries, tenant and project isolation, 
  assert.equal((await run(request,a.secret)).status,401);
  const renewed=await grant(cookie);
  assert.equal((await run(request,renewed.secret)).body.signature,verified.signature);
+ const previousEpoch=input();
+ await review(previousEpoch,await stage(renewed.secret,previousEpoch));
+ await restart(signer,{epoch:randomUUID()});
+ assert.equal((await run(previousEpoch,renewed.secret)).status,401);
+ const newEpoch=await grant(cookie);
+ assert.equal((await run(previousEpoch,newEpoch.secret)).status,404);
+ assert.equal((await call('/review',{session:cookie})).body.approvals.length,0);
  for(const table of ['api_keys','secure_access_grants','secure_access_approvals','external_access_events','external_mcp_sources']){
   const {rows}=await q('SELECT * FROM '+table);safe(JSON.stringify(rows));
  }
