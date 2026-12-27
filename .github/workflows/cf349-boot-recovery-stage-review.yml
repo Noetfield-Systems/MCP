@@ -1,0 +1,132 @@
+name: CF349 exact old-to-diagnostic isolated boot and rollback review
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'release/cf349-boot-recovery-stage-review.json'
+      - 'docs/CF349-BOOT-RECOVERY-STAGE-REVIEW.md'
+      - '.github/workflows/cf349-boot-recovery-stage-review.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-boot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact old/candidate source composition and unchanged runtime schema inputs
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import fs from "node:fs";import assert from "node:assert/strict";import {execFileSync} from "node:child_process";
+          const m=JSON.parse(fs.readFileSync("release/cf349-boot-recovery-stage-review.json","utf8"));
+          const git=(...args)=>execFileSync("git",args,{encoding:"utf8"}).trim();
+          assert.equal(m.deployment_authorized,false);assert.equal(m.production_runtime_call_allowed,false);assert.equal(m.provider_credentials_allowed,false);
+          assert.equal(m.base_deployed_source,"2a94badcfa7b7bc392d3fdcb51f6e2bbcf535273");
+          assert.equal(m.current_main_source,"3c2a2a1d8899cc5d8748bf043908a4506fd23a21");
+          assert.equal(m.candidate_source,"b94d594146680312c6aa6000873710880538f3d1");
+          git("merge-base","--is-ancestor",m.current_main_source,m.candidate_source);
+          assert.deepEqual(git("diff","--name-only",m.base_deployed_source,m.candidate_source).split("\n").sort(),[...m.changed_paths].sort());
+          for(const [p,sha] of Object.entries(m.candidate_blob_pins))assert.equal(git("rev-parse",m.candidate_source+":"+p),sha,p);
+          for(const p of m.unchanged_runtime_paths)assert.equal(git("rev-parse",m.base_deployed_source+":"+p),git("rev-parse",m.candidate_source+":"+p),p);
+          console.log("CF349_EXACT_SOURCE_COMPOSITION_PASS");
+          JS
+          mkdir -p "$RUNNER_TEMP/cf349-old" "$RUNNER_TEMP/cf349-candidate"
+          git archive --format=tar 2a94badcfa7b7bc392d3fdcb51f6e2bbcf535273 | tee >(sha256sum | sed 's/  -/  old-source-archive/') | tar -xf - -C "$RUNNER_TEMP/cf349-old"
+          git archive --format=tar b94d594146680312c6aa6000873710880538f3d1 | tee >(sha256sum | sed 's/  -/  candidate-source-archive/') | tar -xf - -C "$RUNNER_TEMP/cf349-candidate"
+      - name: Build exact normal images locally, never publish
+        run: |
+          set -euo pipefail
+          docker build --tag cf349-old:review "$RUNNER_TEMP/cf349-old"
+          docker build --tag cf349-candidate:review "$RUNNER_TEMP/cf349-candidate"
+          docker image inspect cf349-old:review cf349-candidate:review --format 'local_build_id={{.Id}} size_bytes={{.Size}}'
+      - name: Actual edge-mode boot, schema/row parity, rollback and sanitized failure on disposable local DB
+        run: |
+          set -euo pipefail
+          cleanup(){ docker rm -f cf349-old-review cf349-candidate-review cf349-rollback-review cf349-bad-review cf349-review-db >/dev/null 2>&1 || true; docker network rm cf349-review-only >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          # All applications use a private internal Docker network. No port
+          # publishing, no production URLs/credentials, no external egress.
+          docker network create --internal cf349-review-only
+          docker run -d --name cf349-review-db --network cf349-review-only -e POSTGRES_PASSWORD=fixture-only-local-db -e POSTGRES_DB=foundry_review postgres:16
+          for i in $(seq 1 40); do docker exec cf349-review-db pg_isready -U postgres -d foundry_review >/dev/null 2>&1 && break; sleep 1; done
+          docker exec cf349-review-db pg_isready -U postgres -d foundry_review
+          boot(){
+            local image="$1" name="$2" password="${3:-fixture-only-local-db}"
+            docker run -d --name "$name" --network cf349-review-only \
+              -e "DATABASE_URL=postgresql://postgres:$password@cf349-review-db:5432/foundry_review" \
+              -e FOUNDRY_NEON_CUTOVER=0 -e PUBLIC_URL=https://foundry-review.invalid \
+              -e FOUNDRY_EDGE_INTERNAL_KEY=fixture-only-not-a-production-secret-00000000 \
+              -e FOUNDRY_OAUTH_ENCRYPTION_KEY=0000000000000000000000000000000000000000000000000000000000000001 \
+              -e FOUNDRY_UPSTREAM_ENCRYPTION_KEY=0000000000000000000000000000000000000000000000000000000000000002 \
+              "$image"
+          }
+          health(){
+            local name="$1"
+            for i in $(seq 1 45); do
+              if docker exec "$name" node --input-type=module -e 'const h=await fetch("http://127.0.0.1:3000/healthz",{headers:{"x-foundry-edge-key":process.env.FOUNDRY_EDGE_INTERNAL_KEY},signal:AbortSignal.timeout(2000)});const b=await h.json();if(!h.ok||b.ok!==true||b.store!=="postgres")process.exit(1);const denied=await fetch("http://127.0.0.1:3000/healthz",{signal:AbortSignal.timeout(2000)});if(denied.status!==404)process.exit(1);' >/dev/null 2>&1; then return 0; fi
+              if [ "$(docker inspect --format '{{.State.Running}}' "$name")" != true ]; then echo "ISOLATED_BOOT_EXITED"; return 1; fi
+              sleep 1
+            done
+            echo "ISOLATED_BOOT_TIMEOUT"; return 1
+          }
+          expected="$(node -p "JSON.parse(require('node:fs').readFileSync(process.env.RUNNER_TEMP+'/cf349-old/data/researched-prospects.json','utf8')).prospects.length")"
+          psql_local(){ docker exec -i cf349-review-db psql -v ON_ERROR_STOP=1 -U postgres -d foundry_review -At "$@"; }
+          wait_seed(){
+            for i in $(seq 1 35); do
+              [ "$(psql_local -c "SELECT count(*) FROM prospect_accounts")" = "$expected" ] && return 0
+              sleep 1
+            done
+            echo "ISOLATED_STATIC_SEED_NOT_SETTLED"; return 1
+          }
+          snapshot(){
+            local label="$1"
+            docker exec cf349-review-db pg_dump -U postgres -d foundry_review --schema-only --no-owner --no-privileges | sed -E '/^--/d; /^\\(un)?restrict /d; /^$/d' | sha256sum | cut -d' ' -f1 > "$RUNNER_TEMP/schema-$label.sha"
+            psql_local <<'SQL' > "$RUNNER_TEMP/counts-$label.txt"
+          SELECT format('SELECT %L,count(*) FROM %I.%I',tablename,schemaname,tablename) FROM pg_tables WHERE schemaname='public' ORDER BY tablename
+          \gexec
+          SELECT count(*) FROM accounts WHERE id='12345678-1234-4234-8234-123456789abc' AND email='fixture@foundry.invalid' AND plan='free' AND password_hash='fixture-not-a-login';
+          SQL
+            test "$(tail -n 1 "$RUNNER_TEMP/counts-$label.txt")" = 1
+          }
+          boot cf349-old:review cf349-old-review
+          health cf349-old-review
+          wait_seed
+          psql_local -c "INSERT INTO accounts(id,email,password_hash,plan) VALUES('12345678-1234-4234-8234-123456789abc','fixture@foundry.invalid','fixture-not-a-login','free');"
+          docker stop -t 3 cf349-old-review >/dev/null
+          snapshot before
+          boot cf349-candidate:review cf349-candidate-review
+          health cf349-candidate-review
+          wait_seed
+          docker stop -t 3 cf349-candidate-review >/dev/null
+          snapshot after
+          cmp "$RUNNER_TEMP/schema-before.sha" "$RUNNER_TEMP/schema-after.sha"
+          cmp "$RUNNER_TEMP/counts-before.txt" "$RUNNER_TEMP/counts-after.txt"
+          echo "CF349_ISOLATED_CANDIDATE_SCHEMA_AND_ROW_COUNT_PARITY_PASS"
+          boot cf349-old:review cf349-rollback-review
+          health cf349-rollback-review
+          wait_seed
+          docker stop -t 3 cf349-rollback-review >/dev/null
+          snapshot rollback
+          cmp "$RUNNER_TEMP/schema-before.sha" "$RUNNER_TEMP/schema-rollback.sha"
+          cmp "$RUNNER_TEMP/counts-before.txt" "$RUNNER_TEMP/counts-rollback.txt"
+          echo "CF349_ISOLATED_OLD_IMAGE_ROLLBACK_PASS"
+          boot cf349-candidate:review cf349-bad-review invalid-fixture-password
+          test "$(timeout 45s docker wait cf349-bad-review)" = 1
+          docker logs cf349-bad-review > "$RUNNER_TEMP/failure-review.log" 2>&1
+          node --input-type=module <<'JS'
+          import fs from "node:fs";import assert from "node:assert/strict";
+          const raw=fs.readFileSync(process.env.RUNNER_TEMP+"/failure-review.log","utf8");
+          const events=raw.split("\n").filter(l=>l.startsWith("{")&&l.includes("FOUNDRY_BOOT_STAGE_FAILED")).map(JSON.parse);
+          assert.equal(events.length,1);assert.equal(events[0].phase,"database_init");assert.equal(events[0].error_code,"28P01");
+          assert.deepEqual(Object.keys(events[0]).sort(),["error_code","error_type","event","phase"]);
+          assert.ok(!raw.includes("invalid-fixture-password"));assert.ok(!raw.includes("postgresql://"));
+          console.log(JSON.stringify(events[0]));
+          console.log("CF349_ISOLATED_SANITIZED_EXIT1_PASS");
+          JS
