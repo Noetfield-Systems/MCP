@@ -1,3 +1,4 @@
+import {startupStep,startupStepSync,reportStartupFailure} from './startup-diagnostics.mjs';
 import express from 'express';
 import {organizationRouter,initOrganizations} from './organizations.mjs';
 import {workflowRouter,initWorkflows,startWorkflowRecovery,recoverExpiredWorkflow} from './native-workflows.mjs';
@@ -724,16 +725,21 @@ app.get(['/marketplace','/marketplace.html'],(_req,res)=>{
 });
 app.use(express.static(ROOT,{extensions:['html'],maxAge:'5m',setHeaders(res,file){if(file.endsWith('.html'))res.setHeader('Cache-Control','no-cache');}}));
 app.use((err,req,res,next)=>{console.error('request_error',err?.message);if(res.headersSent)return next(err);return j(res,500,'INTERNAL_ERROR');});
-await initDb();
-if(process.env.HEAD_AGENT_OWNER_LOOKUP_GOOGLE_SUBJECT&&!process.env.HEAD_AGENT_OWNER_ID){
-  try{const {lookupHeadOwner}=await import('./head-agent-owner-lookup.mjs');const result=await lookupHeadOwner(q,process.env);console.log(JSON.stringify({event:'HEAD_AGENT_OWNER_LOOKUP',...result}));}catch{console.log(JSON.stringify({event:'HEAD_AGENT_OWNER_LOOKUP',status:'LOOKUP_FAILED'}));}
+try {
+  await startupStep('database_init',initDb);
+  if(process.env.HEAD_AGENT_OWNER_LOOKUP_GOOGLE_SUBJECT&&!process.env.HEAD_AGENT_OWNER_ID){
+    try{const {lookupHeadOwner}=await import('./head-agent-owner-lookup.mjs');const result=await lookupHeadOwner(q,process.env);console.log(JSON.stringify({event:'HEAD_AGENT_OWNER_LOOKUP',...result}));}catch{console.log(JSON.stringify({event:'HEAD_AGENT_OWNER_LOOKUP',status:'LOOKUP_FAILED'}));}
+  }
+  await startupStep('native_chat_init',initNativeChat);
+  await startupStep('managed_inference_init',initManagedInference);
+  await startupStep('workspace_assets_init',initWorkspaceAssets);
+  await startupStep('workflow_init',initWorkflows);
+  if(!edgeKey)startupStepSync('workflow_recovery_start',startWorkflowRecovery);
+  await startupStep('organizations_init',initOrganizations);
+} catch(error) {
+  reportStartupFailure('server_init',error);
+  process.exit(1);
 }
-await initNativeChat();
-await initManagedInference();
-await initWorkspaceAssets();
-await initWorkflows();
-if(!edgeKey)startWorkflowRecovery();
-await initOrganizations();
 // Prospect research is a commercial convenience, never a blocker for existing
 // customer MCP endpoints, payments, or the public site. Retry seeding after the
 // database/CRM issue is diagnosed; do not pretend the CRM was populated.

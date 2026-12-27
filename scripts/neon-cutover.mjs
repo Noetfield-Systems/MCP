@@ -1,3 +1,4 @@
+import {startupStep} from '../src/startup-diagnostics.mjs';
 // CF349: migrate the existing private Foundry DB from inside its own service.
 import pg from 'pg';
 import http from 'node:http';
@@ -170,4 +171,5 @@ async function main(){
  }
 }
 await main();
-await import('../src/server.mjs');
+try { await startupStep('server_import',()=>import('../src/server.mjs')); }
+catch { process.exit(1); }

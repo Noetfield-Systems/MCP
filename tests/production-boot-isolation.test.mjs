@@ -18,7 +18,9 @@ test('valid research remains usable',()=>{
 
 test('optional CRM seed starts only after server is listening',()=>{
  const source=readFileSync(new URL('../src/server.mjs',import.meta.url),'utf8');
- const boot=source.slice(source.lastIndexOf('await initDb();'));
+ const start=source.lastIndexOf("await startupStep('database_init',initDb);");
+ assert.ok(start>=0,'the required DB initializer is still awaited in the guarded startup');
+ const boot=source.slice(start);
  assert.match(boot,/app\.listen\(port,'0\.0\.0\.0',\(\)=>\{/);
  assert.match(boot,/void seedProspectAccounts\(\)\.catch/);
  assert.doesNotMatch(boot,/await seedProspectAccounts\(\)/);
