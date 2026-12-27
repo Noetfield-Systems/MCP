@@ -1,7 +1,8 @@
 import express from 'express';
 import {randomBytes,createHash,createCipheriv,createDecipheriv} from 'node:crypto';
 import {q,pool,ownedServer} from './db.mjs';
-import {safeGet,validatedTarget} from './security.mjs';
+import {safeGet,validatedTarget,publicDispatcher} from './security.mjs';
+import {fetch as undiciFetch} from 'undici';
 import {decryptUpstreamKey} from './upstream.mjs';
 
 const hash=s=>createHash('sha256').update(s).digest('hex');
@@ -27,11 +28,13 @@ export function outboundProviders(env=process.env){
    const auth=validatedTarget(p.authorization_url),token=validatedTarget(p.token_url),api=validatedTarget(p.api_origin);
    if(auth.search||auth.hash||token.search||token.hash||api.pathname!=='/'||api.search||api.hash)continue;
    if(typeof p.client_id!=='string'||!p.client_id||p.client_id.length>300||typeof p.client_secret!=='string'||!p.client_secret||p.client_secret.length>6000||typeof p.scope!=='string'||!p.scope||p.scope.length>250||!['client_secret_post','client_secret_basic'].includes(p.token_auth_method||'client_secret_post'))continue;
+   const revoke=p.revocation_url===undefined?null:validatedTarget(p.revocation_url);
+   if(revoke&&(revoke.origin!==token.origin||revoke.search||revoke.hash||p.revocation_url.includes('#')))continue;
    const origin=env.PUBLIC_URL||'';
    if(!/^https:\/\/[^/]+$/.test(origin)||! /^[a-f0-9]{64}$/i.test(env.FOUNDRY_OAUTH_ENCRYPTION_KEY||''))continue;
    // Existing providers default to read-only. Write support requires provider-specific granted scopes.
    const writeScopes=Array.isArray(p.write_scopes)&&p.write_scopes.length<=20&&p.write_scopes.length>0&&p.write_scopes.every(s=>typeof s==='string'&&s.length<=250&&p.scope.split(/\s+/).includes(s))?[...new Set(p.write_scopes)]:[];
-   out[id]={writeScopes,id,name:String(p.name||id).slice(0,100),authUrl:auth.href,tokenUrl:token.href,apiHost:api.hostname,clientId:p.client_id,secret:p.client_secret,scope:p.scope,authMethod:p.token_auth_method||'client_secret_post',origin,configured:true};
+   out[id]={writeScopes,id,name:String(p.name||id).slice(0,100),authUrl:auth.href,tokenUrl:token.href,revocationUrl:revoke?.href??null,apiHost:api.hostname,clientId:p.client_id,secret:p.client_secret,scope:p.scope,authMethod:p.token_auth_method||'client_secret_post',origin,configured:true};
   }catch{}
  }
  return out;
@@ -62,17 +65,46 @@ export function hasOutboundScopes(granted,required=[]){
 function requireOutboundScopes(granted,required){
  if(!hasOutboundScopes(granted,required))throw Error('OAUTH_UPSTREAM_WRITE_SCOPE_REQUIRED');
 }
-export async function exchangeOutbound(provider,form,request=fetch){
- if(provider==='github')return exchangeGithub(form);
- const cfg=outboundProvider(provider);if(!cfg?.configured)throw Error('OAUTH_PROVIDER_NOT_CONFIGURED');
+async function postProvider(cfg,url,form,consume,request){
  const body=new URLSearchParams({...form,client_id:cfg.clientId});
  const headers={Accept:'application/json','Content-Type':'application/x-www-form-urlencoded'};
- if(cfg.authMethod==='client_secret_basic'){body.delete('client_id');headers.Authorization='Basic '+Buffer.from(new URLSearchParams({v:cfg.clientId}).toString().slice(2)+':'+new URLSearchParams({v:cfg.secret}).toString().slice(2)).toString('base64');}
- else body.set('client_secret',cfg.secret);
- const r=await request(cfg.tokenUrl,{method:'POST',redirect:'error',headers,body,signal:AbortSignal.timeout(9000)});
+ if(cfg.authMethod==='client_secret_basic'){
+  body.delete('client_id');
+  headers.Authorization='Basic '+Buffer.from(new URLSearchParams({v:cfg.clientId}).toString().slice(2)+':'+new URLSearchParams({v:cfg.secret}).toString().slice(2)).toString('base64');
+ }else body.set('client_secret',cfg.secret);
+ const dispatcher=request?null:await publicDispatcher(url);
+ try{
+  const response=await (request??undiciFetch)(url,{method:'POST',redirect:'error',headers,body,signal:AbortSignal.timeout(9000),...(dispatcher?{dispatcher}:{})});
+  return await consume(response);
+ }finally{if(dispatcher)await dispatcher.destroy()}
+}
+export async function exchangeOutbound(provider,form,request){
+ if(provider==='github')return exchangeGithub(form);
+ const cfg=outboundProvider(provider);if(!cfg?.configured)throw Error('OAUTH_PROVIDER_NOT_CONFIGURED');
+ return postProvider(cfg,cfg.tokenUrl,form,async r=>{
  const data=await r.json().catch(()=>({}));
  if(!r.ok||data.error||typeof data.access_token!=='string'||! /^[A-Za-z0-9~+/_=.-]{10,6000}$/.test(data.access_token)||(data.token_type&&String(data.token_type).toLowerCase()!=='bearer'))throw Error('OAUTH_TOKEN_EXCHANGE_FAILED');
  return data;
+ },request);
+}
+
+export async function revokeOutboundConnection(owner,provider,connection,request){
+ const cfg=outboundProvider(provider);
+ if(!cfg?.revocationUrl)return 'unsupported';
+ if(!connection)return 'not_connected';
+ try{
+  let allAccepted=true;
+  for(const [cipher,hint] of [[connection.refresh_cipher,'refresh_token'],[connection.access_cipher,'access_token']]){
+   if(!cipher)continue;
+   const token=decryptToken(cipher,owner,provider);
+   const accepted=await postProvider(cfg,cfg.revocationUrl,{token,token_type_hint:hint},async response=>{
+    await response.body?.cancel();
+    return response.status===200;
+   },request);
+   if(!accepted)allAccepted=false;
+  }
+  return allAccepted?'accepted':'unconfirmed';
+ }catch{return 'unconfirmed'}
 }
 function key(){
  const raw=process.env.FOUNDRY_OAUTH_ENCRYPTION_KEY||'';
@@ -124,7 +156,7 @@ export function refreshedConnectionFields(tokens,current,ownerId,now=Date.now(),
   String(tokens.scope??current.scopes??'').slice(0,250),
   tokens.expires_in==null?null:new Date(now+seconds*1000)];
 }
-export async function outboundAccessToken(ownerId,provider,requiredScopes=[]){
+export async function outboundAccessToken(ownerId,provider,requiredScopes=[],{exchange=exchangeOutbound}={}){
  const {rows}=await q("SELECT access_cipher,scopes,expires_at FROM oauth_connections WHERE account_id=$1 AND provider=$2",[ownerId,provider]);
  if(!rows.length)throw Error(provider==='github'?'GITHUB_CONNECTION_REQUIRED':'OAUTH_CONNECTION_REQUIRED');
  if(!rows[0].expires_at||new Date(rows[0].expires_at).getTime()>Date.now()+60000){requireOutboundScopes(rows[0].scopes,requiredScopes);return decryptToken(rows[0].access_cipher,ownerId,provider);}
@@ -141,7 +173,7 @@ export async function outboundAccessToken(ownerId,provider,requiredScopes=[]){
    await client.query('COMMIT');return access;
   }
   if(!current.refresh_cipher)throw Error(provider==='github'?'GITHUB_RECONNECT_REQUIRED':'OAUTH_RECONNECT_REQUIRED');
-  const data=await exchangeOutbound(provider,{grant_type:'refresh_token',refresh_token:decryptToken(current.refresh_cipher,ownerId,provider)});
+  const data=await exchange(provider,{grant_type:'refresh_token',refresh_token:decryptToken(current.refresh_cipher,ownerId,provider)});
   await client.query("UPDATE oauth_connections SET access_cipher=$2,refresh_cipher=$3,scopes=$4,expires_at=$5,updated_at=now() WHERE account_id=$1 AND provider=$6",[ownerId,...refreshedConnectionFields(data,current,ownerId,Date.now(),provider),provider]);
   await client.query('COMMIT');requireOutboundScopes(data.scope??current.scopes,requiredScopes);return data.access_token;
  }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
@@ -276,13 +308,18 @@ export function oauthRouter({auth}){
  });
  router.delete('/api/oauth/providers/:provider',auth,async(req,res)=>{
   const id=req.params.provider;if(!providerId.test(id)||id==='github')return res.status(400).json({error:'INVALID_PROVIDER'});
+  let connection;
   const c=await pool.connect();try{await c.query('BEGIN');
    await c.query("UPDATE servers SET status='draft',updated_at=now() WHERE owner_id=$1 AND id IN (SELECT server_id FROM server_oauth_bindings WHERE provider=$2)",[req.user.id,id]);
    await c.query('DELETE FROM server_oauth_bindings USING servers WHERE server_oauth_bindings.server_id=servers.id AND servers.owner_id=$1 AND server_oauth_bindings.provider=$2',[req.user.id,id]);
    await c.query('DELETE FROM oauth_flows WHERE account_id=$1 AND provider=$2',[req.user.id,id]);
-   const out=await c.query('DELETE FROM oauth_connections WHERE account_id=$1 AND provider=$2',[req.user.id,id]);
-   await c.query('COMMIT');res.json({disconnected:out.rowCount>0,endpoints_returned_to_draft:true,remote_revocation_required:true});
+   const out=await c.query('DELETE FROM oauth_connections WHERE account_id=$1 AND provider=$2 RETURNING access_cipher,refresh_cipher',[req.user.id,id]);
+   await c.query('COMMIT');
+   connection=out.rows[0];
   }catch(e){await c.query('ROLLBACK');throw e}finally{c.release()}
+  const remote=connection?await revokeOutboundConnection(req.user.id,id,connection):'not_connected';
+  res.json({disconnected:!!connection,endpoints_returned_to_draft:true,
+   remote_revocation:remote,remote_revocation_required:!!connection&&remote!=='accepted'});
  });
  return router;
 }

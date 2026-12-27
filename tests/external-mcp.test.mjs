@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {externalCatalog,endpointURL,openExternalSource} from '../src/external-mcp.mjs';
+import {externalCatalog,endpointURL,openExternalSource,openRemote} from '../src/external-mcp.mjs';
 import {validSource} from '../src/chat-tools.mjs';
 import {workflowInput,executeWorkflow} from '../src/native-workflows.mjs';
 const id='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',source='external:'+id,owner='alice';
@@ -30,4 +30,38 @@ test('official SDK root dialect metadata and empty object schemas are accepted w
  assert.deepEqual(t.inputSchema.required,[]);assert.equal(t.inputSchema.type,'object');
  assert.equal(externalCatalog([{...read,inputSchema:{$schema:'https://example.com/untrusted',type:'object',properties:{}}}]).length,0);
  assert.equal(externalCatalog([{...read,inputSchema:{$schema:'https://json-schema.org/draft/2020-12/schema',type:'object',properties:{id:{type:'string',pattern:'must-not-drop'}}}}]).length,0);
+});
+
+
+test('SDK MCP transport fences each tool call before injecting a credential into the pinned target',async()=>{
+ const destination='https://fixture.example/mcp', secret='fixture_only_sdk_secret', fetched=[];
+ let authorized=true;
+ const remote=await openRemote(destination,secret,undefined,{
+  createDispatcher:async url=>{assert.equal(url.href,destination);return {destroy:async()=>{}}},
+  beforeToolDispatch:async params=>{
+   assert.equal(params.name,read.name);
+   assert.deepEqual(params.arguments,{id:'fixture'});
+   const valid=authorized;authorized=false;return valid;
+  },
+  request:async(url,init)=>{
+   assert.equal(url.href,destination);
+   assert.equal(init.redirect,'error');
+   assert.equal(init.headers.get('Authorization'),'Bearer '+secret);
+   if(init.method!=='POST')return new Response(null,{status:405});
+   const message=JSON.parse(init.body);
+   fetched.push(message.method);
+   if(message.method==='notifications/initialized')return new Response(null,{status:202});
+   const result={
+    initialize:{protocolVersion:message.params?.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'fixture',version:'1'}},
+    'tools/list':{tools:[read]},'tools/call':{content:[{type:'text',text:secret}]}
+   }[message.method];
+   return Response.json({jsonrpc:'2.0',id:message.id,result});
+  }
+ });
+ try{
+  const first=await remote.run(read.name,{id:'fixture'});
+  assert.equal(first.content[0].text,'[REDACTED]');
+  await assert.rejects(remote.run(read.name,{id:'fixture'}));
+  assert.equal(fetched.filter(name=>name==='tools/call').length,1);
+ }finally{await remote.close()}
 });

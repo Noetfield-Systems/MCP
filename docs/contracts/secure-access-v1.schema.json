@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mcp.noetfield.com/schemas/secure-access-v1.json",
+  "$defs": {
+    "uuid": {"type":"string","pattern":"^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"},
+    "digest": {"type":"string","pattern":"^[a-f0-9]{64}$"},
+    "operation": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,64}$"},
+    "arguments": {"type":"object"},
+    "grant": {
+      "type":"object","additionalProperties":false,
+      "required":["project_id","workload_id","source_id","operation"],
+      "properties":{
+        "project_id":{"$ref":"#/$defs/uuid"},"workload_id":{"$ref":"#/$defs/uuid"},
+        "source_id":{"$ref":"#/$defs/uuid"},"operation":{"$ref":"#/$defs/operation"},
+        "expires_in_seconds":{"type":"integer","minimum":1,"maximum":3600}
+      }
+    },
+    "requestApproval": {
+      "type":"object","additionalProperties":false,
+      "required":["request_id","workflow_id","arguments"],
+      "properties":{
+        "request_id":{"$ref":"#/$defs/uuid"},"workflow_id":{"$ref":"#/$defs/uuid"},
+        "arguments":{"$ref":"#/$defs/arguments"}
+      }
+    },
+    "execute": {
+      "type":"object","additionalProperties":false,"required":["arguments"],
+      "properties":{"arguments":{"$ref":"#/$defs/arguments"}}
+    },
+    "review": {
+      "type":"object","additionalProperties":false,"required":["decision","binding_sha256"],
+      "properties":{"decision":{"enum":["approve","deny"]},"binding_sha256":{"$ref":"#/$defs/digest"}}
+    },
+    "binding": {
+      "type":"object","additionalProperties":false,
+      "required":["request_id","workflow_id","project_id","workload_id","source_id","operation","source_revision","arguments_sha256"],
+      "properties":{
+        "request_id":{"$ref":"#/$defs/uuid"},"workflow_id":{"$ref":"#/$defs/uuid"},
+        "project_id":{"$ref":"#/$defs/uuid"},"workload_id":{"$ref":"#/$defs/uuid"},"source_id":{"$ref":"#/$defs/uuid"},
+        "operation":{"$ref":"#/$defs/operation"},"source_revision":{"type":"integer","minimum":1},
+        "arguments_sha256":{"$ref":"#/$defs/digest"}
+      }
+    },
+    "approval": {
+      "type":"object","additionalProperties":false,"required":["binding","binding_sha256","state","expires_at"],
+      "properties":{
+        "binding":{"$ref":"#/$defs/binding"},"binding_sha256":{"$ref":"#/$defs/digest"},
+        "state":{"enum":["pending","approved","denied","expired","consumed"]},"expires_at":{"type":"string","format":"date-time"}
+      }
+    },
+    "receipt": {
+      "type":"object","additionalProperties":false,
+      "required":["version","binding","binding_sha256","audit_id","state","verification","observed_at"],
+      "properties":{
+        "version":{"const":"foundry.secure-access.receipt.v1"},"binding":{"$ref":"#/$defs/binding"},
+        "binding_sha256":{"$ref":"#/$defs/digest"},"audit_id":{"$ref":"#/$defs/uuid"},
+        "state":{"enum":["provider_success","provider_error","outcome_unknown","denied"]},
+        "verification":{"enum":["authenticated_mcp_response","no_provider_result"]},"observed_at":{"type":"string","format":"date-time"}
+      }
+    },
+    "signedReceipt": {
+      "type":"object","additionalProperties":false,"required":["receipt","key_id","signature"],
+      "properties":{
+        "receipt":{"$ref":"#/$defs/receipt"},"key_id":{"$ref":"#/$defs/digest"},
+        "signature":{"type":"string","pattern":"^[A-Za-z0-9_-]{86}$"}
+      }
+    }
+  }
+}

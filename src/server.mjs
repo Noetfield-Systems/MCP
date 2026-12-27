@@ -8,10 +8,10 @@ import {randomUUID,timingSafeEqual} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {readFileSync,readdirSync} from 'node:fs';
-import {q,initDb,requireAuth,ownedServer,pool} from './db.mjs';
+import {q,initDb,requireAuth,ownedServer,readKey,pool} from './db.mjs';
 import {token,sha,passwordHash,passwordMatches,validatedTarget,specTools,toolUrl,safeGet,enforceOrigin,throttle,publicFileKind} from './security.mjs';
 import {managedMcp,foundryMcp} from './mcp.mjs';
-import {allows,keyGrant,bearerValue,operationGrant,explicitScope} from './agent-access.mjs';
+import {allows,keyGrant,operationGrant,explicitScope,externalOperationGrant} from './agent-access.mjs';
 import {writeDefinition} from './managed-write.mjs';
 import {commissionFounderOperator} from './commission-founder-operator.mjs';
 import {inboundOAuthRouter,oauthResource,oauthChallenge,workspaceOAuthResource,workspaceOAuthChallenge,foundryOAuthRoute,implicitOpenAIResource} from './inbound-oauth.mjs';
@@ -20,6 +20,8 @@ import {upstreamKeyRouter,upstreamEncryptionReady,allowedBearer,encryptUpstreamK
 import {providerCatalog,resolveProviderStarter} from './provider-starters.mjs';
 import {listOwnedSources} from './owned-read-source.mjs';
 import {listExternalSources,externalSourceRouter} from './external-mcp.mjs';
+import {externalAccessRouter,ownedExternalOperation} from './external-access.mjs';
+import {initSecureAccessV1,secureAccessV1Router} from './secure-access-v1.mjs';
 import {inspectMcp,inspectionRemedies} from './mcp-inspection.mjs';
 import {publicTemplates,findTemplate} from './templates.mjs';
 import {recordActivation} from './activation.mjs';
@@ -97,7 +99,6 @@ const string=(v,max=240)=>typeof v==='string'?v.trim().slice(0,max):'';
 const validSlug=s=>/^[a-z][a-z0-9-]{2,48}$/.test(s)&&!['foundry','authorized','judgeme','google-workspace'].includes(s);
 const cookie=(res,value)=>res.cookie('mcpf_session',value,{httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'lax',path:'/',maxAge:14*86400*1000});
 const auth=(...args)=>requireAuth(...args);
-const readKey=async(header,resource=null)=>{const raw=bearerValue(header);if(!raw)return null;const {rows}=await q('SELECT a.id,a.email,a.plan,k.id AS key_id,k.scopes,k.expires_at,k.oauth_resource,k.oauth_client_id FROM api_keys k JOIN accounts a ON a.id=k.owner_id WHERE k.token_hash=$1 AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at>now()) AND (k.oauth_resource IS NULL OR k.oauth_resource=$2)',[sha(raw),resource]);return rows[0]||null;};
 const serverResourceAuth=operation=>async(req,res,next)=>{if(req.get('authorization')===undefined)return auth(req,res,next);const p=await readKey(req.get('authorization'));if(!p)return j(res,401,'MCP_INVALID_CREDENTIALS');if(!explicitScope(p,'studio:server:'+operation+':'+req.params.id))return j(res,403,'MCP_INSUFFICIENT_SCOPE');req.user=p;next();};
 const denied=(res,error='MCP_INVALID_CREDENTIALS')=>{res.set('WWW-Authenticate','Bearer error="invalid_token"');return j(res,401,error);};
 
@@ -336,6 +337,8 @@ app.use(judgemeRouter({auth}));
 app.use(googleAgentRouter({auth,operator}));
 app.use(providerGatewayRouter({auth}));
 app.use(externalSourceRouter({auth}));
+app.use(externalAccessRouter({readKey}));
+app.use(secureAccessV1Router({auth,readKey}));
 app.post('/api/doctor/external',auth,async(req,res)=>{try{res.set('Cache-Control','no-store');const report=await inspectMcp(req.body?.endpoint);res.json({...report,recommendations:inspectionRemedies(report)})}catch{return j(res,400,'INVALID_EXTERNAL_ENDPOINT')}});
 app.use(outcomeEvidenceRouter({operator,stripe}));
 app.get('/llms.txt',(_req,res)=>res.type('text/plain').set('Cache-Control','public, max-age=300').send(commercialDiscoveryText()));
@@ -636,8 +639,15 @@ app.get('/api/keys',auth,async(req,res)=>{
  const {rows}=await q('SELECT id,prefix,label,created_at,revoked_at,scopes,expires_at,oauth_client_id,oauth_resource,oauth_refresh_expires_at,(oauth_refresh_hash IS NOT NULL AND oauth_refresh_expires_at>now() AND revoked_at IS NULL) AS renewable FROM api_keys WHERE owner_id=$1 ORDER BY created_at DESC',[req.user.id]);res.json({keys:rows});
 });
 app.post('/api/keys',auth,async(req,res)=>{
+ res.set('Cache-Control','no-store');
  let grant;try{grant=keyGrant(req.body||{});}catch(e){return j(res,400,e.message);}
- for(const scope of grant.scopes||[]){if(!operationGrant(scope))continue;const parts=scope.split(':');const sid=parts[0]==='studio'?parts[3]:parts[2];if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(sid)||!await ownedServer(sid,req.user.id))return j(res,403,'OPERATION_GRANT_NOT_OWNED');if(parts[0]==='managed'&&!(await q("SELECT 1 FROM tools WHERE server_id=$1 AND name=$2 AND method IN ('POST','PUT','PATCH','DELETE')",[sid,parts[3]])).rowCount)return j(res,400,'WRITE_OPERATION_NOT_FOUND');}
+ for(const scope of grant.scopes||[]){
+  if(externalOperationGrant(scope)){
+   const [,,source,operation]=scope.split(':');
+   if(!await ownedExternalOperation(req.user.id,source,operation))return j(res,403,'OPERATION_GRANT_NOT_OWNED');
+   continue;
+  }
+  if(!operationGrant(scope))continue;const parts=scope.split(':');const sid=parts[0]==='studio'?parts[3]:parts[2];if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(sid)||!await ownedServer(sid,req.user.id))return j(res,403,'OPERATION_GRANT_NOT_OWNED');if(parts[0]==='managed'&&!(await q("SELECT 1 FROM tools WHERE server_id=$1 AND name=$2 AND method IN ('POST','PUT','PATCH','DELETE')",[sid,parts[3]])).rowCount)return j(res,400,'WRITE_OPERATION_NOT_FOUND');}
  const secret='fdy_'+token(),prefix=secret.slice(0,12);
  const {rows}=await q("INSERT INTO api_keys(id,owner_id,token_hash,prefix,label,scopes,expires_at) VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $7::integer IS NULL THEN NULL ELSE now()+$7::integer*interval '1 second' END) RETURNING id,prefix,label,created_at,scopes,expires_at",[randomUUID(),req.user.id,sha(secret),prefix,string(req.body?.label,50)||'Developer key',grant.scopes,grant.expiresIn]);
  await recordActivation('api_key_created',req.user.id);
@@ -723,7 +733,19 @@ app.get(['/marketplace','/marketplace.html'],(_req,res)=>{
  res.set('Cache-Control','no-cache').type('html').send(page.replace('<div id="curated-starters"', '<div id="provider-catalog-server" class="integration-starters" data-catalog-source="providerCatalog">'+cards+'</div><div id="curated-starters"'));
 });
 app.use(express.static(ROOT,{extensions:['html'],maxAge:'5m',setHeaders(res,file){if(file.endsWith('.html'))res.setHeader('Cache-Control','no-cache');}}));
-app.use((err,req,res,next)=>{console.error('request_error',err?.message);if(res.headersSent)return next(err);return j(res,500,'INTERNAL_ERROR');});
+app.use((err,req,res,next)=>{
+ if(/^\/api\/keys\/?$/i.test(req.path)||/^\/api\/(?:external-mcp|secure-access)(?:\/|$)/i.test(req.path)){
+  console.error('secure_access_request_error');
+  if(res.headersSent)return next(Error('SECURE_ACCESS_REQUEST_ERROR'));
+  res.set('Cache-Control','no-store');
+  if(err?.type==='entity.parse.failed')return j(res,400,'INVALID_JSON');
+  if(err?.type==='entity.too.large')return j(res,413,'REQUEST_TOO_LARGE');
+  return j(res,500,'INTERNAL_ERROR');
+ }
+ console.error('request_error',err?.message);
+ if(res.headersSent)return next(err);
+ return j(res,500,'INTERNAL_ERROR');
+});
 await initDb();
 if(process.env.HEAD_AGENT_OWNER_LOOKUP_GOOGLE_SUBJECT&&!process.env.HEAD_AGENT_OWNER_ID){
   try{const {lookupHeadOwner}=await import('./head-agent-owner-lookup.mjs');const result=await lookupHeadOwner(q,process.env);console.log(JSON.stringify({event:'HEAD_AGENT_OWNER_LOOKUP',...result}));}catch{console.log(JSON.stringify({event:'HEAD_AGENT_OWNER_LOOKUP',status:'LOOKUP_FAILED'}));}
@@ -731,6 +753,7 @@ if(process.env.HEAD_AGENT_OWNER_LOOKUP_GOOGLE_SUBJECT&&!process.env.HEAD_AGENT_O
 await initNativeChat();
 await initManagedInference();
 await initWorkspaceAssets();
+await initSecureAccessV1();
 await initWorkflows();
 if(!edgeKey)startWorkflowRecovery();
 await initOrganizations();
