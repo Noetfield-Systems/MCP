@@ -1,0 +1,60 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
+import {createCommerceReader,commerceRequestPlan,validCommercePlan,commerceReadToolCatalog} from '../src/commerce-connectors.mjs';
+import {commerceProviderCatalog} from '../src/commerce-catalog.mjs';
+const principal={id:'12345678-1234-4234-8234-123456789abc',scopes:['commerce:read','builder:read']};
+const connection_id='22345678-1234-4234-8234-123456789abc',proofRef='32345678-1234-4234-8234-123456789abc',now=()=>Date.parse('2026-12-27T02:00:00Z');
+const fakeToken='fixture|'+('x'.repeat(32));
+const shopArgs={connection_id,resource_id:'fixture-shop.myshopify.com'};
+const sellerArgs={connection_id,resource_id:'SELLER123',sku:'SKU-01',marketplace_id:'A2EUQ1WTGCTBG2'};
+const metaArgs={connection_id,resource_id:'123456789'};
+const catalogData={data:{shop:{myshopifyDomain:shopArgs.resource_id},products:{nodes:[{id:'gid://shopify/Product/123',title:'Sample',status:'ACTIVE',updatedAt:'2026-12-26T00:00:00Z',cost:'excluded'}]}}};
+const inventoryData={data:{shop:{myshopifyDomain:shopArgs.resource_id},inventoryItems:{nodes:[{id:'gid://shopify/InventoryItem/123',sku:'SKU01',tracked:true,unitCost:'excluded'}]}}};
+const listingData={sku:sellerArgs.sku,summaries:[{marketplaceId:sellerArgs.marketplace_id,asin:'B012345678',productType:'TEST',itemName:'Fixture',status:['BUYABLE'],other:'excluded'}]};
+const adData={data:[{account_id:metaArgs.resource_id,spend:'10.00',impressions:'300',clicks:'20',date_start:'2026-12-20',date_stop:'2026-12-26'}],paging:{next:'not forwarded'}};
+const pageData={data:[{id:metaArgs.resource_id+'/insights/page_media_view/day',name:'page_media_view',period:'day',values:[{value:12,end_time:'2026-12-26T07:00:00Z'}]}]};
+const map={shopify_catalog:[shopArgs,'shopify',['read_products'],catalogData],shopify_inventory:[shopArgs,'shopify',['read_inventory'],inventoryData],amazon_listing:[sellerArgs,'amazon_sp',['product_listing'],listingData],meta_ad_insights:[metaArgs,'meta_ads',['ads_read'],adData],meta_page_insights:[metaArgs,'meta_pages',['read_insights','pages_read_engagement','pages_show_list'],pageData]};
+function fixture(op,{grantPatch={},data,principalOverride=principal}={}){
+ const [args,provider,permissions,defaultData]=map[op],g={ownerId:principal.id,connectionId:connection_id,provider,resourceId:args.resource_id,permissions,proofRef,revoked:false,consentVerified:true,resourceVerified:true,expiresAt:now()+60000,accessToken:fakeToken,...(provider==='amazon_sp'?{marketplaceId:args.marketplace_id,region:'na'}:{}),...grantPatch};
+ const calls=[];
+ const reader=createCommerceReader({now,resolveReadGrant:async x=>{assert.equal(x.ownerId,principal.id);assert.equal(x.operation,op);return g},request:async p=>{calls.push(p);assert.equal(validCommercePlan(p),true);return data??defaultData}});
+ return {reader,calls,args,g,run:()=>reader.read(principalOverride,op,args)};
+}
+test('Shopify fixed GraphQL query POST is read-only and shop-bound',async()=>{
+ for(const op of ['shopify_catalog','shopify_inventory']){
+ const f=fixture(op);let r=await f.run();assert.equal(f.calls[0].url,'https://'+shopArgs.resource_id+'/admin/api/2026-10/graphql.json');assert.equal(f.calls[0].method,'POST');assert.equal(f.calls[0].headers['X-Shopify-Access-Token'],fakeToken);
+ assert.match(JSON.parse(f.calls[0].body).query,/^query /);assert.ok(!JSON.parse(f.calls[0].body).query.includes('mutation'));assert.equal(r.result.length,1);assert.equal(r.evidence.independent_outcome_verified,false);assert.ok(!JSON.stringify(r).includes(fakeToken));
+ }
+});
+test('SP-API selected seller/marketplace/SKU and LWA headers only',async()=>{
+ const f=fixture('amazon_listing');let r=await f.run();
+ assert.equal(f.calls[0].url,'https://sellingpartnerapi-na.amazon.com/listings/2021-08-01/items/SELLER123/SKU-01?marketplaceIds=A2EUQ1WTGCTBG2&includedData=summaries');
+ assert.equal(f.calls[0].headers['x-amz-access-token'],fakeToken);assert.equal(f.calls[0].headers['x-amz-date'],'20261227T020000Z');assert.equal(f.calls[0].method,'GET');assert.equal(r.result.summaries[0].asin,'B012345678');
+});
+test('Meta Ads/Page aggregate reads use selected ID and no paging/token propagation',async()=>{
+ for(const op of ['meta_ad_insights','meta_page_insights']){
+ const f=fixture(op);let r=await f.run();assert.match(f.calls[0].url,/^https:\/\/graph.facebook.com\/v27\.0\//);assert.equal(f.calls[0].method,'GET');assert.equal(f.calls[0].headers.Authorization,'Bearer '+fakeToken);assert.ok(!JSON.stringify(r).includes('paging'));assert.ok(!JSON.stringify(r).includes(fakeToken));assert.equal(r.writes_enabled,false);
+ }
+});
+test('missing scope, owner/resource/provider mismatch, expiry/revocation/unknown or write grant denied before transport',async()=>{
+ for(const grantPatch of [{ownerId:'other'},{connectionId:proofRef},{resourceId:'other.myshopify.com'},{provider:'meta_ads'},{consentVerified:false},{resourceVerified:false},{revoked:true},{expiresAt:now()},{expiresAt:now()+3600001},{permissions:['write_products']},{permissions:['read_products','write_products']}]){const f=fixture('shopify_catalog',{grantPatch});await assert.rejects(f.run,/COMMERCE_READ_DENIED/);assert.equal(f.calls.length,0)}
+ for(const p of [{...principal,scopes:null},{...principal,scopes:['builder:read']},{...principal,scopes:['commerce:read']}]){const f=fixture('shopify_catalog',{principalOverride:p});await assert.rejects(f.run);assert.equal(f.calls.length,0)}
+ for(const patch of [{marketplaceId:'WRONG'},{region:'other'}]){const f=fixture('amazon_listing',{grantPatch:patch});await assert.rejects(f.run);assert.equal(f.calls.length,0)}
+});
+test('untrusted provider responses and cross-resource payloads fail closed',async()=>{
+ for(const [op,data] of [['shopify_catalog',{...catalogData,data:{...catalogData.data,shop:{myshopifyDomain:'other.myshopify.com'}}}],['shopify_catalog',{errors:[{message:fakeToken}]}],['amazon_listing',{...listingData,summaries:[{...listingData.summaries[0],marketplaceId:'OTHER'}]}],['meta_ad_insights',{data:[{...adData.data[0],account_id:'999999999'}]}],['meta_page_insights',{data:[{...pageData.data[0],id:'999999999/insights/page_media_view/day'}]}]]){
+ const f=fixture(op,{data});await assert.rejects(f.run,e=>e.message==='COMMERCE_READ_DENIED'&&!e.message.includes(fakeToken));
+ }
+});
+test('arbitrary URL/header, GraphQL mutation and cross-resource injection denied',async()=>{
+ const f=fixture('shopify_catalog');await assert.rejects(()=>f.reader.read(principal,'shopify_catalog',{...shopArgs,url:'https://evil.test'}));assert.equal(f.calls.length,0);
+ const plan=commerceRequestPlan('shopify_catalog',shopArgs,f.g,now());
+ for(const p of [{...plan,url:'https://evil.test/admin/api/2026-10/graphql.json'},{...plan,body:JSON.stringify({query:'mutation { x }'})},{...plan,headers:{...plan.headers,'X-Arbitrary':'x'}},{...plan,method:'GET'}])assert.equal(validCommercePlan(p),false);
+ const sp=fixture('amazon_listing');await assert.rejects(()=>sp.reader.read(principal,'amazon_listing',{...sellerArgs,sku:'../escape'}));assert.equal(sp.calls.length,0);
+});
+test('catalog distinguishes implemented source contracts from pending, no generic installer or connected claim',()=>{
+ const catalog=commerceProviderCatalog(),tools=commerceReadToolCatalog();
+ assert.equal(tools.length,5);assert.equal(new Set(catalog.map(x=>x.id)).size,catalog.length);
+ for(const id of ['stripe','woocommerce','ebay','google_ads','google_merchant','tiktok_shop','quickbooks','hubspot','amazon_ads','meta_business']){const p=catalog.find(x=>x.id===id);assert.equal(p.coverage,'catalog_only');assert.equal(p.tools.length,0)}
+ assert.ok(catalog.every(x=>x.live_verified===false&&x.writes_enabled===false&&x.installable_generic_starter===false));
+ const source=readFileSync(new URL('../src/mcp.mjs',import.meta.url),'utf8');assert.match(source,/commerceGrantBroker=null/);assert.match(source,/explicitScope\(principal,'commerce:read'\)/);assert.match(source,/receiptRequired:true/);assert.match(source,/commissioning_catalog:commerceProviderCatalog/);
+});

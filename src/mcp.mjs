@@ -18,7 +18,9 @@ import {safeGet,toolUrl,validatedTarget,specTools} from './security.mjs';
 import {guardedManagedGet} from './oauth.mjs';
 import {markDraftChanged,publishDraftServer} from './publication.mjs';
 import {schemaFor,executeTool} from './managed-execution.mjs';
-import {providerCatalog} from './provider-starters.mjs';
+import {providerCatalog,commerceProviderCatalog} from './provider-starters.mjs';
+import {createCommerceReader,commerceReadToolCatalog} from './commerce-connectors.mjs';
+import {executeCommerceRead} from './commerce-transport.mjs';
 import {randomUUID,createHash} from 'node:crypto';
 import {allows,builderScope,writeScope,explicitScope} from './agent-access.mjs';
 import {writeAllowed,writeDefinition} from './managed-write.mjs';
@@ -37,7 +39,8 @@ export function managedMcp(server,tools,principal){
 }
 // The branded OAuth endpoint is the stable, reviewable Directory contract.
 // Standalone Foundry clients retain their own independent native tool surface.
-export function foundryMcp(principal=null,{directoryPlugin=false,githubAppGrantBroker=null}={}){
+export function foundryMcp(principal=null,{directoryPlugin=false,githubAppGrantBroker=null,commerceGrantBroker=null}={}){
+  const commerceRead=typeof commerceGrantBroker?.resolveReadGrant==='function'?createCommerceReader({resolveReadGrant:commerceGrantBroker.resolveReadGrant.bind(commerceGrantBroker),request:executeCommerceRead}):null;
   const githubAppRead=typeof githubAppGrantBroker?.resolveReadGrant==='function'?createGitHubAppReader({resolveReadGrant:githubAppGrantBroker.resolveReadGrant.bind(githubAppGrantBroker),get:safeGet}):null;
   const handler=createMcpHandler(()=>{
     const mcp=new McpServer({name:'MCP Foundry Directory',version:'0.1.0'});
@@ -130,7 +133,7 @@ export function foundryMcp(principal=null,{directoryPlugin=false,githubAppGrantB
       annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}
     },async({query})=>{
       const term=query.trim().toLowerCase();
-      const data={providers:providerCatalog().filter(p=>[p.id,p.name,p.category,...p.tools.map(t=>t.name)].join(' ').toLowerCase().includes(term)).map(p=>({...p,setup_url:'https://mcp.noetfield.com/?provider='+encodeURIComponent(p.id)+'#studio'}))};
+      const data={providers:providerCatalog().filter(p=>[p.id,p.name,p.category,...p.tools.map(t=>t.name)].join(' ').toLowerCase().includes(term)).map(p=>({...p,setup_url:'https://mcp.noetfield.com/?provider='+encodeURIComponent(p.id)+'#studio'})),commissioning_catalog:commerceProviderCatalog().filter(p=>[p.id,p.name,p.use_case,p.coverage].join(' ').toLowerCase().includes(term))};
       return {content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data};
     });
     registerTrackedTool('get_commercial_offers',{
@@ -182,6 +185,18 @@ export function foundryMcp(principal=null,{directoryPlugin=false,githubAppGrantB
             catch{return {isError:true,content:[{type:'text',text:'GitHub App installation read not authorized or verified.'}],structuredContent:{code:'GITHUB_APP_READ_DENIED'}};}
           },{receiptRequired:true});
         }
+      }
+      // Provider-specific commerce reads stay unavailable until the existing
+      // private owner authority supplies a verified resource-scoped broker.
+      if(!directoryPlugin&&commerceRead&&explicitScope(principal,'commerce:read')&&explicitScope(principal,'builder:read')){
+        registerTrackedTool('commerce_connector_read',{
+          description:'Read a selected, owner-authorized Shopify catalog/inventory, Amazon seller listing, Meta ad-account or Page aggregate. Fixed API operations; no ads, spending, checkout, customer updates, arbitrary URL, PII or credentials. A broker grant is required.',
+          inputSchema:z.strictObject({operation:z.enum(commerceReadToolCatalog().map(t=>t.name)),connection_id:z.string().uuid(),resource_id:z.string().min(1).max(160),sku:z.string().max(80).optional(),marketplace_id:z.string().max(30).optional()}),
+          annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true}
+        },async({operation,...args})=>{
+          try{return ok(await commerceRead.read(principal,operation,Object.fromEntries(Object.entries(args).filter(([,v])=>v!==undefined))));}
+          catch{return {isError:true,content:[{type:'text',text:'Commerce connection, resource consent or readback not verified.'}],structuredContent:{code:'COMMERCE_READ_DENIED'}};}
+        },{receiptRequired:true});
       }
       const myServer=async id=>{
         const {rows}=await q('SELECT * FROM servers WHERE id=$1 AND owner_id=$2',[id,principal.id]);
