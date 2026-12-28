@@ -12,7 +12,9 @@ const inventoryData={data:{shop:{myshopifyDomain:shopArgs.resource_id},inventory
 const listingData={sku:sellerArgs.sku,summaries:[{marketplaceId:sellerArgs.marketplace_id,asin:'B012345678',productType:'TEST',itemName:'Fixture',status:['BUYABLE'],other:'excluded'}]};
 const adData={data:[{account_id:metaArgs.resource_id,spend:'10.00',impressions:'300',clicks:'20',date_start:'2026-12-20',date_stop:'2026-12-26'}],paging:{next:'not forwarded'}};
 const pageData={data:[{id:metaArgs.resource_id+'/insights/page_media_view/day',name:'page_media_view',period:'day',values:[{value:12,end_time:'2026-12-26T07:00:00Z'}]}]};
-const map={shopify_catalog:[shopArgs,'shopify',['read_products'],catalogData],shopify_inventory:[shopArgs,'shopify',['read_inventory'],inventoryData],amazon_listing:[sellerArgs,'amazon_sp',['product_listing'],listingData],meta_ad_insights:[metaArgs,'meta_ads',['ads_read'],adData],meta_page_insights:[metaArgs,'meta_pages',['read_insights','pages_read_engagement','pages_show_list'],pageData]};
+const merchantArgs={connection_id,resource_id:'123456789'};
+const merchantData={products:[{name:'accounts/123456789/products/en~US~SKU-01',offerId:'SKU-01',contentLanguage:'en',feedLabel:'US',archived:false,productAttributes:{title:'Fixture',description:'excluded',link:'https://excluded.example/'},productStatus:{lastUpdateDate:'2026-12-26T00:00:00Z',itemLevelIssues:[{code:'FIXTURE',description:'excluded'}]}}],nextPageToken:'private-page-token'};
+const map={google_merchant_products:[merchantArgs,'google_merchant',['https://www.googleapis.com/auth/content'],merchantData],shopify_catalog:[shopArgs,'shopify',['read_products'],catalogData],shopify_inventory:[shopArgs,'shopify',['read_inventory'],inventoryData],amazon_listing:[sellerArgs,'amazon_sp',['product_listing'],listingData],meta_ad_insights:[metaArgs,'meta_ads',['ads_read'],adData],meta_page_insights:[metaArgs,'meta_pages',['read_insights','pages_read_engagement','pages_show_list'],pageData]};
 function fixture(op,{grantPatch={},data,principalOverride=principal}={}){
  const [args,provider,permissions,defaultData]=map[op],g={ownerId:principal.id,connectionId:connection_id,provider,resourceId:args.resource_id,permissions,proofRef,revoked:false,consentVerified:true,resourceVerified:true,expiresAt:now()+60000,accessToken:fakeToken,...(provider==='amazon_sp'?{marketplaceId:args.marketplace_id,region:'na'}:{}),...grantPatch};
  const calls=[];
@@ -53,8 +55,22 @@ test('arbitrary URL/header, GraphQL mutation and cross-resource injection denied
 });
 test('catalog distinguishes implemented source contracts from pending, no generic installer or connected claim',()=>{
  const catalog=commerceProviderCatalog(),tools=commerceReadToolCatalog();
- assert.equal(tools.length,5);assert.equal(new Set(catalog.map(x=>x.id)).size,catalog.length);
- for(const id of ['stripe','woocommerce','ebay','google_ads','google_merchant','tiktok_shop','quickbooks','hubspot','amazon_ads','meta_business']){const p=catalog.find(x=>x.id===id);assert.equal(p.coverage,'catalog_only');assert.equal(p.tools.length,0)}
+ assert.equal(tools.length,6);assert.equal(new Set(catalog.map(x=>x.id)).size,catalog.length);
+ for(const id of ['stripe','woocommerce','ebay','google_ads','tiktok_shop','quickbooks','hubspot','amazon_ads','meta_business']){const p=catalog.find(x=>x.id===id);assert.equal(p.coverage,'catalog_only');assert.equal(p.tools.length,0)}
  assert.ok(catalog.every(x=>x.live_verified===false&&x.writes_enabled===false&&x.installable_generic_starter===false));
  const source=readFileSync(new URL('../src/mcp.mjs',import.meta.url),'utf8');assert.match(source,/commerceGrantBroker=null/);assert.match(source,/explicitScope\(principal,'commerce:read'\)/);assert.match(source,/receiptRequired:true/);assert.match(source,/commissioning_catalog:commerceProviderCatalog/);
+});
+
+test('Merchant API uses fixed selected-account read and projects only bounded metadata',async()=>{
+ const f=fixture('google_merchant_products');const r=await f.run();assert.equal(f.calls.length,1);assert.deepEqual(f.calls[0],{operation:'google_merchant_products',url:'https://merchantapi.googleapis.com/products/v1/accounts/123456789/products?pageSize=10',method:'GET',headers:{Authorization:'Bearer '+fakeToken}});assert.deepEqual(r.result,{products:[{offer_id:'SKU-01',title:'Fixture',content_language:'en',feed_label:'US',archived:false,last_updated:'2026-12-26T00:00:00Z',reported_issue_count:1}],has_more:true});assert.ok(!JSON.stringify(r).includes('excluded'));assert.ok(!JSON.stringify(r).includes('private-page-token'));assert.ok(!JSON.stringify(r).includes(fakeToken));assert.equal(r.evidence.independent_outcome_verified,false);assert.equal(r.writes_enabled,false);
+ const empty=await fixture('google_merchant_products',{data:{}}).run();assert.deepEqual(empty.result,{products:[],has_more:false});
+});
+test('Merchant provider grants and resource selectors fail before transport',async()=>{
+ for(const grantPatch of [{provider:'shopify'},{resourceId:'999999999'},{ownerId:'other'},{revoked:true},{expiresAt:now()},{permissions:['read_products']},{permissions:['https://www.googleapis.com/auth/content','https://www.googleapis.com/auth/drive']}]){const f=fixture('google_merchant_products',{grantPatch});await assert.rejects(f.run,/COMMERCE_READ_DENIED/);assert.equal(f.calls.length,0)}
+ const f=fixture('google_merchant_products');for(const args of [{...merchantArgs,pageToken:'x'},{...merchantArgs,resource_id:'12345/other'},{...merchantArgs,url:'https://evil.test'}])await assert.rejects(()=>f.reader.read(principal,'google_merchant_products',args));assert.equal(f.calls.length,0);
+});
+test('Merchant rejects cross-account, oversized and malformed response and transport variants',async()=>{
+ const row=merchantData.products[0];for(const data of [{products:[{...row,name:'accounts/999999999/products/en~US~SKU-01'}]},{products:Array(11).fill(row)},{products:null},{unknown:true},{products:[{...row,offerId:''}]},{products:[{...row,offerId:'WRONG'}]},{nextPageToken:1},{error:{message:fakeToken}}])await assert.rejects(fixture('google_merchant_products',{data}).run,/COMMERCE_READ_DENIED/);
+ const f=fixture('google_merchant_products'),p=commerceRequestPlan('google_merchant_products',merchantArgs,f.g,now());for(const bad of [{...p,url:p.url+'&pageToken=arbitrary'},{...p,url:p.url.replace('/products?pageSize','/productInputs?pageSize')},{...p,url:p.url.replace('merchantapi.googleapis.com','evil.test')},{...p,method:'POST'},{...p,body:'{}'},{...p,headers:{...p.headers,'X-Arbitrary':'x'}}])assert.equal(validCommercePlan(bad),false);
+ const c=commerceProviderCatalog().find(x=>x.id==='google_merchant');assert.equal(c.coverage,'source_read_contract');assert.equal(c.tools.length,1);assert.equal(c.status,'credential_uncommissioned');assert.equal(c.live_verified,false);
 });

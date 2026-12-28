@@ -3,6 +3,7 @@
 // Only a trusted owner-bound existing broker may resolve a short-lived grant.
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const numeric=/^[1-9][0-9]{4,29}$/;
+const merchantAccount=/^[1-9][0-9]{0,19}$/;
 const amazonId=/^[A-Z0-9]{5,30}$/;
 const shop=/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.myshopify\.com$/;
 const sku=/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
@@ -18,15 +19,17 @@ const shopQueries=Object.freeze({
  shopify_catalog:'query FoundryCatalog { shop { myshopifyDomain } products(first:10) { nodes { id title status updatedAt } } }',
  shopify_inventory:'query FoundryInventory { shop { myshopifyDomain } inventoryItems(first:10) { nodes { id sku tracked } } }'
 });
+const merchantPermission='https://www.googleapis.com/auth/content';
 const metrics=Object.freeze(['page_media_view','page_total_media_view_unique']);
 const defs=Object.freeze({
  shopify_catalog:{provider:'shopify',permissions:['read_products'],keys:[],description:'Read up to ten product metadata records of the selected installed shop'},
  shopify_inventory:{provider:'shopify',permissions:['read_inventory'],keys:[],description:'Read up to ten inventory item SKUs and tracking metadata, not costs or customer data'},
  amazon_listing:{provider:'amazon_sp',permissions:['product_listing'],keys:['sku','marketplace_id'],description:'Read one selected seller SKU summary in one approved marketplace'},
  meta_ad_insights:{provider:'meta_ads',permissions:['ads_read'],keys:[],description:'Read selected ad-account aggregate spend, clicks and impressions for last seven days'},
+ google_merchant_products:{provider:'google_merchant',permissions:[merchantPermission],keys:[],description:'Read at most ten processed catalog products and bounded status metadata from one authorized Merchant Center account; no feed edits or ads'},
  meta_page_insights:{provider:'meta_pages',permissions:['read_insights','pages_read_engagement','pages_show_list'],keys:[],description:'Read selected Page aggregate daily media views for last seven days'}
 });
-const providerPermissions=Object.freeze({shopify:['read_products','read_inventory'],amazon_sp:['product_listing'],meta_ads:['ads_read'],meta_pages:['read_insights','pages_read_engagement','pages_show_list']});
+const providerPermissions=Object.freeze({shopify:['read_products','read_inventory'],amazon_sp:['product_listing'],google_merchant:[merchantPermission],meta_ads:['ads_read'],meta_pages:['read_insights','pages_read_engagement','pages_show_list']});
 export function commerceReadToolCatalog(){
  return Object.entries(defs).map(([name,v])=>({name,provider:v.provider,description:v.description,required_permissions:[...v.permissions],status:'credential_uncommissioned',live_verified:false,writes_enabled:false,additional_arguments:[...v.keys]}));
 }
@@ -34,7 +37,7 @@ function validate(principal,operation,args){
  const d=defs[operation];
  if(!d||!Object.hasOwn(defs,operation)||!UUID.test(principal?.id||'')||!Array.isArray(principal.scopes)||!principal.scopes.includes('commerce:read')||!principal.scopes.includes('builder:read')||!exact(args,['connection_id','resource_id',...d.keys])||typeof args.connection_id!=='string'||!UUID.test(args.connection_id)||typeof args.resource_id!=='string')throw denied();
  const rid=args.resource_id;
- if(d.provider==='shopify'&&!shop.test(rid)||d.provider==='amazon_sp'&&(!amazonId.test(rid)||typeof args.sku!=='string'||!sku.test(args.sku)||typeof args.marketplace_id!=='string'||!amazonId.test(args.marketplace_id))||d.provider.startsWith('meta_')&&!numeric.test(rid))throw denied();
+ if(d.provider==='shopify'&&!shop.test(rid)||d.provider==='amazon_sp'&&(!amazonId.test(rid)||typeof args.sku!=='string'||!sku.test(args.sku)||typeof args.marketplace_id!=='string'||!amazonId.test(args.marketplace_id))||d.provider.startsWith('meta_')&&!numeric.test(rid)||d.provider==='google_merchant'&&!merchantAccount.test(rid))throw denied();
  return d;
 }
 function grantAllowed(g,p,d,args,now){
@@ -54,6 +57,16 @@ function normalize(op,json,args){
   const summaries=boundedArray(json.summaries,10);
   if(!summaries.length||summaries.some(x=>x?.marketplaceId!==args.marketplace_id))throw denied();
   return {sku:args.sku,summaries:summaries.map(x=>({marketplace_id:x.marketplaceId,asin:text(x.asin,30),product_type:text(x.productType,80),title:text(x.itemName,180),status:Array.isArray(x.status)?x.status.slice(0,10).map(y=>text(y,40)):[]}))};
+ }
+ if(op==='google_merchant_products'){
+  const prefix='accounts/'+args.resource_id+'/products/';
+  // Protobuf JSON may omit a repeated field when the account is empty.
+  if(!Object.hasOwn(json,'products')&&Object.keys(json).some(k=>k!=='nextPageToken'))throw denied();
+  const rows=boundedArray(Object.hasOwn(json,'products')?json.products:[],10);
+  if(json.nextPageToken!==undefined&&(typeof json.nextPageToken!=='string'||json.nextPageToken.length>4096))throw denied();
+  if(rows.some(p=>typeof p?.name!=='string'||p.name.length>512||typeof p.offerId!=='string'||!p.offerId.trim()||p.offerId.length>160||typeof p.contentLanguage!=='string'||!/^[a-z]{2}$/.test(p.contentLanguage)||typeof p.feedLabel!=='string'||!/^[A-Z0-9_-]{1,20}$/.test(p.feedLabel)||p.name!==prefix+(p.legacyLocal===true?'local~':'')+p.contentLanguage+'~'+p.feedLabel+'~'+p.offerId))throw denied();
+  // Never return provider pagination tokens, raw HTML, descriptions, URLs or arbitrary fields.
+  return {products:rows.map(p=>({offer_id:p.offerId,title:text(p.productAttributes?.title,180),content_language:text(p.contentLanguage,10),feed_label:text(p.feedLabel,20),archived:typeof p.archived==='boolean'?p.archived:null,last_updated:text(p.productStatus?.lastUpdateDate,40),reported_issue_count:Array.isArray(p.productStatus?.itemLevelIssues)?p.productStatus.itemLevelIssues.length:null})),has_more:typeof json.nextPageToken==='string'&&json.nextPageToken.length>0};
  }
  if(op==='meta_ad_insights'){
   const data=boundedArray(json.data,10);
@@ -76,6 +89,9 @@ export function commerceRequestPlan(operation,args,g,now){
   u.searchParams.set('marketplaceIds',args.marketplace_id);u.searchParams.set('includedData','summaries');
   return {operation,url:u.href,method:'GET',headers:{'x-amz-access-token':g.accessToken,'x-amz-date':new Date(now).toISOString().replace(/[:-]|\.\d{3}/g,''),'User-Agent':'MCPFoundry/0.1 (Language=JavaScript)'}};
  }
+ if(d.provider==='google_merchant'){
+  return {operation,url:'https://merchantapi.googleapis.com/products/v1/accounts/'+args.resource_id+'/products?pageSize=10',method:'GET',headers:{Authorization:'Bearer '+g.accessToken}};
+ }
  const u=new URL('https://graph.facebook.com/'+META_GRAPH_VERSION+'/'+(d.provider==='meta_ads'?'act_':'')+args.resource_id+'/insights');
  if(d.provider==='meta_ads'){u.searchParams.set('fields','account_id,spend,impressions,clicks,date_start,date_stop');u.searchParams.set('date_preset','last_7d');u.searchParams.set('level','account');u.searchParams.set('limit','10')}
  else{u.searchParams.set('metric',metrics.join(','));u.searchParams.set('period','day');u.searchParams.set('since',String(Math.floor(now/1000)-7*86400));u.searchParams.set('until',String(Math.floor(now/1000)))}
@@ -90,6 +106,7 @@ export function validCommercePlan(p){
   if(p.operation.startsWith('shopify_'))return shop.test(u.hostname)&&u.pathname==='/admin/api/'+SHOPIFY_GRAPH_VERSION+'/graphql.json'&&!u.search&&p.method==='POST'&&exact(p.headers,['X-Shopify-Access-Token','Content-Type'])&&tokenShape(p.headers['X-Shopify-Access-Token'])&&p.headers['Content-Type']==='application/json'&&p.body===JSON.stringify({query:shopQueries[p.operation]});
   if(p.method!=='GET'||p.body!==undefined)return false;
   if(p.operation==='amazon_listing')return Object.values(regions).includes(u.hostname)&&/^\/listings\/2021-08-01\/items\/[A-Z0-9]{5,30}\/[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(u.pathname)&&Array.from(u.searchParams.keys()).sort().join(',')==='includedData,marketplaceIds'&&amazonId.test(u.searchParams.get('marketplaceIds'))&&u.searchParams.get('includedData')==='summaries'&&exact(p.headers,['x-amz-access-token','x-amz-date','User-Agent'])&&tokenShape(p.headers['x-amz-access-token'])&&/^\d{8}T\d{6}Z$/.test(p.headers['x-amz-date'])&&p.headers['User-Agent']==='MCPFoundry/0.1 (Language=JavaScript)';
+  if(p.operation==='google_merchant_products')return u.hostname==='merchantapi.googleapis.com'&&/^\/products\/v1\/accounts\/[1-9][0-9]{0,19}\/products$/.test(u.pathname)&&u.search==='?pageSize=10'&&exact(p.headers,['Authorization'])&&/^Bearer [\x21-\x7e]{16,2048}$/.test(p.headers.Authorization);
   if(u.hostname!=='graph.facebook.com'||!exact(p.headers,['Authorization'])||!/^Bearer [\x21-\x7e]{16,2048}$/.test(p.headers.Authorization))return false;
   if(p.operation==='meta_ad_insights')return /^\/v27\.0\/act_[1-9][0-9]{4,29}\/insights$/.test(u.pathname)&&u.search==='?fields=account_id%2Cspend%2Cimpressions%2Cclicks%2Cdate_start%2Cdate_stop&date_preset=last_7d&level=account&limit=10';
   const since=Number(u.searchParams.get('since')),until=Number(u.searchParams.get('until'));
