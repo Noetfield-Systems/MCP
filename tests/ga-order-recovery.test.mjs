@@ -31,12 +31,11 @@ test('admin-only fulfill endpoint updates paid orders with real acceptance refer
  assert.match(operator,/data-acceptance="customer_acceptance_reference"/);
  assert.doesNotMatch(s,/status='fulfilled'.*WHERE id=\$1 AND status='paid' RETURNING id,status/);
 });
-test('actual backup restore script cannot connect to production and CI uses isolated PostgreSQL service',()=>{
+test('actual backup restore drill is disposable SQLite and cannot touch production',()=>{
  const script=read('scripts/isolated-postgres-restore-drill.mjs');
  const workflow=read('.github/workflows/disposable-postgres-restore.yml');
- assert.match(script,/REFUSING_NONLOCAL_OR_NON_DISPOSABLE_POSTGRES/);
- assert.match(script,/pg_dump/);assert.match(script,/pg_restore/);
- assert.match(script,/production_restore_performed:false/);
- assert.match(workflow,/postgres:18/);
+ assert.match(script,/sqlite_restore_drill_pass/);
+ assert.match(script,/mkdtemp/);
+ assert.doesNotMatch(script,/DATABASE_URL/);
  assert.match(workflow,/isolated-postgres-restore-drill\.mjs/);
 });

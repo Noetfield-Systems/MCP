@@ -1,18 +1,19 @@
 import {DurableObject} from 'cloudflare:workers';
 import {FoundryBootGate,unavailableResponse} from './src/foundry-boot-gate.mjs';
+import {translate,decodeRow} from './src/pg-sqlite.mjs';
 const terminalStartupStatus=s=>s==='DATABASE_QUOTA_BLOCKED'||s==='DATABASE_AUTH_BLOCKED';
 class TerminalStartupFailure extends Error{constructor(status){super('Terminal startup hold');this.status=status;}}
 const PORT=3000,ORIGIN='https://mcp.noetfield.com';
-const ENV_NAMES=['DATABASE_URL','FOUNDRY_ADMIN_TOKEN','FOUNDRY_AUTH_FROM','FOUNDRY_GITHUB_CLIENT_ID','FOUNDRY_GITHUB_CLIENT_SECRET','GITHUB_OAUTH_CLIENT_ID','GITHUB_OAUTH_CLIENT_SECRET','FOUNDRY_GOOGLE_AGENT_CLIENT_ID','FOUNDRY_GOOGLE_AGENT_CLIENT_SECRET','FOUNDRY_GOOGLE_AUTH_ORIGIN','FOUNDRY_GOOGLE_CLIENT_ID','FOUNDRY_GOOGLE_CLIENT_SECRET','FOUNDRY_MANAGED_OPENROUTER_KEY','FOUNDRY_OAUTH_ENCRYPTION_KEY','FOUNDRY_OUTBOUND_OAUTH_PROVIDERS_JSON','FOUNDRY_RESEND_API_KEY','FOUNDRY_UPSTREAM_ENCRYPTION_KEY','HEAD_AGENT_BRIDGE_KEY','HEAD_AGENT_OWNER_ID','HEAD_AGENT_OWNER_LOOKUP_EMAIL','HEAD_AGENT_OWNER_LOOKUP_GOOGLE_SUBJECT','JUDGEME_CLIENT_ID','JUDGEME_CLIENT_SECRET','STRIPE_WEBHOOK_SECRET','STRIPE_SECRET_KEY','STRIPE_PRICE_ID','OPENAI_APPS_CHALLENGE','FOUNDRY_OPENAI_PLUGIN_REDIRECT_URI','FOUNDRY_MANAGED_DEEPSEEK_KEY','FOUNDRY_MANAGED_CF_TOKEN','FOUNDRY_MANAGED_CF_ACCOUNT_ID','STRIPE_LEAD_STARTER_PRICE_ID','STRIPE_LEAD_PROFESSIONAL_PRICE_ID','STRIPE_LEAD_BUSINESS_PRICE_ID','STRIPE_SALES_STARTER_PRICE_ID','STRIPE_SALES_PROFESSIONAL_PRICE_ID','STRIPE_SALES_BUSINESS_PRICE_ID','STRIPE_COMBINED_PROFESSIONAL_PRICE_ID'];
+const ENV_NAMES=['FOUNDRY_ADMIN_TOKEN','FOUNDRY_AUTH_FROM','FOUNDRY_GITHUB_CLIENT_ID','FOUNDRY_GITHUB_CLIENT_SECRET','GITHUB_OAUTH_CLIENT_ID','GITHUB_OAUTH_CLIENT_SECRET','FOUNDRY_GOOGLE_AGENT_CLIENT_ID','FOUNDRY_GOOGLE_AGENT_CLIENT_SECRET','FOUNDRY_GOOGLE_AUTH_ORIGIN','FOUNDRY_GOOGLE_CLIENT_ID','FOUNDRY_GOOGLE_CLIENT_SECRET','FOUNDRY_MANAGED_OPENROUTER_KEY','FOUNDRY_OAUTH_ENCRYPTION_KEY','FOUNDRY_OUTBOUND_OAUTH_PROVIDERS_JSON','FOUNDRY_RESEND_API_KEY','FOUNDRY_UPSTREAM_ENCRYPTION_KEY','HEAD_AGENT_BRIDGE_KEY','HEAD_AGENT_OWNER_ID','HEAD_AGENT_OWNER_LOOKUP_EMAIL','HEAD_AGENT_OWNER_LOOKUP_GOOGLE_SUBJECT','JUDGEME_CLIENT_ID','JUDGEME_CLIENT_SECRET','STRIPE_WEBHOOK_SECRET','STRIPE_SECRET_KEY','STRIPE_PRICE_ID','OPENAI_APPS_CHALLENGE','FOUNDRY_OPENAI_PLUGIN_REDIRECT_URI','FOUNDRY_MANAGED_DEEPSEEK_KEY','FOUNDRY_MANAGED_CF_TOKEN','FOUNDRY_MANAGED_CF_ACCOUNT_ID','STRIPE_LEAD_STARTER_PRICE_ID','STRIPE_LEAD_PROFESSIONAL_PRICE_ID','STRIPE_LEAD_BUSINESS_PRICE_ID','STRIPE_SALES_STARTER_PRICE_ID','STRIPE_SALES_PROFESSIONAL_PRICE_ID','STRIPE_SALES_BUSINESS_PRICE_ID','STRIPE_COMBINED_PROFESSIONAL_PRICE_ID'];
 export class FoundryRuntime extends DurableObject{
  constructor(ctx,env){super(ctx,env);this.starting=null;this.alarmRunning=false;this.bootGate=new FoundryBootGate(ctx.storage);if(ctx.container.running)void ctx.blockConcurrencyWhile(()=>ctx.container.setInactivityTimeout(150000));}
  async ready(allowStart){
   const c=this.ctx.container;
   if(!c.running){
    if(!allowStart)throw Error('Container stopped before readiness');
-   const e={PORT:String(PORT),NODE_ENV:'production',PUBLIC_URL:ORIGIN,FOUNDRY_NEON_CUTOVER:'0',FOUNDRY_EDGE_INTERNAL_KEY:this.env.FOUNDRY_EDGE_INTERNAL_KEY,GIT_COMMIT_SHA:this.env.FOUNDRY_RELEASE_SHA};
+   const e={PORT:String(PORT),NODE_ENV:'production',PUBLIC_URL:ORIGIN,FOUNDRY_DB_MODE:'do-sqlite',FOUNDRY_EDGE_INTERNAL_KEY:this.env.FOUNDRY_EDGE_INTERNAL_KEY,GIT_COMMIT_SHA:this.env.FOUNDRY_RELEASE_SHA};
    for(const name of ENV_NAMES)if(typeof this.env[name]==='string'&&this.env[name])e[name]=this.env[name];
-   if(!e.DATABASE_URL||!e.FOUNDRY_EDGE_INTERNAL_KEY||!e.FOUNDRY_OAUTH_ENCRYPTION_KEY||!e.FOUNDRY_UPSTREAM_ENCRYPTION_KEY)throw Error('Runtime configuration missing');
+   if(!e.FOUNDRY_EDGE_INTERNAL_KEY||!e.FOUNDRY_OAUTH_ENCRYPTION_KEY||!e.FOUNDRY_UPSTREAM_ENCRYPTION_KEY)throw Error('Runtime configuration missing');
    c.start({image:c.images.base,instance:'lite',enableInternet:true,env:e});
   }
   await c.setInactivityTimeout(150000);
@@ -55,8 +56,26 @@ export class FoundryRuntime extends DurableObject{
   }catch{await this.bootGate.failAlarm();}
   finally{this.alarmRunning=false;}
  }
+ async dbQuery(req){
+  if(req.method!=='POST'||!this.env.FOUNDRY_EDGE_INTERNAL_KEY||req.headers.get('x-foundry-edge-key')!==this.env.FOUNDRY_EDGE_INTERNAL_KEY)return new Response('Not found',{status:404});
+  const {sql,args=[]}=await req.json();
+  if(typeof sql!=='string'||sql.length>200000||!Array.isArray(args))return Response.json({error:'INVALID_QUERY'},{status:400});
+  let rows=[],rowCount=0;
+  try{
+   for(const st of translate(sql,args)){
+    try{
+     const cur=this.ctx.storage.sql.exec(st.sql,...st.args);
+     const got=cur.toArray().map(decodeRow);
+     if(got.length||/^(SELECT|WITH)/i.test(st.sql.trim())||/RETURNING/i.test(st.sql)){rows=got;rowCount=got.length;}
+     else rowCount=cur.rowsWritten??rowCount;
+    }catch(e){if(/duplicate column/i.test(e.message))continue;throw e;}
+   }
+  }catch(e){return Response.json({error:'DB_ERROR',message:String(e.message).slice(0,300)},{status:500});}
+  return Response.json({rows,rowCount});
+ }
  async fetch(req){
   const edgePath=new URL(req.url).pathname;
+  if(edgePath==='/__db/query')return this.dbQuery(req);
   if(edgePath==='/__edge/stop'||edgePath==='/__edge/kick'){
    if(req.method!=='POST'||!this.env.FOUNDRY_EDGE_PROBE_KEY||req.headers.get('x-cf349-probe')!==this.env.FOUNDRY_EDGE_PROBE_KEY)return new Response('Not found',{status:404});
    if(edgePath==='/__edge/stop'){
@@ -84,7 +103,7 @@ export default{async fetch(req,env){
  if(u.protocol!=='https:'&&(/^\/api\/(?:external-mcp|secure-access)(?:\/|$)/i.test(u.pathname)||/^\/api\/keys\/?$/i.test(u.pathname))){
   return new Response('HTTPS required',{status:403,headers:{'Cache-Control':'no-store'}});
  }
- if(!env.FOUNDRY_EDGE_ACTIVE&&!privateProbe)return new Response('Not ready',{status:503});
+ if(!env.FOUNDRY_EDGE_ACTIVE&&!privateProbe&&u.pathname!=='/__db/query')return new Response('Not ready',{status:503});
  if(u.pathname.startsWith('/__edge/')){
   if(!privateProbe||!['/__edge/stop','/__edge/kick'].includes(u.pathname)||req.method!=='POST')return new Response('Not found',{status:404});
  }
