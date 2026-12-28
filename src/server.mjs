@@ -9,6 +9,8 @@ import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {readFileSync,readdirSync} from 'node:fs';
 import {q,initDb,requireAuth,ownedServer,pool} from './db.mjs';
+import {classifyFoundryDatabaseStartup} from './foundry-recovery-evidence.mjs';
+import {createBoundedStartupFailureServer} from './foundry-startup-health.mjs';
 import {token,sha,passwordHash,passwordMatches,validatedTarget,specTools,toolUrl,safeGet,enforceOrigin,throttle,publicFileKind} from './security.mjs';
 import {managedMcp,foundryMcp} from './mcp.mjs';
 import {allows,keyGrant,bearerValue,operationGrant,explicitScope} from './agent-access.mjs';
@@ -724,6 +726,8 @@ app.get(['/marketplace','/marketplace.html'],(_req,res)=>{
 });
 app.use(express.static(ROOT,{extensions:['html'],maxAge:'5m',setHeaders(res,file){if(file.endsWith('.html'))res.setHeader('Cache-Control','no-cache');}}));
 app.use((err,req,res,next)=>{console.error('request_error',err?.message);if(res.headersSent)return next(err);return j(res,500,'INTERNAL_ERROR');});
+let startupReady=false;
+try{
 await initDb();
 if(process.env.HEAD_AGENT_OWNER_LOOKUP_GOOGLE_SUBJECT&&!process.env.HEAD_AGENT_OWNER_ID){
   try{const {lookupHeadOwner}=await import('./head-agent-owner-lookup.mjs');const result=await lookupHeadOwner(q,process.env);console.log(JSON.stringify({event:'HEAD_AGENT_OWNER_LOOKUP',...result}));}catch{console.log(JSON.stringify({event:'HEAD_AGENT_OWNER_LOOKUP',status:'LOOKUP_FAILED'}));}
@@ -732,12 +736,21 @@ await initNativeChat();
 await initManagedInference();
 await initWorkspaceAssets();
 await initWorkflows();
-if(!edgeKey)startWorkflowRecovery();
 await initOrganizations();
+if(!edgeKey)startWorkflowRecovery();
+startupReady=true;
+}catch(error){
+ const classified=classifyFoundryDatabaseStartup(error);
+ console.error(JSON.stringify({event:'foundry_startup_failure',...classified}));
+ const signal=await createBoundedStartupFailureServer({error,edgeKey,port:Number(port)}).catch(()=>null);
+ if(signal)await signal.done;
+ await pool.end().catch(()=>{});
+ process.exitCode=1;
+}
 // Prospect research is a commercial convenience, never a blocker for existing
 // customer MCP endpoints, payments, or the public site. Retry seeding after the
 // database/CRM issue is diagnosed; do not pretend the CRM was populated.
-app.listen(port,'0.0.0.0',()=>{
+if(startupReady)app.listen(port,'0.0.0.0',()=>{
   console.log(JSON.stringify({event:'listening',product:'mcp-foundry',port,protocol:'2026-07-28'}));
   if(process.env.FOUNDRY_COMMISSION_F_BOOTSTRAP==='once')void commissionFounderOperator().catch(e=>console.error(JSON.stringify({event:'founder_operator_commission_failed',error:String(e?.message||'UNKNOWN').slice(0,180)})));
   if(process.env.HEAD_AGENT_COMMISSION_RUN_ID)void import('./head-agent-commission.mjs').then(m=>m.commission()).catch(()=>console.log(JSON.stringify({event:'HEAD_AGENT_COMMISSION_FAILED',reason:'COMMISSION_EXCEPTION'})));
