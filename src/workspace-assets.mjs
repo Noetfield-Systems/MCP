@@ -92,6 +92,7 @@ async function updateAgentVersion(owner,id,b,expected){
 }
 export function workspaceAssetsRouter(){
  const r=express.Router();r.use(requireAuth,(_req,res,next)=>{res.set('Cache-Control','no-store');next()});
+ r.get('/project-context-options',async(req,res)=>res.json({projects:(await q('SELECT id,name,updated_at FROM chat_projects WHERE owner_id=$1 AND archived_at IS NULL ORDER BY updated_at DESC,id LIMIT 100',[req.user.id])).rows}));
  r.get('/projects',async(req,res)=>res.json({projects:(await q('SELECT id,name,instructions,updated_at,archived_at FROM chat_projects WHERE owner_id=$1 ORDER BY updated_at DESC LIMIT 100',[req.user.id])).rows}));
  r.post('/projects',async(req,res)=>{let b;try{b=projectInput(req.body)}catch{return fail(res,400,'INVALID_PROJECT')}const {rows}=await q('INSERT INTO chat_projects(id,owner_id,name,instructions) VALUES($1,$2,$3,$4) RETURNING id,name,instructions,updated_at',[randomUUID(),req.user.id,b.name,b.instructions]);res.status(201).json({project:rows[0]})});
  r.patch('/projects/:id',async(req,res)=>{if(!validId(req.params.id))return fail(res,404,'PROJECT_NOT_FOUND');let b;try{b=projectInput(req.body)}catch{return fail(res,400,'INVALID_PROJECT')}const {rows}=await q('UPDATE chat_projects SET name=$3,instructions=$4,updated_at=now() WHERE owner_id=$1 AND id=$2 RETURNING id,name,instructions,updated_at',[req.user.id,req.params.id,b.name,b.instructions]);return rows.length?res.json({project:rows[0]}):fail(res,404,'PROJECT_NOT_FOUND')});

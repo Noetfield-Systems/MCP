@@ -190,11 +190,22 @@ function renderDetail(){
 function renderNewServer(){state.selected=null;$('#server-detail').classList.remove('hidden');$('#server-detail').innerHTML=`<div class="detail-header"><h4>Create MCP server</h4><button class="btn btn-outline btn-small" id="close-detail">Cancel</button></div><form id="new-server-form" class="tool-form" style="margin-top:23px"><label>Server name<input required name="name" placeholder="Commerce API"></label><label>Unique public slug<input required name="slug" pattern="[a-z][a-z0-9-]{2,48}" placeholder="commerce-api"></label><label>Description<input name="description" placeholder="Search and read our product catalog"></label><button class="btn btn-primary btn-small">Create server</button></form>`;}
 const keyScopes={read:['builder:read'],builder:['builder:read','builder:write','managed:invoke'],managed:['managed:invoke'],judgeme:['judgeme:invoke'],'head-agent':['head-agent:rehearsal']};
 function clearKeyReveal(){const el=$('#key-reveal');el.textContent='';el.classList.add('hidden');}
+let contextKeyGeneration=0;
+function resetContextKeyProject(){contextKeyGeneration++;const box=$('#key-context-project-field'),select=$('#key-context-project');if(!box||!select)return;box.classList.add('hidden');select.replaceChildren(new Option('Select an active project',''));select.disabled=true;}
+async function loadContextKeyProjects(){resetContextKeyProject();if($('#key-scope').value!=='workspace-context'||!state.user)return;const owner=state.user.id,generation=contextKeyGeneration,select=$('#key-context-project');$('#key-context-project-field').classList.remove('hidden');
+ const data=await request('GET','/api/workspace-assets/project-context-options');
+ if(generation!==contextKeyGeneration||state.user?.id!==owner||$('#key-scope').value!=='workspace-context'||$('#panel-keys').classList.contains('hidden'))return;
+ for(const project of data.projects||[])if(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(project.id))select.add(new Option(project.name,project.id));
+ select.disabled=select.options.length<2;
+}
+document.addEventListener('change',e=>{if(e.target.id==='key-scope'){clearKeyReveal();loadContextKeyProjects().catch(err=>feedback(err.message));}});
+window.addEventListener('foundry:account-changed',()=>{resetContextKeyProject();if($('#key-scope'))$('#key-scope').value='read';});
+
 function keyStatus(k){return k.revoked_at?'Revoked':k.expires_at&&Date.parse(k.expires_at)<=Date.now()?'Expired':'Active';}
 async function loadKeys(){const owner=$('#head-agent-owner-id');if(owner)owner.textContent=state.user?.id||'';const x=await request('GET','/api/keys');$('#key-list').innerHTML=x.keys.length?x.keys.map(k=>`<div class="key-item"><span><b>${esc(k.label)}</b><br><small>${esc(k.prefix)}… · ${keyStatus(k)}<br>${esc(k.scopes?.join(', ')||'Legacy unrestricted')} · ${esc(k.expires_at?'Expires '+new Date(k.expires_at).toLocaleString():'No expiry')}</small></span>${k.revoked_at?'':`<button type="button" class="btn btn-outline btn-small danger" data-revoke="${esc(k.id)}">Revoke</button>`}</div>`).join(''):'<div class="empty-state">You have not created an API key.</div>';}
 async function loadBilling(){const x=await request('GET','/api/billing');$('#billing-panel').innerHTML=`<div class="usage-grid"><div class="usage-card"><b>${esc(x.plan.toUpperCase())}</b><small>Current plan</small></div><div class="usage-card"><b>${x.checkout_available?'Ready':'Offline'}</b><small>Checkout status</small></div></div>${x.checkout_available?'<button class="btn btn-primary btn-small" id="upgrade-plan">Open secure checkout</button>':'<p class="hint">Paid checkout is not yet configured. Free building and published endpoints are available without payment.</p>'}`;}
 function showPanel(panel){
- if(panel!=='keys')clearKeyReveal();
+ if(panel!=='keys'){clearKeyReveal();resetContextKeyProject();}else loadContextKeyProjects().catch(err=>feedback(err.message));
  $$('.side-item').forEach(x=>x.classList.toggle('active',x.dataset.panel===panel));$$('.app-panel').forEach(x=>x.classList.add('hidden'));$('#panel-'+panel).classList.remove('hidden');$('#workspace-heading').textContent={servers:'Your MCP servers',keys:'API access',billing:'Billing'}[panel];$('#new-server').classList.toggle('hidden',panel!=='servers');
  if(panel==='keys')loadKeys().catch(e=>feedback(e.message));if(panel==='billing')loadBilling().catch(e=>feedback(e.message));
 }
@@ -306,7 +317,7 @@ document.addEventListener('click',async e=>{
    b.disabled=true;clearKeyReveal();
    const owner=state.user?.id;
    try{
-     const scopes=keyScopes[$('#key-scope').value],expires_in_seconds=Number($('#key-expiry').value);
+     const contextProject=$('#key-context-project');const scopes=$('#key-scope').value==='workspace-context'&&!contextProject.disabled&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(contextProject.value)?['workspace:context:read:'+contextProject.value]:keyScopes[$('#key-scope').value],expires_in_seconds=Number($('#key-expiry').value);
      if(!scopes||!expires_in_seconds)throw Error('Select a valid scope and expiry');
      const x=await request('POST','/api/keys',{label:$('#key-label').value,scopes,expires_in_seconds});
      if(state.user?.id===owner&&state.user&&!$('#panel-keys').classList.contains('hidden')){

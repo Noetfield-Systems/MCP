@@ -1,7 +1,9 @@
-export const AGENT_SCOPES=Object.freeze(['builder:read','builder:write','managed:invoke','judgeme:invoke','google-workspace:read','head-agent:rehearsal']);
+export const AGENT_SCOPES=Object.freeze(['builder:read','builder:write','managed:invoke','judgeme:invoke','google-workspace:read','head-agent:rehearsal','github-app:read','commerce:read']);
 export const writeScope=(serverId,toolName)=>'managed:write:'+serverId+':'+toolName;
 export const explicitScope=(p,s)=>Array.isArray(p?.scopes)&&p.scopes.includes(s);
-export function operationGrant(s){return typeof s==='string'&&/^(?:managed:write:[0-9a-f-]{36}:[a-z][a-z0-9_]{1,59}|studio:server:(?:read|edit|publish|unpublish):[0-9a-f-]{36})$/.test(s);}
+export const workspaceContextScope=projectId=>'workspace:context:read:'+projectId;
+export const workspaceContextProject=scope=>typeof scope==='string'&&/^workspace:context:read:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(scope)?scope.slice('workspace:context:read:'.length):null;
+export function operationGrant(s){return !!workspaceContextProject(s)||typeof s==='string'&&/^(?:managed:write:[0-9a-f-]{36}:[a-z][a-z0-9_]{1,59}|studio:server:(?:read|edit|publish|unpublish):[0-9a-f-]{36})$/.test(s);}
 export function allows(p,s){return !!p&&(p.scopes==null||p.scopes.includes(s));}
 export function keyGrant(body={}){
  const {scopes,expires_in_seconds:seconds}=body;

@@ -1,18 +1,38 @@
 name: Production MCP external acceptance
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - "src/**"
-      - "public/**"
-      - "package.json"
-      - "package-lock.json"
-      - "cloudflare-runtime.mjs"
-      - "scripts/**"
-      - ".github/workflows/live-acceptance.yml"
+    inputs:
+      confirm_existing_production_acceptance:
+        description: "Owner-authorized existing canonical release acceptance; may exercise native test accounts/tools"
+        type: boolean
+        default: false
+      expected_deploy_sha:
+        description: 'Exact already deployed source SHA'
+        type: string
+        default: ''
 jobs:
+  authorized-existing-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify explicit owner request, exact canonical source and existing healthy release before any live test
+        env:
+          FOUNDRY_CONFIRM_EXISTING_ACCEPTANCE: ${{ inputs.confirm_existing_production_acceptance || false }}
+          FOUNDRY_EXPECTED_DEPLOY_SHA: ${{ inputs.expected_deploy_sha || '' }}
+        run: |
+          export FOUNDRY_CURRENT_SOURCE_SHA="$(git log -1 --format=%H -- src public package.json package-lock.json cloudflare-runtime.mjs)"
+          node scripts/authorized-live-acceptance.mjs
   live-mcp:
+    needs: authorized-existing-release
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -97,6 +117,7 @@ jobs:
           exit 1
 
   workspace-oauth:
+    needs: authorized-existing-release
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -118,6 +139,7 @@ jobs:
 
   # Keep this OIDC-authorized acceptance inside the canonical MCP repository: managed-inference verifies the issuer/repository/workflow claims.
   native-workspace:
+    needs: authorized-existing-release
     permissions:
       contents: read
       id-token: write
@@ -147,6 +169,7 @@ jobs:
           retention-days: 30
 
   canonical-runtime:
+    needs: authorized-existing-release
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
