@@ -200,7 +200,7 @@ export function foundryMcp(principal=null,{directoryPlugin=false,githubAppGrantB
       // private owner authority supplies a verified resource-scoped broker.
       if(!directoryPlugin&&commerceRead&&explicitScope(principal,'commerce:read')&&explicitScope(principal,'builder:read')){
         registerTrackedTool('commerce_connector_read',{
-          description:'Read a selected, owner-authorized Shopify catalog/inventory, Amazon seller listing, Google Merchant processed products, Meta ad-account or Page aggregate. Fixed API operations; no ads, spending, checkout, customer updates, arbitrary URL, PII or credentials. A broker grant is required.',
+          description:'Read a selected, owner-authorized Shopify catalog/inventory, Amazon seller listing, eBay selected seller inventory item by exact SKU (operation ebay_inventory_item; resource_id is the broker-verified seller ID and sku is required), Google Merchant processed products, Meta ad-account or Page aggregate. Fixed API operations; no ads, spending, checkout, customer updates, arbitrary URL, PII or credentials. A broker grant is required.',
           inputSchema:z.strictObject({operation:z.enum(commerceReadToolCatalog().map(t=>t.name)),connection_id:z.string().uuid(),resource_id:z.string().min(1).max(160),sku:z.string().max(80).optional(),marketplace_id:z.string().max(30).optional()}),
           annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true}
         },async({operation,...args})=>{

@@ -13,12 +13,15 @@ const listingData={sku:sellerArgs.sku,summaries:[{marketplaceId:sellerArgs.marke
 const adData={data:[{account_id:metaArgs.resource_id,spend:'10.00',impressions:'300',clicks:'20',date_start:'2026-12-20',date_stop:'2026-12-26'}],paging:{next:'not forwarded'}};
 const pageData={data:[{id:metaArgs.resource_id+'/insights/page_media_view/day',name:'page_media_view',period:'day',values:[{value:12,end_time:'2026-12-26T07:00:00Z'}]}]};
 const merchantArgs={connection_id,resource_id:'123456789'};
+const ebayArgs={connection_id,resource_id:'fixture-seller',sku:'SKU-01'};
+const ebayScope='https://api.ebay.com/oauth/api_scope/sell.inventory.readonly';
+const ebayData={sku:'SKU-01',locale:'en_US',condition:'NEW',product:{title:'Fixture item',brand:'FixtureBrand',description:'excluded',imageUrls:['https://excluded.example/x.jpg']},availability:{shipToLocationAvailability:{quantity:3}},packageWeightAndSize:{weight:{value:1}},groupIds:['excluded']};
 const merchantData={products:[{name:'accounts/123456789/products/en~US~SKU-01',offerId:'SKU-01',contentLanguage:'en',feedLabel:'US',archived:false,productAttributes:{title:'Fixture',description:'excluded',link:'https://excluded.example/'},productStatus:{lastUpdateDate:'2026-12-26T00:00:00Z',itemLevelIssues:[{code:'FIXTURE',description:'excluded'}]}}],nextPageToken:'private-page-token'};
-const map={google_merchant_products:[merchantArgs,'google_merchant',['https://www.googleapis.com/auth/content'],merchantData],shopify_catalog:[shopArgs,'shopify',['read_products'],catalogData],shopify_inventory:[shopArgs,'shopify',['read_inventory'],inventoryData],amazon_listing:[sellerArgs,'amazon_sp',['product_listing'],listingData],meta_ad_insights:[metaArgs,'meta_ads',['ads_read'],adData],meta_page_insights:[metaArgs,'meta_pages',['read_insights','pages_read_engagement','pages_show_list'],pageData]};
+const map={ebay_inventory_item:[ebayArgs,'ebay',[ebayScope],ebayData],google_merchant_products:[merchantArgs,'google_merchant',['https://www.googleapis.com/auth/content'],merchantData],shopify_catalog:[shopArgs,'shopify',['read_products'],catalogData],shopify_inventory:[shopArgs,'shopify',['read_inventory'],inventoryData],amazon_listing:[sellerArgs,'amazon_sp',['product_listing'],listingData],meta_ad_insights:[metaArgs,'meta_ads',['ads_read'],adData],meta_page_insights:[metaArgs,'meta_pages',['read_insights','pages_read_engagement','pages_show_list'],pageData]};
 function fixture(op,{grantPatch={},data,principalOverride=principal}={}){
- const [args,provider,permissions,defaultData]=map[op],g={ownerId:principal.id,connectionId:connection_id,provider,resourceId:args.resource_id,permissions,proofRef,revoked:false,consentVerified:true,resourceVerified:true,expiresAt:now()+60000,accessToken:fakeToken,...(provider==='amazon_sp'?{marketplaceId:args.marketplace_id,region:'na'}:{}),...grantPatch};
+ const [args,provider,permissions,defaultData]=map[op],g={ownerId:principal.id,connectionId:connection_id,provider,resourceId:args.resource_id,permissions,proofRef,revoked:false,consentVerified:true,resourceVerified:true,expiresAt:now()+60000,accessToken:fakeToken,...(provider==='amazon_sp'?{marketplaceId:args.marketplace_id,region:'na'}:{}),...(provider==='ebay'?{operation:'ebay_inventory_item',sellerId:args.resource_id,sellerIdentityVerified:true,sku:args.sku,grantId:'42345678-1234-4234-8234-123456789abc',issuedAt:now()-1000}:{}),...grantPatch};
  const calls=[];
- const reader=createCommerceReader({now,resolveReadGrant:async x=>{assert.equal(x.ownerId,principal.id);assert.equal(x.operation,op);return g},request:async p=>{calls.push(p);assert.equal(validCommercePlan(p),true);return data??defaultData}});
+ const reader=createCommerceReader({now,resolveReadGrant:async x=>{assert.equal(x.ownerId,principal.id);assert.equal(x.operation,op);if(op==='ebay_inventory_item'){assert.equal(x.sellerId,ebayArgs.resource_id);assert.equal(x.sku,ebayArgs.sku)}return g},request:async p=>{calls.push(p);assert.equal(validCommercePlan(p),true);return data??defaultData}});
  return {reader,calls,args,g,run:()=>reader.read(principalOverride,op,args)};
 }
 test('Shopify fixed GraphQL query POST is read-only and shop-bound',async()=>{
@@ -55,8 +58,8 @@ test('arbitrary URL/header, GraphQL mutation and cross-resource injection denied
 });
 test('catalog distinguishes implemented source contracts from pending, no generic installer or connected claim',()=>{
  const catalog=commerceProviderCatalog(),tools=commerceReadToolCatalog();
- assert.equal(tools.length,6);assert.equal(new Set(catalog.map(x=>x.id)).size,catalog.length);
- for(const id of ['stripe','woocommerce','ebay','google_ads','tiktok_shop','quickbooks','hubspot','amazon_ads','meta_business']){const p=catalog.find(x=>x.id===id);assert.equal(p.coverage,'catalog_only');assert.equal(p.tools.length,0)}
+ assert.equal(tools.length,7);assert.equal(new Set(catalog.map(x=>x.id)).size,catalog.length);
+ for(const id of ['stripe','woocommerce','google_ads','tiktok_shop','quickbooks','hubspot','amazon_ads','meta_business']){const p=catalog.find(x=>x.id===id);assert.equal(p.coverage,'catalog_only');assert.equal(p.tools.length,0)}
  assert.ok(catalog.every(x=>x.live_verified===false&&x.writes_enabled===false&&x.installable_generic_starter===false));
  const source=readFileSync(new URL('../src/mcp.mjs',import.meta.url),'utf8');assert.match(source,/commerceGrantBroker=null/);assert.match(source,/explicitScope\(principal,'commerce:read'\)/);assert.match(source,/receiptRequired:true/);assert.match(source,/commissioning_catalog:commerceProviderCatalog/);
 });
@@ -73,4 +76,26 @@ test('Merchant rejects cross-account, oversized and malformed response and trans
  const row=merchantData.products[0];for(const data of [{products:[{...row,name:'accounts/999999999/products/en~US~SKU-01'}]},{products:Array(11).fill(row)},{products:null},{unknown:true},{products:[{...row,offerId:''}]},{products:[{...row,offerId:'WRONG'}]},{nextPageToken:1},{error:{message:fakeToken}}])await assert.rejects(fixture('google_merchant_products',{data}).run,/COMMERCE_READ_DENIED/);
  const f=fixture('google_merchant_products'),p=commerceRequestPlan('google_merchant_products',merchantArgs,f.g,now());for(const bad of [{...p,url:p.url+'&pageToken=arbitrary'},{...p,url:p.url.replace('/products?pageSize','/productInputs?pageSize')},{...p,url:p.url.replace('merchantapi.googleapis.com','evil.test')},{...p,method:'POST'},{...p,body:'{}'},{...p,headers:{...p.headers,'X-Arbitrary':'x'}}])assert.equal(validCommercePlan(bad),false);
  const c=commerceProviderCatalog().find(x=>x.id==='google_merchant');assert.equal(c.coverage,'source_read_contract');assert.equal(c.tools.length,1);assert.equal(c.status,'credential_uncommissioned');assert.equal(c.live_verified,false);
+});
+
+test('eBay fixed selected-SKU GET yields minimal metadata only',async()=>{
+ const f=fixture('ebay_inventory_item');const r=await f.run();
+ assert.deepEqual(f.calls[0],{operation:'ebay_inventory_item',url:'https://api.ebay.com/sell/inventory/v1/inventory_item/SKU-01',method:'GET',headers:{Authorization:'Bearer '+fakeToken}});
+ assert.deepEqual(r.result,{sku:'SKU-01',title:'Fixture item',brand:'FixtureBrand',condition:'NEW',locale:'en_US',quantity:3});
+ assert.ok(!JSON.stringify(r).includes('excluded'));assert.ok(!JSON.stringify(r).includes(fakeToken));
+ assert.equal(r.provider,'ebay');assert.equal(r.writes_enabled,false);assert.equal(r.evidence.independent_outcome_verified,false);
+ const c=commerceProviderCatalog().find(x=>x.id==='ebay');assert.equal(c.coverage,'source_read_contract');assert.equal(c.tools.length,1);assert.equal(c.tools[0].name,'ebay_inventory_item');assert.deepEqual(c.tools[0].required_permissions,[ebayScope]);assert.equal(c.status,'credential_uncommissioned');assert.equal(c.live_verified,false);assert.equal(c.writes_enabled,false);
+});
+test('eBay forged/foreign/expired/revoked/overbroad/wrong-SKU grants denied before transport; replay denied',async()=>{
+ for(const grantPatch of [{ownerId:'other'},{connectionId:proofRef},{provider:'shopify'},{resourceId:'other-seller'},{sellerId:'other-seller'},{sellerIdentityVerified:false},{sellerIdentityVerified:undefined},{sku:'OTHER-SKU'},{operation:'ebay_inventory_items'},{consentVerified:false},{resourceVerified:false},{revoked:true},{proofRef:'not-a-uuid'},{expiresAt:now()},{expiresAt:now()+3600001},{issuedAt:now()-3600001},{issuedAt:now()+1000},{grantId:'not-a-uuid'},{permissions:['https://api.ebay.com/oauth/api_scope/sell.inventory']},{permissions:[ebayScope,'https://api.ebay.com/oauth/api_scope/sell.inventory']},{permissions:[]}]){const f=fixture('ebay_inventory_item',{grantPatch});await assert.rejects(f.run,/COMMERCE_READ_DENIED/);assert.equal(f.calls.length,0)}
+ for(const p of [{...principal,scopes:['builder:read']},{...principal,scopes:['commerce:read']}]){const f=fixture('ebay_inventory_item',{principalOverride:p});await assert.rejects(f.run);assert.equal(f.calls.length,0)}
+ const f=fixture('ebay_inventory_item');for(const args of [{...ebayArgs,sku:'../escape'},{...ebayArgs,sku:'x'.repeat(51)},{...ebayArgs,resource_id:'bad seller!'},{...ebayArgs,url:'https://evil.test'},{...ebayArgs,limit:'200'},{connection_id,resource_id:ebayArgs.resource_id}])await assert.rejects(()=>f.reader.read(principal,'ebay_inventory_item',args));assert.equal(f.calls.length,0);
+ const replay=fixture('ebay_inventory_item');await replay.run();await assert.rejects(replay.run,/COMMERCE_READ_DENIED/);assert.equal(replay.calls.length,1);
+});
+test('eBay cross-SKU/malformed responses and transport variants fail closed',async()=>{
+ for(const data of [{...ebayData,sku:'OTHER-SKU'},{errors:[{message:fakeToken}]},{...ebayData,availability:{shipToLocationAvailability:{quantity:-1}}},{...ebayData,availability:{shipToLocationAvailability:{quantity:1.5}}},{...ebayData,condition:'new!'},{...ebayData,locale:'en-US'}])await assert.rejects(fixture('ebay_inventory_item',{data}).run,e=>e.message==='COMMERCE_READ_DENIED'&&!e.message.includes(fakeToken));
+ const f=fixture('ebay_inventory_item'),plan=commerceRequestPlan('ebay_inventory_item',ebayArgs,f.g,now());
+ for(const bad of [{...plan,url:'https://api.ebay.com/sell/inventory/v1/inventory_item'},{...plan,url:plan.url+'?limit=200'},{...plan,url:plan.url.replace('api.ebay.com','api.sandbox.ebay.com')},{...plan,url:plan.url.replace('api.ebay.com','evil.test')},{...plan,method:'PUT'},{...plan,method:'DELETE'},{...plan,body:'{}'},{...plan,headers:{...plan.headers,'X-Arbitrary':'x'}}])assert.equal(validCommercePlan(bad),false);
+ const source=readFileSync(new URL('../src/mcp.mjs',import.meta.url),'utf8');assert.match(source,/ebay_inventory_item/);assert.match(source,/commerceReadToolCatalog\(\)\.map/);
+ const skill=readFileSync(new URL('../distribution/chatgpt/package/skills/foundry-operations/SKILL.md',import.meta.url),'utf8');assert.match(skill,/ebay_inventory_item/);assert.match(skill,/COMMERCE_READ_DENIED/);assert.match(skill,/credential_uncommissioned/);
 });
