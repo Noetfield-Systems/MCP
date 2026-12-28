@@ -1,15 +1,40 @@
 name: Ordinary customer Managed AI and generated workflow
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'scripts/live-customer-workflow.mjs'
-      - '.github/workflows/customer-workflow-qualification.yml'
+    inputs:
+      confirm_existing_production_acceptance:
+        description: "Owner-authorized existing canonical release acceptance; may exercise native test accounts/tools"
+        type: boolean
+        default: false
+      expected_deploy_sha:
+        description: 'Exact already deployed source SHA'
+        type: string
+        default: ''
 permissions:
   contents: read
 jobs:
+  authorized-existing-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify explicit owner request, exact canonical source and existing healthy release before any live test
+        env:
+          FOUNDRY_CONFIRM_EXISTING_ACCEPTANCE: ${{ inputs.confirm_existing_production_acceptance || false }}
+          FOUNDRY_EXPECTED_DEPLOY_SHA: ${{ inputs.expected_deploy_sha || '' }}
+        run: |
+          export FOUNDRY_CURRENT_SOURCE_SHA="$(git log -1 --format=%H -- src public package.json package-lock.json cloudflare-runtime.mjs)"
+          node scripts/authorized-live-acceptance.mjs
   ordinary-customer:
+    needs: authorized-existing-release
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

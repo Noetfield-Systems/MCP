@@ -51,3 +51,6 @@ export function resolveProviderStarter(id,origin,resources){
  });
  return {...p,origin:base,hostname:new URL(base).hostname.toLowerCase(),tools};
 }
+
+// Commissioning metadata is separate from installable generic starters.
+export {commerceProviderCatalog} from './commerce-catalog.mjs';

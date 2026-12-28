@@ -9,9 +9,11 @@ import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {readFileSync,readdirSync} from 'node:fs';
 import {q,initDb,requireAuth,ownedServer,pool} from './db.mjs';
+import {classifyFoundryDatabaseStartup} from './foundry-recovery-evidence.mjs';
+import {createBoundedStartupFailureServer} from './foundry-startup-health.mjs';
 import {token,sha,passwordHash,passwordMatches,validatedTarget,specTools,toolUrl,safeGet,enforceOrigin,throttle,publicFileKind} from './security.mjs';
 import {managedMcp,foundryMcp} from './mcp.mjs';
-import {allows,keyGrant,bearerValue,operationGrant,explicitScope} from './agent-access.mjs';
+import {allows,keyGrant,bearerValue,operationGrant,explicitScope,workspaceContextProject} from './agent-access.mjs';
 import {writeDefinition} from './managed-write.mjs';
 import {commissionFounderOperator} from './commission-founder-operator.mjs';
 import {inboundOAuthRouter,oauthResource,oauthChallenge,workspaceOAuthResource,workspaceOAuthChallenge,foundryOAuthRoute,implicitOpenAIResource} from './inbound-oauth.mjs';
@@ -49,6 +51,7 @@ import {emailIdentityRouter,emailConfig} from './email-identity.mjs';
 import {initManagedInference} from './managed-inference.mjs';
 import {nativeChatRouter,initNativeChat} from './native-chat.mjs';
 import {workspaceAssetsRouter,initWorkspaceAssets} from './workspace-assets.mjs';
+import {workspaceContextGrantOwned} from './workspace-context-read.mjs';
 
 const app=express(),port=Number(process.env.PORT||3000);
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../public');
@@ -637,7 +640,7 @@ app.get('/api/keys',auth,async(req,res)=>{
 });
 app.post('/api/keys',auth,async(req,res)=>{
  let grant;try{grant=keyGrant(req.body||{});}catch(e){return j(res,400,e.message);}
- for(const scope of grant.scopes||[]){if(!operationGrant(scope))continue;const parts=scope.split(':');const sid=parts[0]==='studio'?parts[3]:parts[2];if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(sid)||!await ownedServer(sid,req.user.id))return j(res,403,'OPERATION_GRANT_NOT_OWNED');if(parts[0]==='managed'&&!(await q("SELECT 1 FROM tools WHERE server_id=$1 AND name=$2 AND method IN ('POST','PUT','PATCH','DELETE')",[sid,parts[3]])).rowCount)return j(res,400,'WRITE_OPERATION_NOT_FOUND');}
+ for(const scope of grant.scopes||[]){if(!operationGrant(scope))continue;if(workspaceContextProject(scope)){if(!await workspaceContextGrantOwned(req.user.id,scope,q))return j(res,403,'OPERATION_GRANT_NOT_OWNED');continue;}const parts=scope.split(':');const sid=parts[0]==='studio'?parts[3]:parts[2];if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(sid)||!await ownedServer(sid,req.user.id))return j(res,403,'OPERATION_GRANT_NOT_OWNED');if(parts[0]==='managed'&&!(await q("SELECT 1 FROM tools WHERE server_id=$1 AND name=$2 AND method IN ('POST','PUT','PATCH','DELETE')",[sid,parts[3]])).rowCount)return j(res,400,'WRITE_OPERATION_NOT_FOUND');}
  const secret='fdy_'+token(),prefix=secret.slice(0,12);
  const {rows}=await q("INSERT INTO api_keys(id,owner_id,token_hash,prefix,label,scopes,expires_at) VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $7::integer IS NULL THEN NULL ELSE now()+$7::integer*interval '1 second' END) RETURNING id,prefix,label,created_at,scopes,expires_at",[randomUUID(),req.user.id,sha(secret),prefix,string(req.body?.label,50)||'Developer key',grant.scopes,grant.expiresIn]);
  await recordActivation('api_key_created',req.user.id);
@@ -724,6 +727,8 @@ app.get(['/marketplace','/marketplace.html'],(_req,res)=>{
 });
 app.use(express.static(ROOT,{extensions:['html'],maxAge:'5m',setHeaders(res,file){if(file.endsWith('.html'))res.setHeader('Cache-Control','no-cache');}}));
 app.use((err,req,res,next)=>{console.error('request_error',err?.message);if(res.headersSent)return next(err);return j(res,500,'INTERNAL_ERROR');});
+let startupReady=false;
+try{
 await initDb();
 if(process.env.HEAD_AGENT_OWNER_LOOKUP_GOOGLE_SUBJECT&&!process.env.HEAD_AGENT_OWNER_ID){
   try{const {lookupHeadOwner}=await import('./head-agent-owner-lookup.mjs');const result=await lookupHeadOwner(q,process.env);console.log(JSON.stringify({event:'HEAD_AGENT_OWNER_LOOKUP',...result}));}catch{console.log(JSON.stringify({event:'HEAD_AGENT_OWNER_LOOKUP',status:'LOOKUP_FAILED'}));}
@@ -732,12 +737,21 @@ await initNativeChat();
 await initManagedInference();
 await initWorkspaceAssets();
 await initWorkflows();
-if(!edgeKey)startWorkflowRecovery();
 await initOrganizations();
+if(!edgeKey)startWorkflowRecovery();
+startupReady=true;
+}catch(error){
+ const classified=classifyFoundryDatabaseStartup(error);
+ console.error(JSON.stringify({event:'foundry_startup_failure',...classified}));
+ const signal=await createBoundedStartupFailureServer({error,edgeKey,port:Number(port)}).catch(()=>null);
+ if(signal)await signal.done;
+ await pool.end().catch(()=>{});
+ process.exitCode=1;
+}
 // Prospect research is a commercial convenience, never a blocker for existing
 // customer MCP endpoints, payments, or the public site. Retry seeding after the
 // database/CRM issue is diagnosed; do not pretend the CRM was populated.
-app.listen(port,'0.0.0.0',()=>{
+if(startupReady)app.listen(port,'0.0.0.0',()=>{
   console.log(JSON.stringify({event:'listening',product:'mcp-foundry',port,protocol:'2026-07-28'}));
   if(process.env.FOUNDRY_COMMISSION_F_BOOTSTRAP==='once')void commissionFounderOperator().catch(e=>console.error(JSON.stringify({event:'founder_operator_commission_failed',error:String(e?.message||'UNKNOWN').slice(0,180)})));
   if(process.env.HEAD_AGENT_COMMISSION_RUN_ID)void import('./head-agent-commission.mjs').then(m=>m.commission()).catch(()=>console.log(JSON.stringify({event:'HEAD_AGENT_COMMISSION_FAILED',reason:'COMMISSION_EXCEPTION'})));

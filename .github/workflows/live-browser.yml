@@ -1,20 +1,40 @@
 name: Real Browser Production Acceptance
 on:
-  push:
-    branches: [main]
-    paths:
-      - "src/**"
-      - "public/**"
-      - "scripts/live-browser.mjs"
-      - "scripts/live-plugin-kit.mjs"
-      - "scripts/live-google-workspace.mjs"
-      - "scripts/live-frontier-workspace.mjs"
-      - ".github/workflows/live-browser.yml"
   workflow_dispatch:
+    inputs:
+      confirm_existing_production_acceptance:
+        description: "Owner-authorized existing canonical release acceptance; may exercise native test accounts/tools"
+        type: boolean
+        default: false
+      expected_deploy_sha:
+        description: 'Exact already deployed source SHA'
+        type: string
+        default: ''
 permissions:
   contents: read
 jobs:
+  authorized-existing-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify explicit owner request, exact canonical source and existing healthy release before any live test
+        env:
+          FOUNDRY_CONFIRM_EXISTING_ACCEPTANCE: ${{ inputs.confirm_existing_production_acceptance || false }}
+          FOUNDRY_EXPECTED_DEPLOY_SHA: ${{ inputs.expected_deploy_sha || '' }}
+        run: |
+          export FOUNDRY_CURRENT_SOURCE_SHA="$(git log -1 --format=%H -- src public package.json package-lock.json cloudflare-runtime.mjs)"
+          node scripts/authorized-live-acceptance.mjs
   chromium:
+    needs: authorized-existing-release
     env:
       FOUNDRY_BASE_URL: https://mcp.noetfield.com
     runs-on: ubuntu-latest

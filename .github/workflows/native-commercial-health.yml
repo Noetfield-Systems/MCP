@@ -9,6 +9,15 @@ on:
       - 'tests/native-commercial-routine.test.mjs'
       - '.github/workflows/native-commercial-health.yml'
   workflow_dispatch:
+    inputs:
+      probe_commissioned_release:
+        description: 'Owner-approved read-only probe of an already commissioned existing canonical release (no new wake/provisioning entitlement)'
+        type: boolean
+        default: false
+      expected_release_sha:
+        description: 'Exact existing deployed source SHA; required for hosted observation'
+        type: string
+        default: ''
 permissions:
   contents: read
   issues: write
@@ -31,6 +40,8 @@ jobs:
       - run: node scripts/native-commercial-routine.mjs
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          FOUNDRY_AUTHORIZED_HOSTED_PROBE: ${{ inputs.probe_commissioned_release || false }}
+          FOUNDRY_EXPECTED_RELEASE_SHA: ${{ inputs.expected_release_sha || '' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
