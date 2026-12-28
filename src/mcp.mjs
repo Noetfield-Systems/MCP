@@ -5,6 +5,7 @@ import {toNodeHandler} from '@modelcontextprotocol/node';
 import * as z from 'zod/v4';
 import {evidenceInput,callEvidenceCheck} from './agent-evidence-check.mjs';
 import {q} from './db.mjs';
+import {createGitHubAppReader} from './github-app-read.mjs';
 import {registerPlanningTools} from './planning-tools.mjs';
 import {registerStuckSignalTools} from './stuck-signal-tools.mjs';
 import {registerProviderGateway} from './provider-gateway.mjs';
@@ -36,12 +37,13 @@ export function managedMcp(server,tools,principal){
 }
 // The branded OAuth endpoint is the stable, reviewable Directory contract.
 // Standalone Foundry clients retain their own independent native tool surface.
-export function foundryMcp(principal=null,{directoryPlugin=false}={}){
+export function foundryMcp(principal=null,{directoryPlugin=false,githubAppGrantBroker=null}={}){
+  const githubAppRead=typeof githubAppGrantBroker?.resolveReadGrant==='function'?createGitHubAppReader({resolveReadGrant:githubAppGrantBroker.resolveReadGrant.bind(githubAppGrantBroker),get:safeGet}):null;
   const handler=createMcpHandler(()=>{
     const mcp=new McpServer({name:'MCP Foundry Directory',version:'0.1.0'});
     // Capture authenticated native-client calls at the MCP server boundary. ClientInfo is
     // peer-supplied protocol metadata; OAuth callback binding remains the identity evidence.
-    const registerTrackedTool=(name,config,handler)=>{
+    const registerTrackedTool=(name,config,handler,{receiptRequired=false}={})=>{
       if(!principal)return mcp.registerTool(name,config,handler);
       return mcp.registerTool(name,config,async(args,extra)=>{
         const traceId=randomUUID(),started=Date.now();
@@ -71,6 +73,7 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
           const result=await handler(args,extra);
           const enriched=attachReceipt(result,true);
           const saved=await persist(!result?.isError,digest(JSON.stringify(enriched)));
+          if(!saved&&receiptRequired)return {isError:true,content:[{type:'text',text:'Invocation receipt not persisted; result withheld.'}],structuredContent:{code:'INVOCATION_RECEIPT_NOT_PERSISTED'}};
           return saved?enriched:attachReceipt(result,false);
         }catch(error){
           await persist(false,digest(JSON.stringify({error:true,name:String(error?.name||'Error')})));
@@ -163,6 +166,23 @@ export function foundryMcp(principal=null,{directoryPlugin=false}={}){
         if(!rows.length)throw Error('INVOCATION_RECEIPT_NOT_FOUND_OR_FORBIDDEN');
         return {receipt:rows[0],independent_readback:true};
       }));
+      // Uncommissioned by default. Only a reviewed private owner broker can
+      // inject this read adapter; a legacy unscoped key never receives it.
+      if(!directoryPlugin&&typeof githubAppRead?.read==='function'&&explicitScope(principal,'github-app:read')&&explicitScope(principal,'builder:read')){
+        const base={connection_id:z.string().uuid(),repository_id:z.string().regex(/^[1-9][0-9]{0,18}$/)};
+        for(const [name,operation,description] of [
+          ['github_app_read_repository','repository','Read selected GitHub App repository metadata'],
+          ['github_app_list_branches','branches','Read up to 25 branch references of the selected repository'],
+          ['github_app_list_pull_requests','pull_requests','Read up to 25 pull request metadata records in the selected repository'],
+          ['github_app_get_pull_request','pull_request','Read metadata of one pull request in the selected repository']
+        ]){
+          const inputSchema=z.strictObject(operation==='pull_request'?{...base,number:z.number().int().min(1).max(2147483647)}:base);
+          registerTrackedTool(name,{description:description+'. Requires an owner-authorized, selected-repo, read-only GitHub App installation. No writes or raw credentials.',inputSchema,annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:true}},async args=>{
+            try{return ok(await githubAppRead.read(principal,operation,args));}
+            catch{return {isError:true,content:[{type:'text',text:'GitHub App installation read not authorized or verified.'}],structuredContent:{code:'GITHUB_APP_READ_DENIED'}};}
+          },{receiptRequired:true});
+        }
+      }
       const myServer=async id=>{
         const {rows}=await q('SELECT * FROM servers WHERE id=$1 AND owner_id=$2',[id,principal.id]);
         if(!rows.length)throw Error('Server not found in your workspace');return rows[0];
