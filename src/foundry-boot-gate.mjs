@@ -1,14 +1,15 @@
 // Existing Foundry Durable Object storage only. No provider, new queue or key.
 const KEY='foundry-runtime-boot-gate-v1';
+const terminalStartupStatus=s=>s==='DATABASE_QUOTA_BLOCKED'||s==='DATABASE_AUTH_BLOCKED';
 const LIMIT=3,BACKOFF=[60_000,300_000];
 const validTime=n=>Number.isSafeInteger(n)&&n>=0;
-const empty=()=>({version:1,mode:'ready',attempts:0,recoveryFailures:0,retryAt:null,pendingAt:null,inFlightAt:null,inFlightGeneration:null,generation:0});
+const empty=()=>({version:1,mode:'ready',attempts:0,recoveryFailures:0,retryAt:null,pendingAt:null,inFlightAt:null,inFlightGeneration:null,generation:0,terminalStatus:null});
 export class FoundryUnavailable extends Error{
  constructor(status,retryAfter){super(status);this.status=status;this.retryAfter=retryAfter;}
 }
 export function unavailableResponse(e){
  const known=e instanceof FoundryUnavailable;
- return new Response(known&&e.status==='RECOVERY_HOLD'?'Foundry recovery held pending authorized operator action':'Foundry temporarily unavailable',{status:503,headers:{'Retry-After':String(known?e.retryAfter:60),'Cache-Control':'no-store'}});
+ return new Response(known&&e.status==='RECOVERY_HOLD'?'Foundry recovery held pending authorized operator action':'Foundry temporarily unavailable',{status:503,headers:{'Retry-After':String(known?e.retryAfter:60),'Cache-Control':'no-store','X-Foundry-Availability':known&&e.status==='RECOVERY_HOLD'?'recovery-hold':'degraded'}});
 }
 export class FoundryBootGate{
  constructor(storage,now=()=>Date.now()){this.storage=storage;this.now=now;this.state=null;this.tail=Promise.resolve();}
@@ -27,7 +28,8 @@ export class FoundryBootGate{
       !Number.isInteger(previous.recoveryFailures)||previous.recoveryFailures<0||previous.recoveryFailures>LIMIT||
       !Number.isSafeInteger(previous.generation)||previous.generation<0||
       !(previous.pendingAt===null||validTime(previous.pendingAt))||!(previous.inFlightAt===null||validTime(previous.inFlightAt))||!(previous.inFlightGeneration===null||Number.isSafeInteger(previous.inFlightGeneration))||((previous.inFlightAt===null)!==(previous.inFlightGeneration===null))||!(previous.retryAt===null||validTime(previous.retryAt))||
-      (previous.mode==='backoff'&&!validTime(previous.retryAt)))throw new FoundryUnavailable('RECOVERY_HOLD',900);
+      (previous.mode==='backoff'&&!validTime(previous.retryAt))||
+      (previous.terminalStatus!=null&&(!terminalStartupStatus(previous.terminalStatus)||previous.mode!=='hold')))throw new FoundryUnavailable('RECOVERY_HOLD',900);
    this.state=previous;
   }
   // A prior DO died after recording a startup attempt. Do not immediately
@@ -76,9 +78,9 @@ export class FoundryBootGate{
   return Boolean(startNeeded);
  });}
  bootReady(){return this.serial(async()=>{
-  if(this.state.mode!=='ready'||this.state.attempts!==0||this.state.retryAt!==null)await this.patch({mode:'ready',attempts:0,retryAt:null});
+  if(this.state.mode!=='ready'||this.state.attempts!==0||this.state.retryAt!==null)await this.patch({mode:'ready',attempts:0,retryAt:null,terminalStatus:null});
  });}
- bootFailed(){return this.serial(async()=>{if(this.state.mode!=='booting')await this.patch({attempts:Math.min(LIMIT,this.state.attempts+1)});await this.failBoot();throw this.error();});}
+ bootFailed(status=null){return this.serial(async()=>{if(this.state.mode!=='booting')await this.patch({attempts:Math.min(LIMIT,this.state.attempts+1)});if(terminalStartupStatus(status)){await this.patch({mode:'hold',retryAt:null,terminalStatus:status});await this.arm();throw this.error();}await this.failBoot();throw this.error();});}
  schedule(when){return this.serial(async()=>{
   if(!validTime(when))throw Error('INVALID_WORK_DEADLINE');
   await this.patch({pendingAt:Math.min(this.state.pendingAt??when,when),generation:this.state.generation+1});
@@ -88,7 +90,7 @@ export class FoundryBootGate{
  // Preserve any earlier pending deadline; no direct container start occurs.
  kick(){return this.serial(async()=>{
   const when=this.now()+1000;
-  await this.patch({mode:'ready',attempts:0,recoveryFailures:0,retryAt:null,pendingAt:Math.min(this.state.pendingAt??when,when),generation:this.state.generation+1});
+  await this.patch({mode:'ready',attempts:0,recoveryFailures:0,retryAt:null,terminalStatus:null,pendingAt:Math.min(this.state.pendingAt??when,when),generation:this.state.generation+1});
   await this.arm();
  });}
  beginAlarm(){return this.serial(async()=>{

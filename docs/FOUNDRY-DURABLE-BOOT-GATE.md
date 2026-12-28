@@ -1,9 +1,7 @@
 # Foundry Durable Object boot gate (source review)
 
 Observed current production exit evidence: the existing Foundry process exits
-during PostgreSQL initialization with the account/project quota error. The
-runtime cannot infer that cause from a generic readiness failure and this
-patch never logs provider messages or connection strings. Existing canonical
+during PostgreSQL initialization with the account/project quota error. The runtime cannot infer that cause from a generic readiness failure. A terminal database quota/authentication exception during actual server bootstrap now produces a bounded, existing edge-key-authenticated startup response on the process's existing port; no normal application routes start, no provider message or connection string is logged or returned. The Worker places only this exact private signal into durable terminal hold immediately, before another start. Existing canonical
 Worker and Durable Object only; no new cron, queue, container, account or
 subscription. This is not a database migration or a production activation.
 
@@ -11,7 +9,7 @@ Existing startup behavior repeatedly scheduled recovery every 60 seconds on
 failure and could also attempt a start on each public request. The new gate:
 - persists a bounded pre-wake attempt before any start; concurrent public
   requests use the same existing startup promise;
-- uses 60s then 300s backoff and a terminal hold after three consecutive
+- a genuine quota/auth signal results in one failed wake, immediate persistent hold and advisory public 503; unrecognized/generic failures use 60s then 300s backoff and terminal hold after three consecutive
   failed attempts. Public traffic during hold returns honest 503/no-store,
   with advisory Retry-After (900s on hold, remaining backoff otherwise).
   The hold does not expire by itself. Generic failure stays generic.

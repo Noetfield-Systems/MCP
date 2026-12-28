@@ -1,5 +1,7 @@
 import {DurableObject} from 'cloudflare:workers';
 import {FoundryBootGate,unavailableResponse} from './src/foundry-boot-gate.mjs';
+const terminalStartupStatus=s=>s==='DATABASE_QUOTA_BLOCKED'||s==='DATABASE_AUTH_BLOCKED';
+class TerminalStartupFailure extends Error{constructor(status){super('Terminal startup hold');this.status=status;}}
 const PORT=3000,ORIGIN='https://mcp.noetfield.com';
 const ENV_NAMES=['DATABASE_URL','FOUNDRY_ADMIN_TOKEN','FOUNDRY_AUTH_FROM','FOUNDRY_GITHUB_CLIENT_ID','FOUNDRY_GITHUB_CLIENT_SECRET','GITHUB_OAUTH_CLIENT_ID','GITHUB_OAUTH_CLIENT_SECRET','FOUNDRY_GOOGLE_AGENT_CLIENT_ID','FOUNDRY_GOOGLE_AGENT_CLIENT_SECRET','FOUNDRY_GOOGLE_AUTH_ORIGIN','FOUNDRY_GOOGLE_CLIENT_ID','FOUNDRY_GOOGLE_CLIENT_SECRET','FOUNDRY_MANAGED_OPENROUTER_KEY','FOUNDRY_OAUTH_ENCRYPTION_KEY','FOUNDRY_OUTBOUND_OAUTH_PROVIDERS_JSON','FOUNDRY_RESEND_API_KEY','FOUNDRY_UPSTREAM_ENCRYPTION_KEY','HEAD_AGENT_BRIDGE_KEY','HEAD_AGENT_OWNER_ID','HEAD_AGENT_OWNER_LOOKUP_EMAIL','HEAD_AGENT_OWNER_LOOKUP_GOOGLE_SUBJECT','JUDGEME_CLIENT_ID','JUDGEME_CLIENT_SECRET','STRIPE_WEBHOOK_SECRET','STRIPE_SECRET_KEY','STRIPE_PRICE_ID','OPENAI_APPS_CHALLENGE','FOUNDRY_OPENAI_PLUGIN_REDIRECT_URI','FOUNDRY_MANAGED_DEEPSEEK_KEY','FOUNDRY_MANAGED_CF_TOKEN','FOUNDRY_MANAGED_CF_ACCOUNT_ID','STRIPE_LEAD_STARTER_PRICE_ID','STRIPE_LEAD_PROFESSIONAL_PRICE_ID','STRIPE_LEAD_BUSINESS_PRICE_ID','STRIPE_SALES_STARTER_PRICE_ID','STRIPE_SALES_PROFESSIONAL_PRICE_ID','STRIPE_SALES_BUSINESS_PRICE_ID','STRIPE_COMBINED_PROFESSIONAL_PRICE_ID'];
 export class FoundryRuntime extends DurableObject{
@@ -18,7 +20,14 @@ export class FoundryRuntime extends DurableObject{
    // Cloudflare running is true while starting; false means stopped or failed.
    // Exit early without treating the generic failure as a database diagnosis.
    if(!c.running)throw Error('Container stopped during readiness');
-   try{const r=await c.getTcpPort(PORT).fetch('http://container/healthz',{headers:{'x-foundry-edge-key':this.env.FOUNDRY_EDGE_INTERNAL_KEY},signal:AbortSignal.timeout(2000)});const ok=r.ok;await r.body?.cancel();if(ok)return;}catch{}await scheduler.wait(500);
+   let terminal=null;
+   try{const r=await c.getTcpPort(PORT).fetch('http://container/healthz',{headers:{'x-foundry-edge-key':this.env.FOUNDRY_EDGE_INTERNAL_KEY},signal:AbortSignal.timeout(2000)});
+    const status=r.headers.get('X-Foundry-Startup-Status');
+    if(r.status===503&&r.headers.get('X-Foundry-Startup-Protocol')==='foundry-private-startup-v1'&&terminalStartupStatus(status))terminal=status;
+    const ok=r.ok;await r.body?.cancel();if(ok)return;
+   }catch{}
+   if(terminal)throw new TerminalStartupFailure(terminal);
+   await scheduler.wait(500);
   }
   throw Error('Container unavailable');
  }
@@ -26,7 +35,7 @@ export class FoundryRuntime extends DurableObject{
   this.starting??=(async()=>{
    const allowStart=await this.bootGate.admit(!this.ctx.container.running);
    try{await this.ready(allowStart);await this.bootGate.bootReady();}
-   catch{await this.bootGate.bootFailed();}
+   catch(e){await this.bootGate.bootFailed(e instanceof TerminalStartupFailure?e.status:null);}
   })().finally(()=>this.starting=null);
   await this.starting;
  }

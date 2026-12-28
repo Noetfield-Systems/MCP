@@ -18,7 +18,7 @@ const req=(path='/',method='GET',probe)=>new Request('https://mcp.noetfield.com'
 function container(){
  const c={running:false,starts:0,destroys:0,health:false,forward:0,recoveries:0,recoveryResponse:{running:false},recoveryOK:true,images:{base:'fixture'},start(){this.starts++;this.running=true;},async setInactivityTimeout(){},async destroy(){this.destroys++;this.running=false;},getTcpPort(){return{fetch:async(input)=>{
   const url=typeof input==='string'?input:input.url;
-  if(url.endsWith('/healthz')){if(!c.health)c.running=false;return new Response('',{status:c.health?200:503});}
+  if(url.endsWith('/healthz')){if(c.terminal){c.running=false;return new Response('',{status:503,headers:{'X-Foundry-Startup-Protocol':'foundry-private-startup-v1','X-Foundry-Startup-Status':c.terminal}});}if(!c.health)c.running=false;return new Response('',{status:c.health?200:503});}
   if(url.endsWith('/__edge/recovery')){c.recoveries++;return Response.json(c.recoveryResponse,{status:c.recoveryOK?200:503});}
   c.forward++;return new Response('fixture product');
  }}}};return c;
@@ -96,4 +96,20 @@ test('exact existing Secure Access #302 HTTPS boundary rejects insecure protecte
  assert.equal(calls,1);
  assert.equal((await worker.fetch(new Request('http://mcp.noetfield.com/'),mock)).status,200);
  assert.equal(calls,2);
+});
+
+test('actual private terminal quota signal holds after one wake, preserves pending work and survives restart',async()=>{
+ clock=initial;const s=new Store(),c=container();c.terminal='DATABASE_QUOTA_BLOCKED';let r=runtime(s,c);
+ await r.schedule(clock+10000);const due=s.alarm;
+ const result=await r.fetch(req('/healthz'));assert.equal(result.status,503);assert.equal(result.headers.get('X-Foundry-Availability'),'recovery-hold');
+ assert.equal(s.map.get(KEY).terminalStatus,'DATABASE_QUOTA_BLOCKED');assert.equal(s.map.get(KEY).mode,'hold');
+ assert.equal(s.map.get(KEY).attempts,1);assert.equal(s.map.get(KEY).pendingAt,due);assert.equal(s.alarm,null);assert.equal(c.starts,1);
+ clock+=600000;r=runtime(s,c);assert.equal((await r.fetch(req('/mcp/foundry','POST'))).status,503);assert.equal(c.starts,1);
+ assert.equal(c.forward,0);assert.equal((await r.fetch(req('/__edge/kick','POST'))).status,404);
+ c.terminal=null;c.health=true;assert.equal((await r.fetch(req('/__edge/kick','POST','owner-fixture'))).status,200);
+ assert.equal(s.map.get(KEY).terminalStatus,null);assert.equal(c.starts,1);
+});
+test('unexpected terminal header value cannot bypass generic bounded recovery',async()=>{
+ clock=initial;const s=new Store(),c=container();c.terminal='unrecognized-provider-error';const r=runtime(s,c);
+ assert.equal((await r.fetch(req())).status,503);assert.equal(s.map.get(KEY).mode,'backoff');assert.equal(s.map.get(KEY).terminalStatus,null);assert.equal(c.starts,1);
 });
