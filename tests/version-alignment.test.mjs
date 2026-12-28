@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {MCP_PROTOCOL_VERSION,SERVER_VERSION} from '../src/version.mjs';
+const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
+test('protocol/version aligned across healthz, api/status, server.json, initialize',()=>{
+ const serverJson=JSON.parse(read('../server.json'));
+ const pkg=JSON.parse(read('../package.json'));
+ assert.equal(serverJson.version,SERVER_VERSION);
+ assert.equal(pkg.version,SERVER_VERSION);
+ const server=read('../src/server.mjs');
+ assert.match(server,/app\.get\('\/healthz'[^\n]*protocol:MCP_PROTOCOL_VERSION/);
+ assert.match(server,/app\.get\('\/api\/status'[^\n]*protocol:MCP_PROTOCOL_VERSION/);
+ assert.match(server,/app\.get\('\/healthz'[^\n]*version:SERVER_VERSION/);
+ assert.match(server,/app\.get\('\/api\/status'[^\n]*version:SERVER_VERSION/);
+ assert.doesNotMatch(server,/2026-07-28/);
+ const mcp=read('../src/mcp.mjs');
+ assert.match(mcp,/MCP Foundry Directory',version:SERVER_VERSION/);
+ const operational=JSON.parse(read('../src/plugin-kit/operational.json'));
+ assert.deepEqual(operational.discovery.endpoints[0].protocolVersions,[MCP_PROTOCOL_VERSION]);
+});

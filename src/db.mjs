@@ -1,9 +1,31 @@
-import pg from 'pg';
-const {Pool}=pg;
-export const pool=new Pool({connectionString:process.env.DATABASE_URL, max:10,connectionTimeoutMillis:8000, idleTimeoutMillis:30000});
-export const q=(sql,args=[])=>pool.query(sql,args);
+// Foundry database: Cloudflare Durable Object SQLite (the Worker's own
+// storage), reached through the private /__db/query edge endpoint.
+// Neon/Postgres is not a runtime dependency. FOUNDRY_DB_FILE runs the same
+// translated SQL on a local SQLite file for development and tests.
+import {translate,decodeRow} from './pg-sqlite.mjs';
+let localDb=null;
+async function localQuery(sql,args){
+ if(!localDb){const {DatabaseSync}=await import('node:sqlite');localDb=new DatabaseSync(process.env.FOUNDRY_DB_FILE);}
+ let rows=[],rowCount=0;
+ for(const st of translate(sql,args)){
+  try{
+   const stmt=localDb.prepare(st.sql);
+   if(/^(SELECT|WITH|PRAGMA)/i.test(st.sql.trim())||/RETURNING/i.test(st.sql)){rows=stmt.all(...st.args).map(decodeRow);rowCount=rows.length;}
+   else{const r=stmt.run(...st.args);rowCount=Number(r.changes);rows=[];}
+  }catch(e){if(/duplicate column/i.test(e.message))continue;throw e;}
+ }
+ return{rows,rowCount};
+}
+async function remoteQuery(sql,args){
+ const url=process.env.FOUNDRY_DB_URL||'https://mcp.noetfield.com/__db/query';
+ const r=await fetch(url,{method:'POST',headers:{'content-type':'application/json','x-foundry-edge-key':process.env.FOUNDRY_EDGE_INTERNAL_KEY||''},body:JSON.stringify({sql,args}),signal:AbortSignal.timeout(20000)});
+ if(!r.ok)throw new Error('Foundry DO database unavailable: '+r.status);
+ return r.json();
+}
+export const q=(sql,args=[])=>process.env.FOUNDRY_DB_FILE?localQuery(sql,args):remoteQuery(sql,args);
+export const pool={query:q,async connect(){return{query:q,release(){}};},async end(){}};
 export async function initDb(){
-  if(!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required: persistent state cannot be simulated');
+  // DO SQLite is the persistent store; schema creation is idempotent.
   await q(`CREATE TABLE IF NOT EXISTS accounts (
     id uuid PRIMARY KEY, email text NOT NULL UNIQUE, password_hash text NOT NULL, plan text NOT NULL DEFAULT 'free',
     stripe_customer_id text UNIQUE, created_at timestamptz NOT NULL DEFAULT now()

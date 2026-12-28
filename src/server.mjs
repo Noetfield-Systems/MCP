@@ -52,6 +52,7 @@ import {initManagedInference} from './managed-inference.mjs';
 import {nativeChatRouter,initNativeChat} from './native-chat.mjs';
 import {workspaceAssetsRouter,initWorkspaceAssets} from './workspace-assets.mjs';
 import {workspaceContextGrantOwned} from './workspace-context-read.mjs';
+import {MCP_PROTOCOL_VERSION,SERVER_VERSION} from './version.mjs';
 
 const app=express(),port=Number(process.env.PORT||3000);
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../public');
@@ -110,8 +111,8 @@ app.get('/.well-known/openai-apps-challenge',(req,res)=>{
  if(req.hostname!=='mcp.noetfield.com'||!/^[A-Za-z0-9_-]{20,256}$/.test(token))return res.sendStatus(404);
  return res.set('Cache-Control','no-store').type('text/plain').send(token);
 });
-app.get('/healthz',async(_req,res)=>{try{await q('SELECT 1');res.json({ok:true,product:'MCP Foundry',store:'postgres',protocol:'2026-07-28'});}catch{res.status(503).json({ok:false,error:'DATABASE_UNAVAILABLE'});}});
-app.get('/api/status',(_req,res)=>res.json({product:'MCP Foundry',protocol:'2026-07-28',features:{builder:true,openapi:true,directory:true,managed_mcp:true,billing_configured:!!(stripe&&process.env.STRIPE_PRICE_ID&&process.env.STRIPE_WEBHOOK_SECRET),custom_checkout_available:!!(stripe&&process.env.STRIPE_WEBHOOK_SECRET),agent_subscription_checkout_configured:!!(stripe&&agentCatalog()&&process.env.STRIPE_WEBHOOK_SECRET&&process.env.PUBLIC_URL),published_revisions:true,private_upstream_key_configured:upstreamEncryptionReady()},deployment:{git_sha:process.env.RAILWAY_GIT_COMMIT_SHA||process.env.GIT_COMMIT_SHA||null}}));
+app.get('/healthz',async(_req,res)=>{try{await q('SELECT 1');res.json({ok:true,product:'MCP Foundry',version:SERVER_VERSION,store:'cloudflare-do-sqlite',protocol:MCP_PROTOCOL_VERSION});}catch{res.status(503).json({ok:false,error:'DATABASE_UNAVAILABLE'});}});
+app.get('/api/status',(_req,res)=>res.json({product:'MCP Foundry',version:SERVER_VERSION,protocol:MCP_PROTOCOL_VERSION,features:{builder:true,openapi:true,directory:true,managed_mcp:true,billing_configured:!!(stripe&&process.env.STRIPE_PRICE_ID&&process.env.STRIPE_WEBHOOK_SECRET),custom_checkout_available:!!(stripe&&process.env.STRIPE_WEBHOOK_SECRET),agent_subscription_checkout_configured:!!(stripe&&agentCatalog()&&process.env.STRIPE_WEBHOOK_SECRET&&process.env.PUBLIC_URL),published_revisions:true,private_upstream_key_configured:upstreamEncryptionReady()},deployment:{git_sha:process.env.RAILWAY_GIT_COMMIT_SHA||process.env.GIT_COMMIT_SHA||null}}));
 
 // Mount MCP endpoints BEFORE JSON body parsing. The official SDK owns HTTP content parsing.
 app.all('/mcp/google-workspace',async(req,res,next)=>{try{const p=await readKey(req.get('authorization'),workspaceOAuthResource());if(!p){res.set('WWW-Authenticate',workspaceOAuthChallenge());return j(res,401,'MCP_AUTHORIZATION_REQUIRED')}if(!explicitScope(p,'google-workspace:read')){res.set('WWW-Authenticate',workspaceOAuthChallenge()+', error="insufficient_scope"');return j(res,403,'MCP_INSUFFICIENT_SCOPE')}return googleAgentMcp(p)(req,res,next)}catch(e){next(e)}});
@@ -752,7 +753,7 @@ startupReady=true;
 // customer MCP endpoints, payments, or the public site. Retry seeding after the
 // database/CRM issue is diagnosed; do not pretend the CRM was populated.
 if(startupReady)app.listen(port,'0.0.0.0',()=>{
-  console.log(JSON.stringify({event:'listening',product:'mcp-foundry',port,protocol:'2026-07-28'}));
+  console.log(JSON.stringify({event:'listening',product:'mcp-foundry',port,version:SERVER_VERSION,protocol:MCP_PROTOCOL_VERSION}));
   if(process.env.FOUNDRY_COMMISSION_F_BOOTSTRAP==='once')void commissionFounderOperator().catch(e=>console.error(JSON.stringify({event:'founder_operator_commission_failed',error:String(e?.message||'UNKNOWN').slice(0,180)})));
   if(process.env.HEAD_AGENT_COMMISSION_RUN_ID)void import('./head-agent-commission.mjs').then(m=>m.commission()).catch(()=>console.log(JSON.stringify({event:'HEAD_AGENT_COMMISSION_FAILED',reason:'COMMISSION_EXCEPTION'})));
   if(process.env.HEAD_AGENT_READBACK_MISSION_ID)void import('./head-agent-readback.mjs').then(m=>m.readback()).catch(()=>console.log('HEAD_AGENT_READBACK_FAILED'));

@@ -26,6 +26,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import {allows,builderScope,writeScope,explicitScope} from './agent-access.mjs';
 import {writeAllowed,writeDefinition} from './managed-write.mjs';
 import {verificationLabSnapshot,runVerificationChecks,acceptVerificationBaseline} from './verification-lab.mjs';
+import {SERVER_VERSION} from './version.mjs';
 
 export function managedMcp(server,tools,principal){
   const handler=createMcpHandler(()=>{
@@ -44,7 +45,7 @@ export function foundryMcp(principal=null,{directoryPlugin=false,githubAppGrantB
   const commerceRead=typeof commerceGrantBroker?.resolveReadGrant==='function'?createCommerceReader({resolveReadGrant:commerceGrantBroker.resolveReadGrant.bind(commerceGrantBroker),request:executeCommerceRead}):null;
   const githubAppRead=typeof githubAppGrantBroker?.resolveReadGrant==='function'?createGitHubAppReader({resolveReadGrant:githubAppGrantBroker.resolveReadGrant.bind(githubAppGrantBroker),get:safeGet}):null;
   const handler=createMcpHandler(()=>{
-    const mcp=new McpServer({name:'MCP Foundry Directory',version:'0.1.0'});
+    const mcp=new McpServer({name:'MCP Foundry Directory',version:SERVER_VERSION});
     // Capture authenticated native-client calls at the MCP server boundary. ClientInfo is
     // peer-supplied protocol metadata; OAuth callback binding remains the identity evidence.
     const registerTrackedTool=(name,config,handler,{receiptRequired=false}={})=>{

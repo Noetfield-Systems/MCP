@@ -16,7 +16,7 @@
         "protocol": "mcp",
         "url": "https://mcp-foundry-web-production.up.railway.app/mcp/foundry",
         "protocolVersions": [
-          "2026-07-28"
+          "2025-11-25"
         ],
         "availability": "live",
         "transport": "streamable-http",
