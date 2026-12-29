@@ -6,11 +6,10 @@ const d=JSON.parse(readFileSync(new URL('../src/plugin-kit/capability.json',impo
 test('deployed kit is deterministic, CSP-compatible and exposes the real first operation',()=>{
  const files=compileIntegration(d);
  assert.deepEqual(files,compileIntegration(d));
- assert.ok(files['connect.html'].includes('href="connect.css"'));
+ assert.match(files['connect.html'],/src="connect.js"/);
  assert.ok(files['connect.css']);
  assert.ok(files['connect.html'].includes('href="connect.css"'));
  assert.ok(!files['connect.html'].includes('<style'));
- assert.ok(!files['connect.html'].includes(' style='));
  assert.ok(!files['connect.html'].includes(' style='));
  assert.equal(new URL(d.product.homepage).origin,'https://mcp.noetfield.com');
  for(const url of [d.product.connect,d.product.privacy,d.product.support,d.mcp.url,d.mcp.authentication.issue,d.mcp.authentication.revoke]) assert.equal(new URL(url).origin,new URL(d.product.homepage).origin);
@@ -18,5 +17,5 @@ test('deployed kit is deterministic, CSP-compatible and exposes the real first o
  assert.ok(JSON.parse(files['openapi.json']).paths['/api/agent-commerce']);
  assert.equal(JSON.parse(files['discovery-manifest.json']).mcp.authentication.required_scope,'builder:read');
  const server=readFileSync(new URL('../src/server.mjs',import.meta.url),'utf8');
- assert.match(server,/Object\.hasOwn\(pluginKit,file\)/);
+ assert.match(server,/Object\\.hasOwn\\(pluginKit,file\\)/);
 });
