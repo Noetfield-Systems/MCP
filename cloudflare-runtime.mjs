@@ -1,6 +1,8 @@
 import {DurableObject} from 'cloudflare:workers';
 import {FoundryBootGate,unavailableResponse} from './src/foundry-boot-gate.mjs';
 import {translate,decodeRow} from './src/pg-sqlite.mjs';
+import {admitNativeSchedule,validScheduleAdmission} from './src/native-schedule-sqlite.mjs';
+import registryManifest from './server.json' with {type:'json'};
 const terminalStartupStatus=s=>s==='DATABASE_QUOTA_BLOCKED'||s==='DATABASE_AUTH_BLOCKED';
 class TerminalStartupFailure extends Error{constructor(status){super('Terminal startup hold');this.status=status;}}
 const PORT=3000,ORIGIN='https://mcp.noetfield.com';
@@ -58,7 +60,15 @@ export class FoundryRuntime extends DurableObject{
  }
  async dbQuery(req){
   if(req.method!=='POST'||!this.env.FOUNDRY_EDGE_INTERNAL_KEY||req.headers.get('x-foundry-edge-key')!==this.env.FOUNDRY_EDGE_INTERNAL_KEY)return new Response('Not found',{status:404});
-  const {sql,args=[]}=await req.json();
+  const body=await req.json();
+  if(body?.operation==='native-schedule-admission-v1'){
+   if(Object.keys(body).sort().join(',')!=='args,operation'||!Array.isArray(body.args)||body.args.length!==2||!validScheduleAdmission(...body.args))return Response.json({error:'INVALID_QUERY'},{status:400});
+   try{
+    const admitted=this.ctx.storage.transactionSync(()=>admitNativeSchedule((sql,args)=>this.ctx.storage.sql.exec(sql,...args).toArray(),...body.args));
+    return Response.json({admitted});
+   }catch{return Response.json({error:'DB_ERROR'},{status:500});}
+  }
+  const {sql,args=[]}=body;
   if(typeof sql!=='string'||sql.length>200000||!Array.isArray(args))return Response.json({error:'INVALID_QUERY'},{status:400});
   let rows=[],rowCount=0;
   try{
@@ -73,8 +83,22 @@ export class FoundryRuntime extends DurableObject{
   }catch(e){return Response.json({error:'DB_ERROR',message:String(e.message).slice(0,300)},{status:500});}
   return Response.json({rows,rowCount});
  }
+ async passiveHealth(req){
+  if(!['GET','HEAD'].includes(req.method))return new Response('Not found',{status:404});
+  const held=await this.bootGate.peekUnavailable();if(held)return unavailableResponse(held);
+  // Health is an observation, not a start or alarm reservation. An asleep
+  // container is not healthy, and no readback can claim application readiness.
+  if(!this.ctx.container.running)return Response.json({ok:false,error:'RUNTIME_NOT_RUNNING'},{status:503,headers:{'Cache-Control':'no-store','Retry-After':'30','X-Foundry-Availability':'asleep'}});
+  if(this.starting)return unavailableResponse(null);
+  try{
+   const r=await this.ctx.container.getTcpPort(PORT).fetch('http://container/healthz',{method:req.method,headers:{'x-foundry-edge-key':this.env.FOUNDRY_EDGE_INTERNAL_KEY},signal:AbortSignal.timeout(2000)});
+   if(!r.ok){await r.body?.cancel();return unavailableResponse(null);}
+   const out=new Response(r.body,r);out.headers.set('Cache-Control','no-store');out.headers.delete('X-Foundry-Startup-Protocol');out.headers.delete('X-Foundry-Startup-Status');return out;
+  }catch{return unavailableResponse(null);}
+ }
  async fetch(req){
   const edgePath=new URL(req.url).pathname;
+  if(edgePath==='/healthz')return this.passiveHealth(req);
   if(edgePath==='/__db/query')return this.dbQuery(req);
   if(edgePath==='/__edge/stop'||edgePath==='/__edge/kick'){
    if(req.method!=='POST'||!this.env.FOUNDRY_EDGE_PROBE_KEY||req.headers.get('x-cf349-probe')!==this.env.FOUNDRY_EDGE_PROBE_KEY)return new Response('Not found',{status:404});
@@ -93,7 +117,9 @@ export class FoundryRuntime extends DurableObject{
   f.headers.set('x-forwarded-proto','https');f.headers.set('x-forwarded-for',req.headers.get('cf-connecting-ip')||'127.0.0.1');
   const r=await this.ctx.container.getTcpPort(PORT).fetch(f);
   // Only operations that can create or mutate workflow work need a durable wake.
-  if(req.method!=='GET'&&req.method!=='HEAD'&&new URL(req.url).pathname.startsWith('/api/workflows'))await this.schedule(Date.now()+10000);
+  // Rejected requests, draft editing and discovery must not manufacture a
+  // recovery alarm. Existing accepted run/trigger mutation paths retain it.
+  if(r.ok&&((req.method==='POST'&&/^\\/api\\/workflows\\/(?:hooks\\/[^/]+|runs\\/[^/]+\\/(?:resume|cancel)|[^/]+\\/(?:runs|triggers(?:\\/[^/]+\\/events)?))\\/?$/.test(edgePath))||(req.method==='DELETE'&&/^\\/api\\/workflows\\/[^/]+\\/triggers\\/[^/]+\\/?$/.test(edgePath))))await this.schedule(Date.now()+10000);
   return r;
  }
 }
@@ -104,6 +130,10 @@ export default{async fetch(req,env){
   return new Response('HTTPS required',{status:403,headers:{'Cache-Control':'no-store'}});
  }
  if(!env.FOUNDRY_EDGE_ACTIVE&&!privateProbe&&u.pathname!=='/__db/query')return new Response('Not ready',{status:503});
+ // The exact static registry is an existing public discovery surface. It
+ // needs no Container, owner data or parallel MCP engine.
+ if(['GET','HEAD'].includes(req.method)&&u.pathname==='/server.json')return new Response(req.method==='HEAD'?null:JSON.stringify(registryManifest),{headers:{'Content-Type':'application/json','Cache-Control':'no-cache','X-Foundry-Runtime':'cloudflare'}});
+ if(['GET','HEAD'].includes(req.method)&&u.pathname==='/.well-known/mcp/server.json')return new Response(null,{status:307,headers:{Location:'/server.json','X-Foundry-Runtime':'cloudflare'}});
  if(u.pathname.startsWith('/__edge/')){
   if(!privateProbe||!['/__edge/stop','/__edge/kick'].includes(u.pathname)||req.method!=='POST')return new Response('Not found',{status:404});
  }
