@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {registerHooks} from 'node:module';
+import test from 'node:test';import assert from 'node:assert/strict';import {registerHooks} from 'node:module';import {DatabaseSync} from 'node:sqlite';import {randomUUID} from 'node:crypto';
 registerHooks({resolve(specifier,context,next){if(specifier==='cloudflare:workers')return{url:'data:text/javascript,export class DurableObject{constructor(ctx,env){this.ctx=ctx;this.env=env}}',shortCircuit:true};return next(specifier,context);}});
 const {FoundryRuntime,default:worker}=await import('../cloudflare-runtime.mjs');
 const {FoundryBootGate}=await import('../src/foundry-boot-gate.mjs');
@@ -136,4 +136,35 @@ test('rejected workflow and draft-only mutations do not create recovery alarms; 
  c.forwardStatus=201;assert.equal((await r.fetch(req('/api/workflows','POST'))).status,201);assert.equal(s.alarm,null);
  c.forwardStatus=202;assert.equal((await r.fetch(req('/api/workflows/example/runs','POST'))).status,202);
  assert.equal(s.alarm,clock+10000);
+});
+
+test('private existing DO schedule operation is atomic on real SQLite, rolls back and never wakes Container',async()=>{
+ const db=new DatabaseSync(':memory:');
+ try{
+  const storage=new Store(),c=container();
+  storage.sql={exec(sql,...args){return {toArray:()=>db.prepare(sql).all(...args)}}};
+  storage.transactionSync=fn=>{db.exec('BEGIN IMMEDIATE');try{const result=fn();db.exec('COMMIT');return result;}catch(e){db.exec('ROLLBACK');throw e;}};
+  db.exec(`CREATE TABLE native_workflows(id text PRIMARY KEY,owner_id text,name text,nodes text,version integer);
+  CREATE TABLE native_workflow_triggers(id text PRIMARY KEY,owner_id text,workflow_id text,kind text,enabled integer,next_at text,interval_minutes integer);
+  CREATE TABLE native_workflow_runs(id text PRIMARY KEY,owner_id text,workflow_id text,workflow_version integer,definition text,status text,lease_id text,trigger_id text,trigger_event text,UNIQUE(trigger_id,trigger_event));
+  CREATE UNIQUE INDEX one_running ON native_workflow_runs(owner_id) WHERE status='running';`);
+  const owner=randomUUID(),workflow=randomUUID(),trigger=randomUUID(),run=randomUUID(),lease=randomUUID();
+  db.prepare('INSERT INTO native_workflows VALUES(?,?,?,?,?)').run(workflow,owner,'fixture','[]',1);
+  const due=db.prepare("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 minute') AS due").get().due;
+  db.prepare('INSERT INTO native_workflow_triggers VALUES(?,?,?,?,?,?,?)').run(trigger,owner,workflow,'schedule',1,due,5);
+  const r=runtime(storage,c),body=JSON.stringify({operation:'native-schedule-admission-v1',args:[run,lease]});
+  const call=key=>r.fetch(new Request('https://mcp.noetfield.com/__db/query',{method:'POST',headers:{'content-type':'application/json',...(key?{'x-foundry-edge-key':key}:{})},body}));
+  assert.equal((await call()).status,404);
+  db.exec("CREATE TRIGGER abort_deadline BEFORE UPDATE ON native_workflow_triggers BEGIN SELECT RAISE(ABORT,'fixture rollback'); END;");
+  assert.equal((await call(env.FOUNDRY_EDGE_INTERNAL_KEY)).status,500);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM native_workflow_runs').get().n,0);
+  assert.equal(db.prepare('SELECT next_at FROM native_workflow_triggers').get().next_at,due);
+  db.exec('DROP TRIGGER abort_deadline');
+  const receipt=await (await call(env.FOUNDRY_EDGE_INTERNAL_KEY)).json();assert.equal(receipt.admitted.id,run);
+  assert.equal(receipt.admitted.owner_id,owner);assert.deepEqual(receipt.admitted.definition,{name:'fixture',nodes:[]});
+  assert.ok(db.prepare('SELECT next_at FROM native_workflow_triggers').get().next_at>due);
+  assert.equal((await (await call(env.FOUNDRY_EDGE_INTERNAL_KEY)).json()).admitted,null);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM native_workflow_runs').get().n,1);
+  assert.equal(c.starts,0);assert.equal(storage.alarm,null);
+ }finally{db.close();}
 });
