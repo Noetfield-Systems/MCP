@@ -17,5 +17,5 @@ test('deployed kit is deterministic, CSP-compatible and exposes the real first o
  assert.ok(JSON.parse(files['openapi.json']).paths['/api/agent-commerce']);
  assert.equal(JSON.parse(files['discovery-manifest.json']).mcp.authentication.required_scope,'builder:read');
  const server=readFileSync(new URL('../src/server.mjs',import.meta.url),'utf8');
- assert.match(server,/Object\\.hasOwn\\(pluginKit,file\\)/);
+ assert.ok(server.includes('Object.hasOwn(pluginKit,file)'));
 });
