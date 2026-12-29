@@ -2,13 +2,14 @@ import {DurableObject} from 'cloudflare:workers';
 import {FoundryBootGate,unavailableResponse} from './src/foundry-boot-gate.mjs';
 import {translate,decodeRow} from './src/pg-sqlite.mjs';
 import {admitNativeSchedule,validScheduleAdmission} from './src/native-schedule-sqlite.mjs';
+import {createCommerceAdmission,isCommerceRead,isCommerceRequest,commerceResponse} from './src/commerce-edge.mjs';
 import registryManifest from './server.json' with {type:'json'};
 const terminalStartupStatus=s=>s==='DATABASE_QUOTA_BLOCKED'||s==='DATABASE_AUTH_BLOCKED';
 class TerminalStartupFailure extends Error{constructor(status){super('Terminal startup hold');this.status=status;}}
 const PORT=3000,ORIGIN='https://mcp.noetfield.com';
 const ENV_NAMES=['FOUNDRY_ADMIN_TOKEN','FOUNDRY_AUTH_FROM','FOUNDRY_GITHUB_CLIENT_ID','FOUNDRY_GITHUB_CLIENT_SECRET','GITHUB_OAUTH_CLIENT_ID','GITHUB_OAUTH_CLIENT_SECRET','FOUNDRY_GOOGLE_AGENT_CLIENT_ID','FOUNDRY_GOOGLE_AGENT_CLIENT_SECRET','FOUNDRY_GOOGLE_AUTH_ORIGIN','FOUNDRY_GOOGLE_CLIENT_ID','FOUNDRY_GOOGLE_CLIENT_SECRET','FOUNDRY_MANAGED_OPENROUTER_KEY','FOUNDRY_OAUTH_ENCRYPTION_KEY','FOUNDRY_OUTBOUND_OAUTH_PROVIDERS_JSON','FOUNDRY_RESEND_API_KEY','FOUNDRY_UPSTREAM_ENCRYPTION_KEY','HEAD_AGENT_BRIDGE_KEY','HEAD_AGENT_OWNER_ID','HEAD_AGENT_OWNER_LOOKUP_EMAIL','HEAD_AGENT_OWNER_LOOKUP_GOOGLE_SUBJECT','JUDGEME_CLIENT_ID','JUDGEME_CLIENT_SECRET','STRIPE_WEBHOOK_SECRET','STRIPE_SECRET_KEY','STRIPE_PRICE_ID','OPENAI_APPS_CHALLENGE','FOUNDRY_OPENAI_PLUGIN_REDIRECT_URI','FOUNDRY_MANAGED_DEEPSEEK_KEY','FOUNDRY_MANAGED_CF_TOKEN','FOUNDRY_MANAGED_CF_ACCOUNT_ID','STRIPE_LEAD_STARTER_PRICE_ID','STRIPE_LEAD_PROFESSIONAL_PRICE_ID','STRIPE_LEAD_BUSINESS_PRICE_ID','STRIPE_SALES_STARTER_PRICE_ID','STRIPE_SALES_PROFESSIONAL_PRICE_ID','STRIPE_SALES_BUSINESS_PRICE_ID','STRIPE_COMBINED_PROFESSIONAL_PRICE_ID'];
 export class FoundryRuntime extends DurableObject{
- constructor(ctx,env){super(ctx,env);this.starting=null;this.alarmRunning=false;this.bootGate=new FoundryBootGate(ctx.storage);if(ctx.container.running)void ctx.blockConcurrencyWhile(()=>ctx.container.setInactivityTimeout(150000));}
+ constructor(ctx,env){super(ctx,env);this.starting=null;this.alarmRunning=false;this.bootGate=new FoundryBootGate(ctx.storage);this.commerceAdmission=createCommerceAdmission();/* Only actual Container work in ready() resets inactivity. */}
  async ready(allowStart){
   const c=this.ctx.container;
   if(!c.running){
@@ -88,7 +89,7 @@ export class FoundryRuntime extends DurableObject{
   const held=await this.bootGate.peekUnavailable();if(held)return unavailableResponse(held);
   // Health is an observation, not a start or alarm reservation. An asleep
   // container is not healthy, and no readback can claim application readiness.
-  if(!this.ctx.container.running)return Response.json({ok:false,error:'RUNTIME_NOT_RUNNING'},{status:503,headers:{'Cache-Control':'no-store','Retry-After':'30','X-Foundry-Availability':'asleep'}});
+  if(!this.ctx.container?.running)return Response.json({ok:false,error:'RUNTIME_NOT_RUNNING'},{status:503,headers:{'Cache-Control':'no-store','Retry-After':'30','X-Foundry-Availability':'asleep'}});
   if(this.starting)return unavailableResponse(null);
   try{
    const r=await this.ctx.container.getTcpPort(PORT).fetch('http://container/healthz',{method:req.method,headers:{'x-foundry-edge-key':this.env.FOUNDRY_EDGE_INTERNAL_KEY},signal:AbortSignal.timeout(2000)});
@@ -98,6 +99,13 @@ export class FoundryRuntime extends DurableObject{
  }
  async fetch(req){
   const edgePath=new URL(req.url).pathname;
+  // These exact public reads never touch the Container or boot/schedule state.
+  // The recommendation POST uses the same finite admission bucket before
+  // falling through to its existing authenticated/validated HTTP application.
+  if(isCommerceRequest(req.method,edgePath)){
+   const decision=this.commerceAdmission(req.headers.get('cf-connecting-ip')||'127.0.0.1');
+   if(!decision.allowed||isCommerceRead(req.method,edgePath))return commerceResponse(req.method,decision);
+  }
   if(edgePath==='/healthz')return this.passiveHealth(req);
   if(edgePath==='/__db/query')return this.dbQuery(req);
   if(edgePath==='/__edge/stop'||edgePath==='/__edge/kick'){
