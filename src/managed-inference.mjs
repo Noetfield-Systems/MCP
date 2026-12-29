@@ -87,7 +87,13 @@ function quotaPolicy(lane,fabric){
 // Read-only advisory snapshot; admission remains atomic in reserveManagedTurn.
 export async function managedQuota(owner,query=q,lane='customer',fabric=false,now=Date.now()){
  const {table,globalLimit,ownerLimit}=quotaPolicy(lane,fabric);
- const {rows}=await query(`SELECT COALESCE(turns,0)::int AS turns, COALESCE((owners->>$1::text)::integer,0) AS owner_turns, ((date_trunc('day',now() AT TIME ZONE 'UTC')+interval '1 day') AT TIME ZONE 'UTC') AS resets_at FROM (SELECT 1) AS anchor LEFT JOIN ${table} ON day=(now() AT TIME ZONE 'UTC')::date`,[owner]);
+ // The current authoritative store is DO SQLite; never strip ::date into
+ // a timestamp key. Include any legacy timestamp-keyed rows for today's UTC
+ // budget without deleting or rewriting their historical evidence.
+ const {rows}=await query(`SELECT COALESCE(SUM(turns),0) AS turns,
+ COALESCE(SUM(CAST(json_extract(owners,'$.'||$1) AS INTEGER)),0) AS owner_turns,
+ strftime('%Y-%m-%dT%H:%M:%fZ','now','start of day','+1 day') AS resets_at
+ FROM ${table} WHERE substr(day,1,10)=date('now')`,[owner]);
  const row=rows[0];if(!row)throw Error('MANAGED_QUOTA_UNAVAILABLE');
  const accountRemaining=Math.max(0,ownerLimit-row.owner_turns),poolRemaining=Math.max(0,globalLimit-row.turns);
  const reset=new Date(row.resets_at);
@@ -100,10 +106,19 @@ export async function managedLimitResponse(res,owner,lane='customer',fabric=fals
 }
 export async function reserveManagedTurn(owner,query=q,lane='customer',fabric=false){
  const {table,globalLimit,ownerLimit}=quotaPolicy(lane,fabric);
- const result=await query(`INSERT INTO ${table}(day,turns,owners) VALUES ((now() AT TIME ZONE 'UTC')::date,1,jsonb_build_object($1::text,1))
+ // One SQLite statement: count all same-day reservations (including old
+ // timestamp-keyed rows), then atomically insert/update the canonical UTC
+ // day. No separate read/check race, no new quota table, no reset on rollout.
+ const result=await query(`WITH daily AS (
+ SELECT COALESCE(SUM(turns),0) AS turns,
+ COALESCE(SUM(CAST(json_extract(owners,'$.'||$1) AS INTEGER)),0) AS owner_turns
+ FROM ${table} WHERE substr(day,1,10)=date('now')
+ )
+ INSERT INTO ${table}(day,turns,owners)
+ SELECT date('now'),1,json_object($1,1) FROM daily
+ WHERE daily.turns<$2 AND daily.owner_turns<$3
  ON CONFLICT(day) DO UPDATE SET turns=${table}.turns+1,
- owners=jsonb_set(${table}.owners,ARRAY[$1::text],to_jsonb(COALESCE((${table}.owners->>$1::text)::integer,0)+1),true)
- WHERE ${table}.turns<$2 AND COALESCE((${table}.owners->>$1::text)::integer,0)<$3
+ owners=json_set(${table}.owners,'$.'||$1,COALESCE(CAST(json_extract(${table}.owners,'$.'||$1) AS INTEGER),0)+1)
  RETURNING turns`,[owner,globalLimit,ownerLimit]);
  if(!result.rowCount)throw Error('MANAGED_DAILY_LIMIT');
 }
