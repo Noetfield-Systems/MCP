@@ -158,3 +158,39 @@ jobs:
         run: npm install --prefix "$RUNNER_TEMP/foundry-workerd" --no-save --no-package-lock --no-audit --no-fund wrangler@4.171.0
       - name: Existing Worker and SQLite DO without any Container binding
         run: FOUNDRY_WORKERD_ROOT="$RUNNER_TEMP/foundry-workerd" node scripts/isolated-commerce-workerd.mjs
+
+  edge-old-image-compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 1545ea0bbe1ff30ee6b1d5322889a933e872c612
+          path: .fixture-old
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build exact old deployed source (local disposable, no hosted image mutation)
+        run: test "$(git -C .fixture-old rev-parse HEAD)" = 1545ea0bbe1ff30ee6b1d5322889a933e872c612 && docker build --tag foundry-local-old:ci .fixture-old
+      - name: Qualify new edge and old image on network-none local fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          name=foundry-old-edge-fixture-ci
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "$name" --network none --cap-drop ALL --security-opt no-new-privileges \
+            --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 --memory 768m --cpus 2 --pids-limit 128 \
+            -e FOUNDRY_DB_FILE=/tmp/foundry-old-ci.sqlite -e FOUNDRY_DB_MODE=do-sqlite \
+            -e PORT=3000 -e PUBLIC_URL=https://mcp.noetfield.com \
+            -e FOUNDRY_EDGE_INTERNAL_KEY=fixture-only-private-old-edge-00000000000000000 \
+            -e GIT_COMMIT_SHA=1545ea0bbe1ff30ee6b1d5322889a933e872c612 foundry-local-old:ci
+          if ! FOUNDRY_OLD_SOURCE=".fixture-old" FOUNDRY_OLD_CONTAINER="$name" node scripts/isolated-edge-old-image.mjs; then
+            docker logs --tail 30 "$name"
+            exit 1
+          fi
