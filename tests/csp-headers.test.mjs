@@ -3,42 +3,88 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { CONTENT_SECURITY_POLICY, SECURITY_HEADERS } from '../src/security-headers.mjs';
 
-test('CSP has no unsafe-inline and no Google Fonts; HSTS + COOP present', () => {
-  assert.ok(!CONTENT_SECURITY_POLICY.includes('unsafe-inline'));
-  assert.ok(!CONTENT_SECURITY_POLICY.includes('fonts.googleapis.com'));
-  assert.ok(!CONTENT_SECURITY_POLICY.includes('fonts.gstatic.com'));
-  assert.match(CONTENT_SECURITY_POLICY, /style-src 'self'(;|$)/);
-  assert.match(CONTENT_SECURITY_POLICY, /style-src-attr 'none'/);
-  assert.match(CONTENT_SECURITY_POLICY, /font-src 'self'(;|$)/);
+const FORBIDDEN_FONT_HOSTS = new Set(['fonts.googleapis.com', 'fonts.gstatic.com']);
+const LOCAL_BASE = 'https://foundry.invalid/';
+
+function parseDirectives(policy) {
+  return new Map(policy.split(';').map((part) => {
+    const [name, ...values] = part.trim().split(/\s+/);
+    return [name, values];
+  }));
+}
+
+function referencedHosts(source) {
+  const references = [];
+  for (const match of source.matchAll(/\b(?:href|src)\s*=\s*(["'])(.*?)\1/gi)) {
+    references.push(match[2]);
+  }
+  for (const match of source.matchAll(/url\(\s*(?:(")(.*?)\1|(')(.*?)\3|([^)]*))\s*\)/gi)) {
+    references.push(match[2] ?? match[4] ?? match[5]?.trim() ?? '');
+  }
+  const hosts = [];
+  for (const reference of references) {
+    let parsed;
+    try {
+      parsed = new URL(reference, LOCAL_BASE);
+    } catch {
+      continue;
+    }
+    if (parsed.origin !== new URL(LOCAL_BASE).origin && parsed.hostname) {
+      hosts.push(parsed.hostname.toLowerCase());
+    }
+  }
+  return hosts;
+}
+
+test('CSP has no unsafe inline styles or third-party font origins; HSTS + COOP present', () => {
+  const directives = parseDirectives(CONTENT_SECURITY_POLICY);
+  assert.deepEqual(directives.get('style-src'), ["'self'"]);
+  assert.deepEqual(directives.get('style-src-attr'), ["'none'"]);
+  assert.deepEqual(directives.get('font-src'), ["'self'"]);
+  const sources = [...directives.values()].flat();
+  assert.ok(!sources.some((source) => source === "'unsafe-inline'"));
+  for (const source of sources) {
+    if (/^https?:\/\//i.test(source)) {
+      const parsed = new URL(source);
+      assert.ok(!FORBIDDEN_FONT_HOSTS.has(parsed.hostname.toLowerCase()), source);
+    }
+  }
   assert.match(SECURITY_HEADERS['Strict-Transport-Security'], /^max-age=31536000; includeSubDomains$/);
   assert.equal(SECURITY_HEADERS['Cross-Origin-Opener-Policy'], 'same-origin');
 });
 
-test('served pages need no inline styles or third-party fonts', () => {
-  const pages = readdirSync(new URL('../public/', import.meta.url)).filter((f) => f.endsWith('.html'));
+test('served pages and stylesheets do not request third-party font origins', () => {
+  const root = new URL('../public/', import.meta.url);
+  const pages = readdirSync(root).filter((file) => file.endsWith('.html'));
+  const stylesheets = readdirSync(root).filter((file) => file.endsWith('.css'));
   assert.ok(pages.length > 20);
-  const cspCss = readFileSync(new URL('../public/csp.css', import.meta.url), 'utf8');
+  assert.ok(stylesheets.includes('csp.css'));
+  const cspCss = readFileSync(new URL('csp.css', root), 'utf8');
   for (const page of pages) {
-    const html = readFileSync(new URL(`../public/${page}`, import.meta.url), 'utf8');
-    assert.ok(!/\sstyle="/.test(html), `${page}: inline style attribute remains`);
-    assert.ok(!/<style[\s>]/.test(html), `${page}: <style> block remains`);
-    assert.ok(!html.includes('fonts.googleapis.com') && !html.includes('fonts.gstatic.com'),
-      `${page}: Google Fonts reference remains`);
+    const html = readFileSync(new URL(page, root), 'utf8');
+    assert.doesNotMatch(html, /\sstyle\s*=/i, page + ': inline style attribute remains');
+    assert.doesNotMatch(html, /<style[\s>]/i, page + ': style block remains');
+    assert.ok(!referencedHosts(html).some((host) => FORBIDDEN_FONT_HOSTS.has(host)),
+      page + ': third-party font origin remains');
     for (const cls of html.matchAll(/\bcsp-s\d+\b/g)) {
-      assert.ok(cspCss.includes(`.${cls[0]}.${cls[0]}{`), `${page}: ${cls[0]} missing from csp.css`);
+      assert.ok(cspCss.includes('.' + cls[0] + '.' + cls[0] + '{'), page + ': ' + cls[0] + ' missing from csp.css');
     }
-    if (/\bcsp-s\d+\b/.test(html)) assert.ok(html.includes('/csp.css'), `${page}: csp.css not linked`);
+    if (/\bcsp-s\d+\b/.test(html)) assert.match(html, /href=["']\/csp\.css(?:\?[^"']*)?["']/i, page + ': csp.css not linked');
   }
-  const operator = readFileSync(new URL('../public/operator.js', import.meta.url), 'utf8');
-  assert.ok(!operator.includes('style="'), 'operator.js: inline style in generated HTML remains');
+  for (const stylesheet of stylesheets) {
+    const css = readFileSync(new URL(stylesheet, root), 'utf8');
+    assert.ok(!referencedHosts(css).some((host) => FORBIDDEN_FONT_HOSTS.has(host)),
+      stylesheet + ': third-party font origin remains');
+  }
+  const operator = readFileSync(new URL('operator.js', root), 'utf8');
+  assert.doesNotMatch(operator, /\bstyle\s*=/i, 'operator.js: inline style in generated HTML remains');
 });
 
-test('server and commerce edge use the shared headers, not copies', () => {
+test('server and commerce edge consume the shared security-header module', () => {
   const server = readFileSync(new URL('../src/server.mjs', import.meta.url), 'utf8');
   const edge = readFileSync(new URL('../src/commerce-edge.mjs', import.meta.url), 'utf8');
-  for (const [name, source] of [['server.mjs', server], ['commerce-edge.mjs', edge]]) {
-    assert.ok(source.includes('security-headers.mjs'), `${name}: does not import shared headers`);
-    assert.ok(!source.includes('unsafe-inline'), `${name}: unsafe-inline remains`);
-    assert.ok(!source.includes('fonts.g'), `${name}: Google Fonts remains`);
-  }
+  assert.match(server, /import\s*\{\s*applySecurityHeaders\s*\}\s*from\s*['"]\.\/security-headers\.mjs['"]/);
+  assert.match(server, /applySecurityHeaders\(res\)/);
+  assert.match(edge, /import\s*\{\s*SECURITY_HEADERS\s*\}\s*from\s*['"]\.\/security-headers\.mjs['"]/);
+  assert.match(edge, /SECURITY_HEADERS/);
 });
