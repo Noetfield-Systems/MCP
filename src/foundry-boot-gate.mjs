@@ -48,6 +48,15 @@ export class FoundryBootGate{
   if(this.state.mode==='booting')await this.failBoot();
   else if(previous?.inFlightAt!==null&&previous?.inFlightAt!==undefined)await this.arm();
  }
+ // A passive health observation neither initializes state nor grants a wake.
+ async peekUnavailable(){
+  const s=await this.storage.get(KEY);
+  if(s===undefined)return null;
+  if(s?.version!==1||!['ready','booting','backoff','hold'].includes(s.mode)||s.mode==='hold')return new FoundryUnavailable('RECOVERY_HOLD',900);
+  if(s.mode==='booting')return new FoundryUnavailable('RECOVERY_BACKOFF',1);
+  if(s.mode==='backoff'&&(!validTime(s.retryAt)||s.retryAt>this.now()))return new FoundryUnavailable('RECOVERY_BACKOFF',validTime(s.retryAt)?Math.max(1,Math.ceil((s.retryAt-this.now())/1000)):60);
+  return null;
+ }
  async persist(next){await this.storage.put(KEY,next);this.state=next;}
  async patch(updates){await this.persist({...this.state,...updates});}
  async arm(){
