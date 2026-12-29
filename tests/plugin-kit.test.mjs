@@ -7,6 +7,10 @@ test('deployed kit is deterministic, CSP-compatible and exposes the real first o
  const files=compileIntegration(d);
  assert.deepEqual(files,compileIntegration(d));
  assert.match(files['connect.html'],/src="connect.js"/);
+ assert.ok(files['connect.css']);
+ assert.match(files['connect.html'],/href="connect\\.css"/);
+ assert.doesNotMatch(files['connect.html'],/<style[\\s>]/i);
+ assert.doesNotMatch(files['connect.html'],/\\sstyle\\s*=/i);
  assert.doesNotMatch(files['connect.html'],/<script>/);
  assert.equal(new URL(d.product.homepage).origin,'https://mcp.noetfield.com');
  for(const url of [d.product.connect,d.product.privacy,d.product.support,d.mcp.url,d.mcp.authentication.issue,d.mcp.authentication.revoke]) assert.equal(new URL(url).origin,new URL(d.product.homepage).origin);
