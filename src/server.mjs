@@ -1,4 +1,5 @@
 import express from 'express';
+import {applySecurityHeaders} from './security-headers.mjs';
 import {organizationRouter,initOrganizations} from './organizations.mjs';
 import {workflowRouter,initWorkflows,startWorkflowRecovery,recoverExpiredWorkflow} from './native-workflows.mjs';
 import Stripe from 'stripe';
@@ -77,7 +78,7 @@ if(edgeKey){
   }catch{res.status(503).json({error:'RECOVERY_UNAVAILABLE'});}
  });
 }
-app.use((req,res,next)=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('X-Frame-Options','DENY');res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'");next();});
+app.use((req,res,next)=>{applySecurityHeaders(res);next();});
 // Match actual static files and Express HTML aliases, not arbitrary URL suffixes.
 const publicFiles=new Map();
 function indexPublicFiles(dir,prefix=''){

@@ -1,4 +1,5 @@
 import {commercialOffers} from './agent-commerce.mjs';
+import {SECURITY_HEADERS} from './security-headers.mjs';
 // Exact published discovery and recommendation share one per-IP budget.
 // Ephemeral fixed-window state, like the existing Express throttle; no D1,
 // KV, SQLite writes, timer, alarm or persistent resource.
@@ -17,10 +18,7 @@ export function createCommerceAdmission(now=Date.now){
 const securityHeaders={
  'Content-Type':'application/json; charset=utf-8',
  'Cache-Control':'no-store',
- 'X-Content-Type-Options':'nosniff',
- 'Referrer-Policy':'strict-origin-when-cross-origin',
- 'X-Frame-Options':'DENY',
- 'Content-Security-Policy':"default-src 'self'; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'"
+ ...SECURITY_HEADERS
 };
 const catalog=JSON.stringify(commercialOffers());
 export function commerceResponse(method,decision){

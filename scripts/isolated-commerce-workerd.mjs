@@ -20,7 +20,9 @@ try{
  const get=await call('/api/agent-commerce');assert.equal(get.status,200);assert.deepEqual(await get.json(),commercialOffers());
  assert.equal(get.headers.get('Content-Type'),'application/json; charset=utf-8');assert.equal(get.headers.get('Cache-Control'),'no-store');
  assert.equal(get.headers.get('X-Content-Type-Options'),'nosniff');assert.equal(get.headers.get('Referrer-Policy'),'strict-origin-when-cross-origin');assert.equal(get.headers.get('X-Frame-Options'),'DENY');
- assert.equal(get.headers.get('Content-Security-Policy'),"default-src 'self'; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'");
+ assert.equal(get.headers.get('Content-Security-Policy'),"default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'none'; font-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'");
+assert.equal(get.headers.get('Strict-Transport-Security'),'max-age=31536000; includeSubDomains');
+assert.equal(get.headers.get('Cross-Origin-Opener-Policy'),'same-origin');
  assert.equal(get.headers.get('X-Foundry-Runtime'),'cloudflare');
  const head=await call('/api/agent-commerce','HEAD');assert.equal(head.status,200);assert.equal(await head.text(),'');
  // The DO-to-Worker streamed GET may use chunked transport; HEAD must retain the catalog byte count.
