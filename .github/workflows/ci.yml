@@ -49,3 +49,95 @@ jobs:
           } finally {await client.end()}
           JS
 
+
+  container-sqlite-boot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build existing production image
+        run: docker build --tag foundry-local-boot:ci .
+      - name: Actual isolated SQLite boot, status, MCP registry and owner receipt
+        shell: bash
+        run: |
+          set -euo pipefail
+          name=foundry-local-boot-ci
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "$name" --network none --cap-drop ALL --security-opt no-new-privileges \
+            --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 --memory 768m --cpus 2 --pids-limit 128 \
+            -e FOUNDRY_DB_FILE=/tmp/foundry-ci.sqlite -e FOUNDRY_DB_MODE=do-sqlite \
+            -e PORT=3000 -e PUBLIC_URL=https://mcp.noetfield.com \
+            -e FOUNDRY_EDGE_INTERNAL_KEY=fixture-only-private-local-edge-00000000000000 \
+            foundry-local-boot:ci
+          if ! docker exec -i "$name" node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          import {createHash,randomUUID} from 'node:crypto';
+          import {DatabaseSync} from 'node:sqlite';
+          import {Client,StreamableHTTPClientTransport} from '@modelcontextprotocol/client';
+          const url='http://127.0.0.1:3000',headers={'x-foundry-edge-key':process.env.FOUNDRY_EDGE_INTERNAL_KEY};
+          let healthy=false;
+          for(let i=0;i<60;i++){
+            try{
+              const r=await fetch(url+'/healthz',{headers,signal:AbortSignal.timeout(1000)});
+              if(r.ok){const x=await r.json();assert.equal(x.ok,true);healthy=true;break;}
+              await r.body?.cancel();
+            }catch{}
+            await new Promise(r=>setTimeout(r,500));
+          }
+          assert.ok(healthy,'actual existing image never became ready');
+          assert.equal((await fetch(url+'/healthz')).status,404);
+          const status=await (await fetch(url+'/api/status',{headers})).json();
+          assert.equal(status.product,'MCP Foundry');assert.equal(status.features.billing_configured,false);
+          assert.deepEqual(await (await fetch(url+'/server.json',{headers})).json(),JSON.parse(readFileSync('/app/server.json','utf8')));
+          // Real local MCP protocol, never the production canonical URL.
+          const connect=async(extra={})=>{
+            const client=new Client({name:'isolated-foundry-sqlite-fixture',version:'1.0.0'},{versionNegotiation:{mode:'auto'}});
+            await client.connect(new StreamableHTTPClientTransport(new URL(url+'/mcp/foundry'),{requestInit:{headers:{...headers,...extra}}}));
+            return client;
+          };
+          const anon=await connect();
+          let publicCount;
+          try{
+            const listing=await anon.listTools();publicCount=listing.tools.length;
+            assert.ok(listing.tools.some(t=>t.name==='search_servers'));
+            assert.ok(!listing.tools.some(t=>t.name==='get_authenticated_identity'));
+            const result=await anon.callTool({name:'search_servers',arguments:{query:'isolated-local-nonexistent-fixture'}});
+            assert.equal(Boolean(result.isError),false);
+          }finally{await anon.close();}
+          // Synthetic user exists only in disposable local DB; no email, external
+          // credentials, upstream tool, model, customer or payment action.
+          const db=new DatabaseSync(process.env.FOUNDRY_DB_FILE);
+          db.exec('PRAGMA busy_timeout=5000');
+          const owner=randomUUID(),keyId=randomUUID(),token='fdy_'+randomUUID().replaceAll('-','');
+          db.prepare('INSERT INTO accounts(id,email,password_hash) VALUES(?,?,?)').run(owner,'ci-'+owner+'@foundry.invalid','fixture-only-not-a-login');
+          db.prepare('INSERT INTO api_keys(id,owner_id,token_hash,prefix,label,scopes) VALUES(?,?,?,?,?,?)')
+            .run(keyId,owner,createHash('sha256').update(token).digest('hex'),token.slice(0,8),'local fixture',JSON.stringify(['directory:read']));
+          const authenticated=await connect({Authorization:'Bearer '+token});
+          let scopedCount;
+          try{
+            const listing=await authenticated.listTools();scopedCount=listing.tools.length;
+            assert.ok(listing.tools.some(t=>t.name==='get_authenticated_identity'));
+            const result=await authenticated.callTool({name:'get_authenticated_identity',arguments:{}});
+            assert.equal(Boolean(result.isError),false);
+            const receipt=result.structuredContent?.server_receipt;
+            assert.ok(receipt?.recorded);assert.ok(receipt.trace_id);
+            const recorded=db.prepare('SELECT account_id,key_id,tool_name,success FROM mcp_invocation_events WHERE trace_id=?').get(receipt.trace_id);
+            assert.equal(recorded?.account_id,owner);assert.equal(recorded?.key_id,keyId);
+            assert.equal(recorded?.tool_name,'get_authenticated_identity');assert.equal(recorded?.success,1);
+          }finally{await authenticated.close();}
+          const {managedQuota,reserveManagedTurn}=await import('./src/managed-inference.mjs');
+          assert.equal((await managedQuota(owner,undefined,'acceptance')).remaining,1);
+          await reserveManagedTurn(owner,undefined,'acceptance');
+          await assert.rejects(()=>reserveManagedTurn(owner,undefined,'acceptance'),/MANAGED_DAILY_LIMIT/);
+          db.close();
+          console.log(JSON.stringify({fixture:'isolated_existing_container_sqlite',health:true,status:true,public_tools:publicCount,owner_tools:scopedCount,owner_receipt:true,quota_denial:true,provider_call:false,production:false}));
+          JS
+          then
+            docker logs --tail 30 "$name"
+            exit 1
+          fi
