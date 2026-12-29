@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync,mkdtempSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';import {createHash} from 'node:crypto';import {DatabaseSync} from 'node:sqlite';
 import {createCommerceReader,commerceRequestPlan,validCommercePlan,commerceReadToolCatalog} from '../src/commerce-connectors.mjs';
 import {commerceProviderCatalog} from '../src/commerce-catalog.mjs';
 const principal={id:'12345678-1234-4234-8234-123456789abc',scopes:['commerce:read','builder:read']};
@@ -18,10 +18,11 @@ const ebayScope='https://api.ebay.com/oauth/api_scope/sell.inventory.readonly';
 const ebayData={sku:'SKU-01',locale:'en_US',condition:'NEW',product:{title:'Fixture item',brand:'FixtureBrand',description:'excluded',imageUrls:['https://excluded.example/x.jpg']},availability:{shipToLocationAvailability:{quantity:3}},packageWeightAndSize:{weight:{value:1}},groupIds:['excluded']};
 const merchantData={products:[{name:'accounts/123456789/products/en~US~SKU-01',offerId:'SKU-01',contentLanguage:'en',feedLabel:'US',archived:false,productAttributes:{title:'Fixture',description:'excluded',link:'https://excluded.example/'},productStatus:{lastUpdateDate:'2026-12-26T00:00:00Z',itemLevelIssues:[{code:'FIXTURE',description:'excluded'}]}}],nextPageToken:'private-page-token'};
 const map={ebay_inventory_item:[ebayArgs,'ebay',[ebayScope],ebayData],google_merchant_products:[merchantArgs,'google_merchant',['https://www.googleapis.com/auth/content'],merchantData],shopify_catalog:[shopArgs,'shopify',['read_products'],catalogData],shopify_inventory:[shopArgs,'shopify',['read_inventory'],inventoryData],amazon_listing:[sellerArgs,'amazon_sp',['product_listing'],listingData],meta_ad_insights:[metaArgs,'meta_ads',['ads_read'],adData],meta_page_insights:[metaArgs,'meta_pages',['read_insights','pages_read_engagement','pages_show_list'],pageData]};
-function fixture(op,{grantPatch={},data,principalOverride=principal}={}){
+function fixture(op,{grantPatch={},data,principalOverride=principal,consumer}={}){
  const [args,provider,permissions,defaultData]=map[op],g={ownerId:principal.id,connectionId:connection_id,provider,resourceId:args.resource_id,permissions,proofRef,revoked:false,consentVerified:true,resourceVerified:true,expiresAt:now()+60000,accessToken:fakeToken,...(provider==='amazon_sp'?{marketplaceId:args.marketplace_id,region:'na'}:{}),...(provider==='ebay'?{operation:'ebay_inventory_item',sellerId:args.resource_id,sellerIdentityVerified:true,sku:args.sku,grantId:'42345678-1234-4234-8234-123456789abc',issuedAt:now()-1000}:{}),...grantPatch};
- const calls=[];
- const reader=createCommerceReader({now,resolveReadGrant:async x=>{assert.equal(x.ownerId,principal.id);assert.equal(x.operation,op);if(op==='ebay_inventory_item'){assert.equal(x.sellerId,ebayArgs.resource_id);assert.equal(x.sku,ebayArgs.sku)}return g},request:async p=>{calls.push(p);assert.equal(validCommercePlan(p),true);return data??defaultData}});
+ const calls=[],consumed=new Set();
+ const consume=consumer??(async b=>{assert.equal(b.credentialDigest,createHash('sha256').update(fakeToken).digest('hex'));assert.ok(!JSON.stringify(b).includes(fakeToken));if(consumed.has(b.grantId))return null;consumed.add(b.grantId);return {...b,status:'consumed',consumptionRef:'52345678-1234-4234-8234-123456789abc',consumedAt:now()}});
+ const reader=createCommerceReader({now,consumeReadGrant:consume,resolveReadGrant:async x=>{assert.equal(x.ownerId,principal.id);assert.equal(x.operation,op);if(op==='ebay_inventory_item'){assert.equal(x.sellerId,ebayArgs.resource_id);assert.equal(x.sku,ebayArgs.sku)}return g},request:async p=>{calls.push(p);assert.equal(validCommercePlan(p),true);return data??defaultData}});
  return {reader,calls,args,g,run:()=>reader.read(principalOverride,op,args)};
 }
 test('Shopify fixed GraphQL query POST is read-only and shop-bound',async()=>{
@@ -87,7 +88,7 @@ test('eBay fixed selected-SKU GET yields minimal metadata only',async()=>{
  const c=commerceProviderCatalog().find(x=>x.id==='ebay');assert.equal(c.coverage,'source_read_contract');assert.equal(c.tools.length,1);assert.equal(c.tools[0].name,'ebay_inventory_item');assert.deepEqual(c.tools[0].required_permissions,[ebayScope]);assert.equal(c.status,'credential_uncommissioned');assert.equal(c.live_verified,false);assert.equal(c.writes_enabled,false);
 });
 test('eBay forged/foreign/expired/revoked/overbroad/wrong-SKU grants denied before transport; replay denied',async()=>{
- for(const grantPatch of [{ownerId:'other'},{connectionId:proofRef},{provider:'shopify'},{resourceId:'other-seller'},{sellerId:'other-seller'},{sellerIdentityVerified:false},{sellerIdentityVerified:undefined},{sku:'OTHER-SKU'},{operation:'ebay_inventory_items'},{consentVerified:false},{resourceVerified:false},{revoked:true},{proofRef:'not-a-uuid'},{expiresAt:now()},{expiresAt:now()+3600001},{issuedAt:now()-3600001},{issuedAt:now()+1000},{grantId:'not-a-uuid'},{permissions:['https://api.ebay.com/oauth/api_scope/sell.inventory']},{permissions:[ebayScope,'https://api.ebay.com/oauth/api_scope/sell.inventory']},{permissions:[]}]){const f=fixture('ebay_inventory_item',{grantPatch});await assert.rejects(f.run,/COMMERCE_READ_DENIED/);assert.equal(f.calls.length,0)}
+ for(const grantPatch of [{ownerId:'other'},{connectionId:proofRef},{provider:'shopify'},{resourceId:'other-seller'},{sellerId:'other-seller'},{sellerIdentityVerified:false},{sellerIdentityVerified:undefined},{sku:'OTHER-SKU'},{operation:'ebay_inventory_items'},{consentVerified:false},{resourceVerified:false},{revoked:true},{proofRef:'not-a-uuid'},{expiresAt:now()},{expiresAt:now()+3600001},{issuedAt:now()-3600001},{issuedAt:now()-3599999,expiresAt:now()+60000},{issuedAt:now()+1000},{grantId:'not-a-uuid'},{permissions:['https://api.ebay.com/oauth/api_scope/sell.inventory']},{permissions:[ebayScope,'https://api.ebay.com/oauth/api_scope/sell.inventory']},{permissions:[]}]){const f=fixture('ebay_inventory_item',{grantPatch});await assert.rejects(f.run,/COMMERCE_READ_DENIED/);assert.equal(f.calls.length,0)}
  for(const p of [{...principal,scopes:['builder:read']},{...principal,scopes:['commerce:read']}]){const f=fixture('ebay_inventory_item',{principalOverride:p});await assert.rejects(f.run);assert.equal(f.calls.length,0)}
  const f=fixture('ebay_inventory_item');for(const args of [{...ebayArgs,sku:'../escape'},{...ebayArgs,sku:'x'.repeat(51)},{...ebayArgs,resource_id:'bad seller!'},{...ebayArgs,url:'https://evil.test'},{...ebayArgs,limit:'200'},{connection_id,resource_id:ebayArgs.resource_id}])await assert.rejects(()=>f.reader.read(principal,'ebay_inventory_item',args));assert.equal(f.calls.length,0);
  const replay=fixture('ebay_inventory_item');await replay.run();await assert.rejects(replay.run,/COMMERCE_READ_DENIED/);assert.equal(replay.calls.length,1);
@@ -98,4 +99,28 @@ test('eBay cross-SKU/malformed responses and transport variants fail closed',asy
  for(const bad of [{...plan,url:'https://api.ebay.com/sell/inventory/v1/inventory_item'},{...plan,url:plan.url+'?limit=200'},{...plan,url:plan.url.replace('api.ebay.com','api.sandbox.ebay.com')},{...plan,url:plan.url.replace('api.ebay.com','evil.test')},{...plan,method:'PUT'},{...plan,method:'DELETE'},{...plan,body:'{}'},{...plan,headers:{...plan.headers,'X-Arbitrary':'x'}}])assert.equal(validCommercePlan(bad),false);
  const source=readFileSync(new URL('../src/mcp.mjs',import.meta.url),'utf8');assert.match(source,/ebay_inventory_item/);assert.match(source,/commerceReadToolCatalog\(\)\.map/);
  const skill=readFileSync(new URL('../distribution/chatgpt/package/skills/foundry-operations/SKILL.md',import.meta.url),'utf8');assert.match(skill,/ebay_inventory_item/);assert.match(skill,/COMMERCE_READ_DENIED/);assert.match(skill,/credential_uncommissioned/);
+});
+
+test('eBay no atomic broker consumption means no provider transport; malformed or ambiguous consumption denies',async()=>{
+ const f=fixture('ebay_inventory_item');let requests=0,resolves=0;
+ const bare=createCommerceReader({now,resolveReadGrant:async()=>{resolves++;return f.g},request:async()=>{requests++;return ebayData}});
+ await assert.rejects(()=>bare.read(principal,'ebay_inventory_item',ebayArgs),/COMMERCE_READ_DENIED/);assert.equal(requests,0);assert.equal(resolves,0);
+ for(const consumer of [async()=>true,async()=>{throw Error('private details')},async b=>({...b,status:'consumed',consumptionRef:'52345678-1234-4234-8234-123456789abc',consumedAt:now(),sku:'foreign'}),async b=>({...b,status:'consumed',consumptionRef:'52345678-1234-4234-8234-123456789abc',consumedAt:now()+1}),async b=>({...b,status:'consumed',consumptionRef:'52345678-1234-4234-8234-123456789abc',consumedAt:now(),credentialDigest:'f'.repeat(64)})]){
+   const x=fixture('ebay_inventory_item',{consumer});await assert.rejects(x.run,e=>e.message==='COMMERCE_READ_DENIED');assert.equal(x.calls.length,0);
+ }
+});
+test('eBay exact atomic broker fixture denies concurrent cross-reader replay and restart replay; revoked grant loses consumption race',async()=>{
+ const path=mkdtempSync(join(tmpdir(),'foundry-ebay-claim-')),file=join(path,'claims.sqlite');let db;
+ const f=fixture('ebay_inventory_item');const binding={ownerId:f.g.ownerId,connectionId:f.g.connectionId,provider:f.g.provider,resourceId:f.g.resourceId,operation:f.g.operation,sellerId:f.g.sellerId,sku:f.g.sku,grantId:f.g.grantId,proofRef:f.g.proofRef,issuedAt:f.g.issuedAt,expiresAt:f.g.expiresAt,credentialDigest:createHash('sha256').update(f.g.accessToken).digest('hex')};
+ let requests=0;
+ const consumer=async b=>{assert.ok(!JSON.stringify(b).includes(fakeToken));const row=db.prepare('UPDATE grants SET consumed=1 WHERE id=? AND binding=? AND consumed=0 AND revoked=0 AND expires>? RETURNING id').get(b.grantId,JSON.stringify(b),now());return row?{...b,status:'consumed',consumptionRef:'52345678-1234-4234-8234-123456789abc',consumedAt:now()}:null};
+ const reader=()=>createCommerceReader({now,resolveReadGrant:async()=>f.g,consumeReadGrant:consumer,request:async()=>{requests++;return ebayData}});
+ try{
+  db=new DatabaseSync(file);db.exec('CREATE TABLE grants(id TEXT PRIMARY KEY,binding TEXT NOT NULL,expires INTEGER NOT NULL,consumed INTEGER NOT NULL DEFAULT 0,revoked INTEGER NOT NULL DEFAULT 0)');
+  db.prepare('INSERT INTO grants(id,binding,expires) VALUES(?,?,?)').run(binding.grantId,JSON.stringify(binding),binding.expiresAt);
+  const settled=await Promise.allSettled([reader().read(principal,'ebay_inventory_item',ebayArgs),reader().read(principal,'ebay_inventory_item',ebayArgs)]);assert.equal(settled.filter(x=>x.status==='fulfilled').length,1);assert.equal(requests,1);
+  db.close();db=new DatabaseSync(file);await assert.rejects(()=>reader().read(principal,'ebay_inventory_item',ebayArgs),/COMMERCE_READ_DENIED/);assert.equal(requests,1);
+  db.prepare('UPDATE grants SET consumed=0,revoked=1 WHERE id=?').run(binding.grantId);
+  await assert.rejects(()=>reader().read(principal,'ebay_inventory_item',ebayArgs),/COMMERCE_READ_DENIED/);assert.equal(requests,1);
+ }finally{db?.close();rmSync(path,{recursive:true,force:true})}
 });
