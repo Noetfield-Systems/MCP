@@ -1,7 +1,7 @@
 import {createRecoveryLoop} from './workflow-recovery-loop.mjs';
 import express from 'express';
 import {randomUUID,randomBytes,createHash,timingSafeEqual} from 'node:crypto';
-import {q,requireAuth} from './db.mjs';
+import {q,requireAuth,qNativeScheduleAdmission} from './db.mjs';
 import {writeNodeBinding,runWorkflowWrite,discoverWorkflowWrites} from './workflow-write.mjs';
 import {openSource,validSource} from './chat-tools.mjs';
 import {PROVIDERS,storedKey} from './native-chat.mjs';
@@ -205,7 +205,7 @@ async function reap(owner){await q("UPDATE native_workflow_runs SET status=CASE 
 export async function executeReceipt({owner,run,lease,definition,steps={},event=()=>{}}){
  wakeWorkflowRecovery();
  const signal=AbortSignal.timeout(90000);let outcome='failed',error=null,output=null;
- try{output=await executeWorkflow({owner,run,workflow:definition,checkpoints:steps,signal,shouldStop:async()=>{const x=(await q('SELECT status,cancel_requested FROM native_workflow_runs WHERE id=$1 AND owner_id=$2 AND lease_id=$3',[run,owner,lease])).rows[0];return !x||x.status!=='running'||x.cancel_requested},onStep:async(n,step)=>{const saved=await q("UPDATE native_workflow_runs SET steps=jsonb_set(steps,ARRAY[$3],$4::jsonb,true) WHERE id=$1 AND owner_id=$2 AND lease_id=$5 AND status='running'",[run,owner,n.id,JSON.stringify(step),lease]);if(!saved.rowCount)throw Error('RUN_NOT_ACTIVE');event('step',{node:n.id,status:step.status})}});outcome='succeeded'}
+ try{output=await executeWorkflow({owner,run,workflow:definition,checkpoints:steps,signal,shouldStop:async()=>{const x=(await q('SELECT status,cancel_requested FROM native_workflow_runs WHERE id=$1 AND owner_id=$2 AND lease_id=$3',[run,owner,lease])).rows[0];return !x||x.status!=='running'||x.cancel_requested},onStep:async(n,step)=>{const saved=await q("UPDATE native_workflow_runs SET steps=json_set(steps,'$.'||$3,json($4)) WHERE id=$1 AND owner_id=$2 AND lease_id=$5 AND status='running'",[run,owner,n.id,JSON.stringify(step),lease]);if(!saved.rowCount)throw Error('RUN_NOT_ACTIVE');event('step',{node:n.id,status:step.status})}});outcome='succeeded'}
  catch(e){error=errorCode(e);outcome=error==='WORKFLOW_CANCELLED'?'cancelled':'failed'}
  const saved=await q("UPDATE native_workflow_runs SET status=CASE WHEN cancel_requested THEN 'cancelled' ELSE $3 END,error=$4,output=CASE WHEN cancel_requested THEN NULL ELSE $5::jsonb END,finished_at=now() WHERE id=$1 AND owner_id=$2 AND lease_id=$6 AND status='running' RETURNING status,error",[run,owner,outcome,error,JSON.stringify(output),lease]).catch(()=>null);
  if(saved?.rowCount)event('done',{id:run,status:saved.rows[0].status,error:saved.rows[0].error});else event('error',{error:'RUN_FINAL_STATE_UNCONFIRMED'});
@@ -250,21 +250,9 @@ async function dispatchEvent(t,key,payload){
 }
 async function dispatchSchedule(){
  const run=randomUUID(),lease=randomUUID();
- // Admission and advancement of next due time are one statement; busy owners
- // retain their due schedule. No duplicate catch-up runs after downtime.
- const x=(await q(`WITH candidate AS (
- SELECT t.id,t.owner_id,t.workflow_id,t.next_at,w.name,w.nodes,w.version
- FROM native_workflow_triggers t JOIN native_workflows w ON w.id=t.workflow_id AND w.owner_id=t.owner_id
- WHERE t.enabled AND t.kind='schedule' AND t.next_at<=now()
- AND NOT EXISTS(SELECT 1 FROM native_workflow_runs r WHERE r.owner_id=t.owner_id AND r.status='running')
- ORDER BY t.next_at LIMIT 1 FOR UPDATE OF t SKIP LOCKED
- ), admitted AS (
- INSERT INTO native_workflow_runs(id,owner_id,workflow_id,workflow_version,definition,status,lease_id,trigger_id,trigger_event)
- SELECT $1,owner_id,workflow_id,version,jsonb_build_object('name',name,'nodes',nodes),'running',$2,id,next_at::text FROM candidate
- ON CONFLICT DO NOTHING RETURNING id,owner_id,definition,trigger_id
- ), advanced AS (
- UPDATE native_workflow_triggers t SET next_at=now()+make_interval(mins=>t.interval_minutes) FROM admitted a WHERE t.id=a.trigger_id RETURNING t.id
- ) SELECT a.* FROM admitted a JOIN advanced z ON z.id=a.trigger_id`,[run,lease])).rows[0];
+ // Admit the exact due event and advance its trigger in the same existing
+ // SQLite transaction. This works even when nothing is due; no PG DML CTE.
+ const x=await qNativeScheduleAdmission(run,lease);
  if(x)await executeReceipt({owner:x.owner_id,run:x.id,lease,definition:x.definition});
 }
 let recoveryBusy=false;
@@ -273,7 +261,7 @@ export async function recoverExpiredWorkflow(){
  try{
  await q("UPDATE native_workflow_runs SET status=CASE WHEN cancel_requested THEN 'cancelled' ELSE 'interrupted' END,error='RUN_LEASE_EXPIRED',finished_at=now() WHERE status='running' AND expires_at<now() AND (cancel_requested OR recovery_attempts>=2)");
  const lease=randomUUID();
- const x=(await q("WITH candidate AS (SELECT id FROM native_workflow_runs WHERE status='running' AND expires_at<now() AND NOT cancel_requested AND recovery_attempts<2 ORDER BY expires_at LIMIT 1 FOR UPDATE SKIP LOCKED) UPDATE native_workflow_runs r SET lease_id=$1,expires_at=now()+interval '120 seconds',recovery_attempts=recovery_attempts+1 FROM candidate WHERE r.id=candidate.id RETURNING r.id,r.owner_id,r.definition,r.steps",[lease])).rows[0];
+ const x=(await q("UPDATE native_workflow_runs SET lease_id=$1,expires_at=now()+interval '120 seconds',recovery_attempts=recovery_attempts+1 WHERE id=(SELECT id FROM native_workflow_runs WHERE status='running' AND expires_at<now() AND NOT cancel_requested AND recovery_attempts<2 ORDER BY expires_at,id LIMIT 1) RETURNING id,owner_id,definition,steps",[lease])).rows[0];
  if(x)await executeReceipt({owner:x.owner_id,run:x.id,lease,definition:x.definition,steps:x.steps});
  else await dispatchSchedule();
  }finally{recoveryBusy=false}
@@ -314,7 +302,7 @@ export function workflowRouter(){
  r.post('/generate',async(req,res)=>{try{const generated=await generateDraft(req.user.id,req.body);res.json({...generated,generated:true,executed:false})}catch(e){if(e.message==='MANAGED_DAILY_LIMIT')return managedLimitResponse(res,req.user.id,'customer',managedRoutes()[0]?.provider==='fabric');return fail(res,502,errorCode(e))}});
  r.use('/:id',(req,res,next)=>uuid.test(req.params.id)?next():fail(res,404,'WORKFLOW_NOT_FOUND'));
  r.get('/:id/triggers',async(req,res)=>res.json({triggers:(await q('SELECT id,kind,enabled,interval_minutes,next_at,created_at,receipt_access FROM native_workflow_triggers WHERE owner_id=$1 AND workflow_id=$2 ORDER BY created_at DESC',[req.user.id,req.params.id])).rows}));
- r.post('/:id/triggers',async(req,res)=>{let cfg;try{cfg=triggerInput(req.body)}catch(e){return fail(res,400,errorCode(e))}const owner=req.user.id,id=randomUUID(),secret=cfg.kind==='webhook'?randomBytes(32).toString('base64url'):null;const x=await q("INSERT INTO native_workflow_triggers(id,owner_id,workflow_id,kind,interval_minutes,next_at,secret_hash,receipt_access) SELECT $1,owner_id,id,$4,$5,CASE WHEN $4='schedule' THEN now()+make_interval(mins=>$5) ELSE NULL END,$6,$7 FROM native_workflows WHERE owner_id=$2 AND id=$3 AND (SELECT count(*) FROM native_workflow_triggers WHERE owner_id=$2 AND enabled)<10 RETURNING id,kind,enabled,interval_minutes,next_at,receipt_access",[id,owner,req.params.id,cfg.kind,cfg.interval,secret?triggerHash(secret):null,cfg.receiptAccess===true]);if(x.rowCount&&cfg.kind==='schedule')wakeWorkflowRecovery();return x.rowCount?res.status(201).json({trigger:x.rows[0],...(secret?{secret,webhook_path:'/api/workflows/hooks/'+id}:{})}):fail(res,409,'TRIGGER_LIMIT_OR_WORKFLOW_NOT_FOUND')});
+ r.post('/:id/triggers',async(req,res)=>{let cfg;try{cfg=triggerInput(req.body)}catch(e){return fail(res,400,errorCode(e))}const owner=req.user.id,id=randomUUID(),secret=cfg.kind==='webhook'?randomBytes(32).toString('base64url'):null;const x=await q("INSERT INTO native_workflow_triggers(id,owner_id,workflow_id,kind,interval_minutes,next_at,secret_hash,receipt_access) SELECT $1,owner_id,id,$4,$5,CASE WHEN $4='schedule' THEN strftime('%Y-%m-%dT%H:%M:%fZ','now','+'||$5||' minutes') ELSE NULL END,$6,$7 FROM native_workflows WHERE owner_id=$2 AND id=$3 AND (SELECT count(*) FROM native_workflow_triggers WHERE owner_id=$2 AND enabled)<10 RETURNING id,kind,enabled,interval_minutes,next_at,receipt_access",[id,owner,req.params.id,cfg.kind,cfg.interval,secret?triggerHash(secret):null,cfg.receiptAccess===true]);if(x.rowCount&&cfg.kind==='schedule')wakeWorkflowRecovery();return x.rowCount?res.status(201).json({trigger:x.rows[0],...(secret?{secret,webhook_path:'/api/workflows/hooks/'+id}:{})}):fail(res,409,'TRIGGER_LIMIT_OR_WORKFLOW_NOT_FOUND')});
  r.delete('/:id/triggers/:triggerId',async(req,res)=>{if(!uuid.test(req.params.triggerId))return fail(res,404,'TRIGGER_NOT_FOUND');const x=await q('UPDATE native_workflow_triggers SET enabled=false WHERE id=$1 AND owner_id=$2 AND workflow_id=$3 AND enabled',[req.params.triggerId,req.user.id,req.params.id]);if(x.rowCount)wakeWorkflowRecovery();return x.rowCount?res.json({disabled:true}):fail(res,404,'TRIGGER_NOT_FOUND')});
  r.post('/:id/triggers/:triggerId/events',async(req,res)=>{if(!uuid.test(req.params.triggerId))return fail(res,404,'TRIGGER_NOT_FOUND');const t=(await q("SELECT * FROM native_workflow_triggers WHERE id=$1 AND owner_id=$2 AND workflow_id=$3 AND enabled AND kind='event'",[req.params.triggerId,req.user.id,req.params.id])).rows[0];if(!t)return fail(res,404,'TRIGGER_NOT_FOUND');const key=req.get('Idempotency-Key');if(typeof key!=='string'||!/^[A-Za-z0-9_-]{12,100}$/.test(key))return fail(res,400,'EVENT_ID_REQUIRED');try{const out=await dispatchEvent(t,key,req.body);return res.status(out.replayed?200:202).json(out)}catch(e){return fail(res,409,errorCode(e))}});
  r.patch('/:id',async(req,res)=>{let w;try{w=workflowInput(req.body)}catch(e){return fail(res,400,errorCode(e))}const v=req.body?.version;if(!Number.isInteger(v)||v<1)return fail(res,400,'INVALID_VERSION');const {rows}=await q('UPDATE native_workflows SET name=$3,nodes=$4::jsonb,version=version+1,updated_at=now() WHERE owner_id=$1 AND id=$2 AND version=$5 RETURNING id,name,nodes,version',[req.user.id,req.params.id,w.name,JSON.stringify(w.nodes),v]);return rows.length?res.json({workflow:rows[0]}):fail(res,409,'WORKFLOW_CHANGED_OR_NOT_FOUND')});

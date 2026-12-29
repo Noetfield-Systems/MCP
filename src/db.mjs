@@ -3,9 +3,14 @@
 // Neon/Postgres is not a runtime dependency. FOUNDRY_DB_FILE runs the same
 // translated SQL on a local SQLite file for development and tests.
 import {translate,decodeRow} from './pg-sqlite.mjs';
-let localDb=null;
+import {admitNativeSchedule,validScheduleAdmission} from './native-schedule-sqlite.mjs';
+let localDb=null,localOpening=null;
+async function getLocalDb(){
+ if(!localDb){localOpening??=import('node:sqlite').then(({DatabaseSync})=>{localDb=new DatabaseSync(process.env.FOUNDRY_DB_FILE);return localDb;});await localOpening;}
+ return localDb;
+}
 async function localQuery(sql,args){
- if(!localDb){const {DatabaseSync}=await import('node:sqlite');localDb=new DatabaseSync(process.env.FOUNDRY_DB_FILE);}
+ const localDb=await getLocalDb();
  let rows=[],rowCount=0;
  for(const st of translate(sql,args)){
   try{
@@ -16,13 +21,22 @@ async function localQuery(sql,args){
  }
  return{rows,rowCount};
 }
-async function remoteQuery(sql,args){
+async function remoteRequest(body){
  const url=process.env.FOUNDRY_DB_URL||'https://mcp.noetfield.com/__db/query';
- const r=await fetch(url,{method:'POST',headers:{'content-type':'application/json','x-foundry-edge-key':process.env.FOUNDRY_EDGE_INTERNAL_KEY||''},body:JSON.stringify({sql,args}),signal:AbortSignal.timeout(20000)});
+ const r=await fetch(url,{method:'POST',headers:{'content-type':'application/json','x-foundry-edge-key':process.env.FOUNDRY_EDGE_INTERNAL_KEY||''},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
  if(!r.ok)throw new Error('Foundry DO database unavailable: '+r.status);
  return r.json();
 }
-export const q=(sql,args=[])=>process.env.FOUNDRY_DB_FILE?localQuery(sql,args):remoteQuery(sql,args);
+export const q=(sql,args=[])=>process.env.FOUNDRY_DB_FILE?localQuery(sql,args):remoteRequest({sql,args});
+// Existing private DB endpoint, one named operation only. Admission and
+// schedule deadline advancement are atomic on the same live SQLite store.
+export async function qNativeScheduleAdmission(run,lease){
+ if(!validScheduleAdmission(run,lease))throw Error('INVALID_SCHEDULE_ADMISSION');
+ if(!process.env.FOUNDRY_DB_FILE){const result=await remoteRequest({operation:'native-schedule-admission-v1',args:[run,lease]});return result.admitted??null;}
+ const db=await getLocalDb();db.exec('BEGIN IMMEDIATE');
+ try{const admitted=admitNativeSchedule((sql,args)=>db.prepare(sql).all(...args),run,lease);db.exec('COMMIT');return admitted;}
+ catch(error){db.exec('ROLLBACK');throw error;}
+}
 export const pool={query:q,async connect(){return{query:q,release(){}};},async end(){}};
 export async function initDb(){
   // DO SQLite is the persistent store; schema creation is idempotent.
