@@ -8,10 +8,10 @@ import {commercialOffers} from '../src/agent-commerce.mjs';
 const root=process.env.FOUNDRY_WORKERD_ROOT;
 if(!root)throw Error('local test-only Miniflare package root required');
 const require=createRequire(resolve(root,'package.json'));
-const {Miniflare}=require('miniflare');
+const {Miniflare,convertV4MiniflareOptions}=require('miniflare');
 const {build}=require('esbuild');
 const bundle=await build({entryPoints:['cloudflare-runtime.mjs'],bundle:true,write:false,format:'esm',platform:'browser',external:['cloudflare:workers']});
-const options={cf:false,workers:[{name:'foundry-commerce-qualification',modules:true,script:bundle.outputFiles[0].text,compatibilityDate:'2026-01-01',durableObjects:{FOUNDRY:{className:'FoundryRuntime',useSQLite:true}},bindings:{FOUNDRY_EDGE_ACTIVE:'1'}}]};
+const options=convertV4MiniflareOptions({modules:true,script:bundle.outputFiles[0].text,compatibilityDate:'2026-01-01',cf:false,durableObjects:{FOUNDRY:{className:'FoundryRuntime',useSQLite:true}},bindings:{FOUNDRY_EDGE_ACTIVE:'1'}});
 const mf=new Miniflare(options);
 try{
  const call=(path,method='GET',ip='203.0.113.10')=>mf.dispatchFetch('https://mcp.noetfield.com'+path,{method,redirect:'manual',headers:{'CF-Connecting-IP':ip}});
