@@ -1,6 +1,7 @@
 // Commerce provider reads: no provider linking, secret persistence, token mint,
 // arbitrary URL/query, account enumeration, write/advertising action or PII read.
 // Only a trusted owner-bound existing broker may resolve a short-lived grant.
+import {createHash} from 'node:crypto';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const numeric=/^[1-9][0-9]{4,29}$/;
 const merchantAccount=/^[1-9][0-9]{0,19}$/;
@@ -45,7 +46,7 @@ function validate(principal,operation,args){
  return d;
 }
 function grantAllowed(g,p,d,args,now){
- return !!(g&&g.ownerId===p.id&&g.connectionId===args.connection_id&&g.provider===d.provider&&g.resourceId===args.resource_id&&g.consentVerified===true&&g.resourceVerified===true&&g.revoked===false&&typeof g.proofRef==='string'&&UUID.test(g.proofRef)&&Number.isFinite(g.expiresAt)&&g.expiresAt>now&&g.expiresAt-now<=3600000&&tokenShape(g.accessToken)&&Array.isArray(g.permissions)&&g.permissions.length<=10&&g.permissions.every(x=>providerPermissions[d.provider].includes(x))&&d.permissions.every(x=>g.permissions.includes(x))&&(d.provider!=='amazon_sp'||Object.hasOwn(regions,g.region)&&g.marketplaceId===args.marketplace_id)&&(d.provider!=='ebay'||(g.operation==='ebay_inventory_item'&&g.sellerId===args.resource_id&&g.sellerIdentityVerified===true&&g.sku===args.sku&&typeof g.grantId==='string'&&UUID.test(g.grantId)&&Number.isFinite(g.issuedAt)&&g.issuedAt<=now&&now-g.issuedAt<=3600000&&g.expiresAt>g.issuedAt)));
+ return !!(g&&g.ownerId===p.id&&g.connectionId===args.connection_id&&g.provider===d.provider&&g.resourceId===args.resource_id&&g.consentVerified===true&&g.resourceVerified===true&&g.revoked===false&&typeof g.proofRef==='string'&&UUID.test(g.proofRef)&&Number.isFinite(g.expiresAt)&&g.expiresAt>now&&g.expiresAt-now<=3600000&&tokenShape(g.accessToken)&&Array.isArray(g.permissions)&&g.permissions.length<=10&&g.permissions.every(x=>providerPermissions[d.provider].includes(x))&&d.permissions.every(x=>g.permissions.includes(x))&&(d.provider!=='amazon_sp'||Object.hasOwn(regions,g.region)&&g.marketplaceId===args.marketplace_id)&&(d.provider!=='ebay'||(g.operation==='ebay_inventory_item'&&g.sellerId===args.resource_id&&g.sellerIdentityVerified===true&&g.sku===args.sku&&typeof g.grantId==='string'&&UUID.test(g.grantId)&&g.grantId===g.grantId.toLowerCase()&&Number.isSafeInteger(g.issuedAt)&&Number.isSafeInteger(g.expiresAt)&&g.issuedAt<=now&&now-g.issuedAt<=3600000&&g.expiresAt>g.issuedAt&&g.expiresAt-g.issuedAt<=3600000)));
 }
 const boundedArray=(x,n)=>{if(!Array.isArray(x)||x.length>n)throw denied();return x};
 function normalize(op,json,args){
@@ -131,20 +132,34 @@ export function validCommercePlan(p){
   return /^\/v27\.0\/[1-9][0-9]{4,29}\/insights$/.test(u.pathname)&&Array.from(u.searchParams.keys()).sort().join(',')==='metric,period,since,until'&&u.searchParams.get('metric')===metrics.join(',')&&u.searchParams.get('period')==='day'&&Number.isSafeInteger(since)&&since>0&&Number.isSafeInteger(until)&&until-since===7*86400;
  }catch{return false}
 }
-export function createCommerceReader({resolveReadGrant,request,now=Date.now}={}){
+// The existing trusted broker must atomically compare the exact unrevoked grant,
+// consume its ID once in its authoritative store, and return this bound receipt.
+// No in-process replay cache can provide cross-worker/restart guarantees.
+function ebayConsumeBinding(g){return {ownerId:g.ownerId,connectionId:g.connectionId,provider:g.provider,resourceId:g.resourceId,operation:g.operation,sellerId:g.sellerId,sku:g.sku,grantId:g.grantId,proofRef:g.proofRef,issuedAt:g.issuedAt,expiresAt:g.expiresAt,credentialDigest:createHash('sha256').update(g.accessToken).digest('hex')};}
+function ebayConsumeAllowed(r,b,t,after){return !!(exact(r,['status','consumptionRef','consumedAt',...Object.keys(b)])&&r.status==='consumed'&&typeof r.consumptionRef==='string'&&UUID.test(r.consumptionRef)&&Object.keys(b).every(k=>r[k]===b[k])&&Number.isFinite(after)&&after>=t&&after<b.expiresAt&&Number.isFinite(r.consumedAt)&&r.consumedAt>=t&&r.consumedAt<=after&&r.consumedAt<b.expiresAt);}
+export function createCommerceReader({resolveReadGrant,consumeReadGrant,request,now=Date.now}={}){
  if(typeof resolveReadGrant!=='function'||typeof request!=='function'||typeof now!=='function')throw Error('COMMERCE_NOT_COMMISSIONED');
- const consumedEbayGrants=new Set();
  return Object.freeze({async read(principal,operation,args){
   const d=validate(principal,operation,args);
   try{
-   const g=await resolveReadGrant({ownerId:principal.id,connectionId:args.connection_id,resourceId:args.resource_id,provider:d.provider,operation,...(d.provider==='amazon_sp'?{marketplaceId:args.marketplace_id,sku:args.sku}:{}),...(d.provider==='ebay'?{sellerId:args.resource_id,sku:args.sku}:{})});
+   if(d.provider==='ebay'&&typeof consumeReadGrant!=='function')throw denied();
+   const resolved=await resolveReadGrant({ownerId:principal.id,connectionId:args.connection_id,resourceId:args.resource_id,provider:d.provider,operation,...(d.provider==='amazon_sp'?{marketplaceId:args.marketplace_id,sku:args.sku}:{}),...(d.provider==='ebay'?{sellerId:args.resource_id,sku:args.sku}:{})});
+   const g=resolved&&Object.freeze({...resolved,permissions:Array.isArray(resolved.permissions)?Object.freeze([...resolved.permissions]):resolved.permissions});
    const t=now();if(!grantAllowed(g,principal,d,args,t))throw denied();
-   if(d.provider==='ebay'){if(consumedEbayGrants.has(g.grantId))throw denied();consumedEbayGrants.add(g.grantId)}
    const plan=commerceRequestPlan(operation,args,g,t);if(!validCommercePlan(plan))throw denied();
+   let consumptionRef;
+   if(d.provider==='ebay'){
+    const binding=Object.freeze(ebayConsumeBinding(g));
+    // No raw credential leaves the reader; its digest only binds the atomic comparison. Atomic broker denial/timeout/ambiguous
+    // receipt is final for this call; never retry or replace the selected grant.
+    const consumed=await consumeReadGrant(binding);
+    const after=now();if(!ebayConsumeAllowed(consumed,binding,t,after))throw denied();consumptionRef=consumed.consumptionRef;
+   }
    const data=await request(plan);
    const result=normalize(operation,data,args);
    if(now()>=g.expiresAt||JSON.stringify(result).includes(g.accessToken))throw denied();
-   return {provider:d.provider,operation,result,untrusted_content:true,evidence:{broker_proof_ref:g.proofRef,selected_resource:args.resource_id,provider_reported_result:true,independent_outcome_verified:false},writes_enabled:false};
+   const out={provider:d.provider,operation,result,untrusted_content:true,evidence:{broker_proof_ref:g.proofRef,...(consumptionRef?{broker_consumption_ref:consumptionRef}:{}),selected_resource:args.resource_id,provider_reported_result:true,independent_outcome_verified:false},writes_enabled:false};
+   if(JSON.stringify(out).includes(g.accessToken))throw denied();return out;
   }catch{throw denied()}
  }});
 }

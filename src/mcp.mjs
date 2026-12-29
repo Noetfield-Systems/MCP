@@ -42,7 +42,7 @@ export function managedMcp(server,tools,principal){
 // The branded OAuth endpoint is the stable, reviewable Directory contract.
 // Standalone Foundry clients retain their own independent native tool surface.
 export function foundryMcp(principal=null,{directoryPlugin=false,githubAppGrantBroker=null,commerceGrantBroker=null}={}){
-  const commerceRead=typeof commerceGrantBroker?.resolveReadGrant==='function'?createCommerceReader({resolveReadGrant:commerceGrantBroker.resolveReadGrant.bind(commerceGrantBroker),request:executeCommerceRead}):null;
+  const commerceRead=typeof commerceGrantBroker?.resolveReadGrant==='function'?createCommerceReader({resolveReadGrant:commerceGrantBroker.resolveReadGrant.bind(commerceGrantBroker),consumeReadGrant:typeof commerceGrantBroker.consumeReadGrant==='function'?commerceGrantBroker.consumeReadGrant.bind(commerceGrantBroker):undefined,request:executeCommerceRead}):null;
   const githubAppRead=typeof githubAppGrantBroker?.resolveReadGrant==='function'?createGitHubAppReader({resolveReadGrant:githubAppGrantBroker.resolveReadGrant.bind(githubAppGrantBroker),get:safeGet}):null;
   const handler=createMcpHandler(()=>{
     const mcp=new McpServer({name:'MCP Foundry Directory',version:SERVER_VERSION});
