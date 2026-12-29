@@ -2,6 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { CONTENT_SECURITY_POLICY, SECURITY_HEADERS } from '../src/security-headers.mjs';
+import { compileIntegration } from '../src/plugin-kit/integration-kit.mjs';
+import { renderOperational } from '../src/plugin-kit/operational-render.mjs';
+
+const integrationDescriptor = JSON.parse(readFileSync(new URL('../src/plugin-kit/capability.json', import.meta.url), 'utf8'));
+const operationalDescriptor = JSON.parse(readFileSync(new URL('../src/plugin-kit/operational.json', import.meta.url), 'utf8'));
 
 const FORBIDDEN_FONT_HOSTS = new Set(['fonts.googleapis.com', 'fonts.gstatic.com']);
 const LOCAL_BASE = 'https://foundry.invalid/';
@@ -75,6 +80,22 @@ test('served pages and stylesheets do not request third-party font origins', () 
     const css = readFileSync(new URL(stylesheet, root), 'utf8');
     assert.ok(!referencedHosts(css).some((host) => FORBIDDEN_FONT_HOSTS.has(host)),
       stylesheet + ': third-party font origin remains');
+  }
+  const generatedKits = [
+    ['integration kit', compileIntegration(integrationDescriptor)],
+    ['operational kit', renderOperational(operationalDescriptor)],
+  ];
+  for (const [name, files] of generatedKits) {
+    const html = files['connect.html'];
+    const css = files['connect.css'];
+    assert.ok(html && css, name + ': generated HTML or CSS missing');
+    assert.ok(html.includes('href="connect.css"'), name + ': external stylesheet not linked');
+    assert.ok(!html.includes('<style'), name + ': inline style block remains');
+    assert.ok(!html.includes(' style='), name + ': inline style attribute remains');
+    assert.ok(!referencedHosts(html).some((host) => FORBIDDEN_FONT_HOSTS.has(host)),
+      name + ': third-party font origin remains in HTML');
+    assert.ok(!referencedHosts(css).some((host) => FORBIDDEN_FONT_HOSTS.has(host)),
+      name + ': third-party font origin remains in CSS');
   }
   const operator = readFileSync(new URL('operator.js', root), 'utf8');
   assert.doesNotMatch(operator, /\bstyle\s*=/i, 'operator.js: inline style in generated HTML remains');
