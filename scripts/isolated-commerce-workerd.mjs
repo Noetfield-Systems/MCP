@@ -23,7 +23,8 @@ try{
  assert.equal(get.headers.get('Content-Security-Policy'),"default-src 'self'; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'");
  assert.equal(get.headers.get('X-Foundry-Runtime'),'cloudflare');
  const head=await call('/api/agent-commerce','HEAD');assert.equal(head.status,200);assert.equal(await head.text(),'');
- assert.equal(head.headers.get('Content-Length'),get.headers.get('Content-Length'));
+ // The DO-to-Worker streamed GET may use chunked transport; HEAD must retain the catalog byte count.
+ assert.equal(Number(head.headers.get('Content-Length')),Buffer.byteLength(JSON.stringify(commercialOffers())));
  for(let i=2;i<180;i++){const r=await call('/api/agent-commerce','HEAD');assert.equal(r.status,200);await r.text();}
  const deny=await call('/api/agent-commerce/recommend','POST');assert.equal(deny.status,429);assert.deepEqual(await deny.json(),{error:'RATE_LIMIT'});assert.ok(Number(deny.headers.get('Retry-After'))>0);
  assert.equal((await call('/api/agent-commerce','HEAD')).status,429);
