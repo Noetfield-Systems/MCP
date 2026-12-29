@@ -7,6 +7,7 @@ import {q,pool} from '../src/db.mjs';
 import {initWorkflows,executeReceipt,recoverExpiredWorkflow} from '../src/native-workflows.mjs';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const sha=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
+if(process.env.FOUNDRY_RECOVERY_ISOLATED_DB!=='1'||!process.env.FOUNDRY_DB_FILE?.endsWith('/foundry-recovery.sqlite')||process.env.DATABASE_URL)throw Error('ISOLATED_TEST_DATABASE_REQUIRED');
 if(process.argv[2]==='worker'){
  const [owner,run,lease]=process.argv.slice(3);
  const row=(await q('SELECT definition FROM native_workflow_runs WHERE id=$1 AND owner_id=$2 AND lease_id=$3',[run,owner,lease])).rows[0];
@@ -18,7 +19,6 @@ if(process.argv[2]==='worker'){
  }});
  await pool.end();process.exit(1); // completion without interruption is failure
 }
-if(process.env.FOUNDRY_RECOVERY_ISOLATED_DB!=='1'||!process.env.FOUNDRY_DB_FILE?.endsWith('/foundry-recovery.sqlite')||process.env.DATABASE_URL)throw Error('ISOLATED_TEST_DATABASE_REQUIRED');
 const owner=randomUUID(),workflow=randomUUID(),run=randomUUID(),oldLease=randomUUID();let child;
 try{
  await q('CREATE TABLE IF NOT EXISTS accounts(id uuid PRIMARY KEY)');
