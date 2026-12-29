@@ -20,7 +20,7 @@ function container(){
   const url=typeof input==='string'?input:input.url;
   if(url.endsWith('/healthz')){if(c.terminal){c.running=false;return new Response('',{status:503,headers:{'X-Foundry-Startup-Protocol':'foundry-private-startup-v1','X-Foundry-Startup-Status':c.terminal}});}if(!c.health)c.running=false;return new Response('',{status:c.health?200:503});}
   if(url.endsWith('/__edge/recovery')){c.recoveries++;return Response.json(c.recoveryResponse,{status:c.recoveryOK?200:503});}
-  c.forward++;return new Response('fixture product');
+  c.forward++;return new Response('fixture product',{status:c.forwardStatus??200});
  }}}};return c;
 }
 const runtime=(storage,c)=>new FoundryRuntime({storage,container:c,blockConcurrencyWhile:fn=>fn()},env);
@@ -49,7 +49,7 @@ test('public requests when healthy do not produce storage-write loop or idle ala
  assert.equal((await r.fetch(req())).status,200);assert.equal(c.starts,1);const writes=s.puts;
  for(let i=0;i<20;i++)assert.equal((await r.fetch(req())).status,200);
  assert.equal(s.puts,writes);assert.equal(s.alarm,null);
- assert.equal((await r.fetch(req('/api/workflows/example','POST'))).status,200);assert.equal(s.alarm,clock+10000);
+ assert.equal((await r.fetch(req('/api/workflows/example/runs','POST'))).status,200);assert.equal(s.alarm,clock+10000);
  c.recoveryResponse={running:false,next_at:new Date(clock+90000).toISOString()};
  await fire(r,s);assert.equal(c.recoveries,1);assert.equal(s.alarm,initial+90000);
  c.running=false;c.recoveryResponse={running:false};await fire(r,s);assert.equal(c.starts,2);assert.equal(c.recoveries,2);assert.equal(s.alarm,null);
@@ -62,7 +62,7 @@ test('interrupted durable pre-wake attempt fails closed across restart; no repea
 });
 test('recovery endpoint failures independently bounded; pending deadline remains; no platform throw retry loop',async()=>{
  clock=initial;const s=new Store(),c=container();c.health=true;c.recoveryOK=false;const r=runtime(s,c);
- await r.fetch(req('/api/workflows/example','POST'));const due=s.alarm;
+ await r.fetch(req('/api/workflows/example/runs','POST'));const due=s.alarm;
  await fire(r,s);await fire(r,s);await fire(r,s);
  assert.equal(c.recoveries,3);assert.equal(s.alarm,null);assert.equal(s.map.get(KEY).pendingAt,due);assert.equal(s.map.get(KEY).mode,'hold');
  c.running=false;assert.equal((await r.fetch(req())).status,503);assert.equal(c.starts,1);
@@ -101,7 +101,7 @@ test('exact existing Secure Access #302 HTTPS boundary rejects insecure protecte
 test('actual private terminal quota signal holds after one wake, preserves pending work and survives restart',async()=>{
  clock=initial;const s=new Store(),c=container();c.terminal='DATABASE_QUOTA_BLOCKED';let r=runtime(s,c);
  await r.schedule(clock+10000);const due=s.alarm;
- const result=await r.fetch(req('/healthz'));assert.equal(result.status,503);assert.equal(result.headers.get('X-Foundry-Availability'),'recovery-hold');
+ const result=await r.fetch(req('/mcp/foundry','POST'));assert.equal(result.status,503);assert.equal(result.headers.get('X-Foundry-Availability'),'recovery-hold');
  assert.equal(s.map.get(KEY).terminalStatus,'DATABASE_QUOTA_BLOCKED');assert.equal(s.map.get(KEY).mode,'hold');
  assert.equal(s.map.get(KEY).attempts,1);assert.equal(s.map.get(KEY).pendingAt,due);assert.equal(s.alarm,null);assert.equal(c.starts,1);
  clock+=600000;r=runtime(s,c);assert.equal((await r.fetch(req('/mcp/foundry','POST'))).status,503);assert.equal(c.starts,1);
@@ -112,4 +112,28 @@ test('actual private terminal quota signal holds after one wake, preserves pendi
 test('unexpected terminal header value cannot bypass generic bounded recovery',async()=>{
  clock=initial;const s=new Store(),c=container();c.terminal='unrecognized-provider-error';const r=runtime(s,c);
  assert.equal((await r.fetch(req())).status,503);assert.equal(s.map.get(KEY).mode,'backoff');assert.equal(s.map.get(KEY).terminalStatus,null);assert.equal(c.starts,1);
+});
+
+test('passive health and static registry do not start, reserve or schedule any Container',async()=>{
+ clock=initial;const s=new Store(),c=container(),r=runtime(s,c);
+ const response=await r.fetch(req('/healthz'));assert.equal(response.status,503);
+ assert.equal(response.headers.get('X-Foundry-Availability'),'asleep');
+ assert.equal(c.starts,0);assert.equal(s.puts,0);assert.equal(s.alarm,null);
+ assert.equal((await r.fetch(req('/healthz','POST'))).status,404);assert.equal(c.starts,0);
+ let forwarded=0;const mock={...env,FOUNDRY:{getByName(){return{async fetch(){forwarded++;throw Error('must not invoke DO')}}}}};
+ const manifest=await worker.fetch(req('/server.json'),mock);assert.equal(manifest.status,200);
+ const doc=await manifest.json();assert.equal(doc.name,'io.github.Noetfield-Systems/mcp-foundry');
+ assert.equal((await worker.fetch(req('/.well-known/mcp/server.json'),mock)).status,307);
+ assert.equal(forwarded,0);
+ c.running=true;c.health=true;assert.equal((await r.fetch(req('/healthz'))).status,200);
+ assert.equal(c.starts,0);assert.equal(s.puts,0);assert.equal(s.alarm,null);
+});
+test('rejected workflow and draft-only mutations do not create recovery alarms; accepted due mutation does',async()=>{
+ clock=initial;const s=new Store(),c=container();c.health=true;const r=runtime(s,c);
+ c.forwardStatus=401;assert.equal((await r.fetch(req('/api/workflows/example/runs','POST'))).status,401);
+ assert.equal(s.alarm,null);
+ c.forwardStatus=409;assert.equal((await r.fetch(req('/api/workflows/example/runs','POST'))).status,409);assert.equal(s.alarm,null);
+ c.forwardStatus=201;assert.equal((await r.fetch(req('/api/workflows','POST'))).status,201);assert.equal(s.alarm,null);
+ c.forwardStatus=202;assert.equal((await r.fetch(req('/api/workflows/example/runs','POST'))).status,202);
+ assert.equal(s.alarm,clock+10000);
 });
