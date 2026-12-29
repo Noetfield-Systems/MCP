@@ -91,7 +91,7 @@ export async function managedQuota(owner,query=q,lane='customer',fabric=false,no
  // a timestamp key. Include any legacy timestamp-keyed rows for today's UTC
  // budget without deleting or rewriting their historical evidence.
  const {rows}=await query(`SELECT COALESCE(SUM(turns),0) AS turns,
- COALESCE(SUM(CAST(json_extract(owners,'$.'||$1) AS INTEGER)),0) AS owner_turns,
+ COALESCE(SUM(COALESCE((SELECT CAST(value AS INTEGER) FROM json_each(owners) WHERE key=$1),0)),0) AS owner_turns,
  strftime('%Y-%m-%dT%H:%M:%fZ','now','start of day','+1 day') AS resets_at
  FROM ${table} WHERE substr(day,1,10)=date('now')`,[owner]);
  const row=rows[0];if(!row)throw Error('MANAGED_QUOTA_UNAVAILABLE');
@@ -111,14 +111,14 @@ export async function reserveManagedTurn(owner,query=q,lane='customer',fabric=fa
  // day. No separate read/check race, no new quota table, no reset on rollout.
  const result=await query(`WITH daily AS (
  SELECT COALESCE(SUM(turns),0) AS turns,
- COALESCE(SUM(CAST(json_extract(owners,'$.'||$1) AS INTEGER)),0) AS owner_turns
+ COALESCE(SUM(COALESCE((SELECT CAST(value AS INTEGER) FROM json_each(owners) WHERE key=$1),0)),0) AS owner_turns
  FROM ${table} WHERE substr(day,1,10)=date('now')
  )
  INSERT INTO ${table}(day,turns,owners)
  SELECT date('now'),1,json_object($1,1) FROM daily
  WHERE daily.turns<$2 AND daily.owner_turns<$3
  ON CONFLICT(day) DO UPDATE SET turns=${table}.turns+1,
- owners=json_set(${table}.owners,'$.'||$1,COALESCE(CAST(json_extract(${table}.owners,'$.'||$1) AS INTEGER),0)+1)
+ owners=json_patch(${table}.owners,json_object($1,COALESCE((SELECT CAST(value AS INTEGER) FROM json_each(${table}.owners) WHERE key=$1),0)+1))
  RETURNING turns`,[owner,globalLimit,ownerLimit]);
  if(!result.rowCount)throw Error('MANAGED_DAILY_LIMIT');
 }
