@@ -17,20 +17,7 @@ jobs:
   worker-interruption:
     runs-on: ubuntu-latest
     timeout-minutes: 6
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: foundry
-          POSTGRES_PASSWORD: fixture-only
-          POSTGRES_DB: foundry_recovery
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U foundry -d foundry_recovery"
-          --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      DATABASE_URL: postgresql://foundry:fixture-only@127.0.0.1:5432/foundry_recovery
       FOUNDRY_RECOVERY_ISOLATED_DB: '1'
     steps:
       - uses: actions/checkout@v4
@@ -38,4 +25,9 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
-      - run: node scripts/workflow-process-recovery.mjs
+      - name: Actual local SQLite worker interruption and due schedule
+        run: |
+          set -euo pipefail
+          export FOUNDRY_DB_FILE="$RUNNER_TEMP/foundry-recovery.sqlite"
+          trap 'rm -f "$FOUNDRY_DB_FILE" "$FOUNDRY_DB_FILE-wal" "$FOUNDRY_DB_FILE-shm"' EXIT
+          node scripts/workflow-process-recovery.mjs
