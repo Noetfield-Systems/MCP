@@ -119,7 +119,7 @@ export class FoundryRuntime extends DurableObject{
   // Only operations that can create or mutate workflow work need a durable wake.
   // Rejected requests, draft editing and discovery must not manufacture a
   // recovery alarm. Existing accepted run/trigger mutation paths retain it.
-  if(r.ok&&((req.method==='POST'&&/^\\/api\\/workflows\\/(?:hooks\\/[^/]+|runs\\/[^/]+\\/(?:resume|cancel)|[^/]+\\/(?:runs|triggers(?:\\/[^/]+\\/events)?))\\/?$/.test(edgePath))||(req.method==='DELETE'&&/^\\/api\\/workflows\\/[^/]+\\/triggers\\/[^/]+\\/?$/.test(edgePath))))await this.schedule(Date.now()+10000);
+  if(r.ok&&((req.method==='POST'&&/^\/api\/workflows\/(?:hooks\/[^/]+|runs\/[^/]+\/(?:resume|cancel)|[^/]+\/(?:runs|triggers(?:\/[^/]+\/events)?))\/?$/.test(edgePath))||(req.method==='DELETE'&&/^\/api\/workflows\/[^/]+\/triggers\/[^/]+\/?$/.test(edgePath))))await this.schedule(Date.now()+10000);
   return r;
  }
 }
