@@ -11,9 +11,9 @@ test('hosted operational assets and native effect declaration',()=>{
  assert.equal(m.connection.upstreamOAuth.configuration,'not_configured_observed');
  assert.ok(files['opencode-private.json']);
  assert.ok(files['connect.css']);
- assert.match(files['connect.html'],/href="connect\\.css"/);
- assert.doesNotMatch(files['connect.html'],/<style[\\s>]/i);
- assert.doesNotMatch(files['connect.html'],/\\sstyle\\s*=/i);
+ assert.ok(files['connect.html'].includes('href="connect.css"'));
+ assert.ok(!files['connect.html'].includes('<style'));
+ assert.ok(!files['connect.html'].includes(' style='));
  const s=readFileSync(new URL('../src/server.mjs',import.meta.url),'utf8');
  assert.match(s,/app.get\('\/agent-kit\/operational\/:file'/);
  assert.match(s,/app.get\('\/agent-kit\/:file'/);
