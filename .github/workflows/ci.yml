@@ -3,6 +3,11 @@ on:
   push:
     branches: [main]
   pull_request:
+concurrency:
+  group: mcp-foundry-ci-${{ github.workflow }}-${{ github.ref }}
+  # Cancel superseded PR runs only; main runs queue-dedupe (one pending)
+  # so every landed commit keeps a verdict.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   test:
     runs-on: ubuntu-latest
