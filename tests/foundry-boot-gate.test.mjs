@@ -16,7 +16,7 @@ class Store{
 const env={DATABASE_URL:'postgresql://synthetic.invalid',FOUNDRY_EDGE_INTERNAL_KEY:'fixture-edge',FOUNDRY_OAUTH_ENCRYPTION_KEY:'fixture',FOUNDRY_UPSTREAM_ENCRYPTION_KEY:'fixture',FOUNDRY_EDGE_PROBE_KEY:'owner-fixture',FOUNDRY_EDGE_ACTIVE:true};
 const req=(path='/',method='GET',probe)=>new Request('https://mcp.noetfield.com'+path,{method,headers:probe?{'x-cf349-probe':probe}:{}});
 function container(){
- const c={running:false,starts:0,destroys:0,health:false,forward:0,recoveries:0,recoveryResponse:{running:false},recoveryOK:true,images:{base:'fixture'},start(){this.starts++;this.running=true;},async setInactivityTimeout(){},async destroy(){this.destroys++;this.running=false;},getTcpPort(){return{fetch:async(input)=>{
+ const c={running:false,starts:0,destroys:0,timeoutSets:0,health:false,forward:0,recoveries:0,recoveryResponse:{running:false},recoveryOK:true,images:{base:'fixture'},start(){this.starts++;this.running=true;},async setInactivityTimeout(){this.timeoutSets++;},async destroy(){this.destroys++;this.running=false;},getTcpPort(){return{fetch:async(input)=>{
   const url=typeof input==='string'?input:input.url;
   if(url.endsWith('/healthz')){if(c.terminal){c.running=false;return new Response('',{status:503,headers:{'X-Foundry-Startup-Protocol':'foundry-private-startup-v1','X-Foundry-Startup-Status':c.terminal}});}if(!c.health)c.running=false;return new Response('',{status:c.health?200:503});}
   if(url.endsWith('/__edge/recovery')){c.recoveries++;return Response.json(c.recoveryResponse,{status:c.recoveryOK?200:503});}
@@ -167,4 +167,22 @@ test('private existing DO schedule operation is atomic on real SQLite, rolls bac
   assert.equal(db.prepare('SELECT count(*) AS n FROM native_workflow_runs').get().n,1);
   assert.equal(c.starts,0);assert.equal(storage.alarm,null);
  }finally{db.close();}
+});
+
+test('commerce exact reads and shared recommendation bucket do not start, reset timeout, persist or schedule',async()=>{
+ clock=initial;
+ const s=new Store(),c=container();c.running=true;
+ const r=runtime(s,c),offer=(await import('../src/agent-commerce.mjs')).commercialOffers;
+ const get=await r.fetch(req('/api/agent-commerce'));
+ assert.equal(get.status,200);assert.deepEqual(await get.json(),offer());
+ assert.equal(get.headers.get('Cache-Control'),'no-store');assert.equal(get.headers.get('X-Frame-Options'),'DENY');
+ const head=await r.fetch(req('/api/agent-commerce','HEAD'));
+ assert.equal(head.status,200);assert.equal(await head.text(),'');
+ for(let i=2;i<180;i++)assert.equal((await r.fetch(req('/api/agent-commerce','HEAD'))).status,200);
+ const denied=await r.fetch(req('/api/agent-commerce/recommend','POST'));
+ assert.equal(denied.status,429);assert.equal(denied.headers.get('Retry-After'),'60');assert.deepEqual(await denied.json(),{error:'RATE_LIMIT'});
+ assert.equal(c.starts,0);assert.equal(c.timeoutSets,0);assert.equal(c.forward,0);assert.equal(s.puts,0);assert.equal(s.alarm,null);
+ clock+=60000;c.health=true;
+ assert.equal((await r.fetch(req('/api/agent-commerce/recommend','POST'))).status,200);
+ assert.equal(c.forward,1);assert.equal(c.timeoutSets,1);
 });

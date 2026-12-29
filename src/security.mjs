@@ -1,6 +1,7 @@
 import {randomBytes, scryptSync, timingSafeEqual, createHash} from 'node:crypto';
 import dns from 'node:dns/promises';
 import net from 'node:net';
+import {createCommerceAdmission,isCommerceRequest} from './commerce-edge.mjs';
 import {Agent, fetch as undiciFetch} from 'undici';
 
 export const id=()=>crypto.randomUUID();
@@ -136,15 +137,20 @@ export function publicFileKind(file){
 // Public file reads have independent budgets. Only real, startup-enumerated
 // static files qualify; no user-chosen suffix or route prefix bypasses API limits.
 export function throttle({now=Date.now,publicFiles=new Map()}={}){
- const slots=new Map();
+ const slots=new Map(),commerceAdmission=createCommerceAdmission(now);
  return (req,res,next)=>{
   const read=req.method==='GET'||req.method==='HEAD';
   const classified=read?publicFiles.get(req.path):undefined;
   // Exact session introspection has its own finite per-IP budget. It cannot consume write/operation capacity.
-  const commerce=(read&&req.path==='/api/agent-commerce')||(req.method==='POST'&&req.path==='/api/agent-commerce/recommend');
+  if(isCommerceRequest(req.method,req.path)){
+   const decision=commerceAdmission(req.ip);
+   if(decision.allowed)return next();
+   res.setHeader('Retry-After',String(decision.retryAfter));
+   return res.status(429).json({error:'RATE_LIMIT'});
+  }
   const registration=req.method==='POST'&&req.path==='/api/auth/register';
-  const kind=read&&req.path==='/api/me'?'identity':commerce?'commerce':registration?'registration':classified==='asset'||classified==='page'?classified:'operation';
-  const key=(req.ip||'unknown')+'|'+kind,time=now(),limit={asset:900,page:360,identity:120,commerce:180,registration:180,operation:180}[kind];
+  const kind=read&&req.path==='/api/me'?'identity':registration?'registration':classified==='asset'||classified==='page'?classified:'operation';
+  const key=(req.ip||'unknown')+'|'+kind,time=now(),limit={asset:900,page:360,identity:120,registration:180,operation:180}[kind];
   const previous=slots.get(key);
   const state=!previous||previous.expires<=time?{n:0,expires:time+60000}:previous;
   state.n++;slots.set(key,state);
