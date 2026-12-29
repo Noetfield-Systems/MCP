@@ -14,7 +14,7 @@ const bundle=await build({entryPoints:['cloudflare-runtime.mjs'],bundle:true,wri
 const options={modules:true,script:bundle.outputFiles[0].text,compatibilityDate:'2026-01-01',cf:false,durableObjects:{FOUNDRY:{className:'FoundryRuntime',useSQLite:true}},bindings:{FOUNDRY_EDGE_ACTIVE:'1'}};
 const mf=new Miniflare(options);
 try{
- const call=(path,method='GET',ip='203.0.113.10')=>mf.dispatchFetch('https://mcp.noetfield.com'+path,{method,headers:{'CF-Connecting-IP':ip}});
+ const call=(path,method='GET',ip='203.0.113.10')=>mf.dispatchFetch('https://mcp.noetfield.com'+path,{method,redirect:'manual',headers:{'CF-Connecting-IP':ip}});
  const discovery=await call('/server.json');assert.equal(discovery.status,200);assert.deepEqual(await discovery.json(),JSON.parse(readFileSync('server.json','utf8')));
  const redirect=await call('/.well-known/mcp/server.json');assert.equal(redirect.status,307);assert.equal(redirect.headers.get('Location'),'/server.json');
  const get=await call('/api/agent-commerce');assert.equal(get.status,200);assert.deepEqual(await get.json(),commercialOffers());
