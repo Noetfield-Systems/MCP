@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import {once} from 'node:events';
 import {readFileSync} from 'node:fs';
-import {buildServerCard,mountServerCardRoutes,SERVER_CARD_MEDIA_TYPE,SERVER_CARD_PATHS} from '../src/server-card.mjs';
+import {buildServerCard,mountServerCardRoutes,SERVER_CARD_MEDIA_TYPE,SERVER_CARD_PATHS,buildAICatalog,mountAICatalogRoute,AI_CATALOG_MEDIA_TYPE,AI_CATALOG_PATH} from '../src/server-card.mjs';
 import {MCP_PROTOCOL_VERSION,SERVER_VERSION} from '../src/version.mjs';
 
 const registryManifest=JSON.parse(readFileSync(new URL('../server.json',import.meta.url),'utf8'));
@@ -84,4 +84,42 @@ test('Server Card supports ETag revalidation, HEAD and CORS preflight',async()=>
 test('invalid protocol or non-HTTPS Registry source is rejected',()=>{
   assert.throws(()=>buildServerCard({...registryManifest,remotes:[{type:'streamable-http',url:'http://example.com/mcp'}]},MCP_PROTOCOL_VERSION),/INVALID_SERVER_CARD_REMOTE/);
   assert.throws(()=>buildServerCard(registryManifest,''),/INVALID_SERVER_CARD_SOURCE/);
+});
+
+test('well-known AI Catalog publishes one domain-anchored entry for the Server Card',()=>{
+  const catalog=buildAICatalog('https://mcp.noetfield.com/mcp/foundry/server-card');
+  assert.deepEqual(catalog,{
+    specVersion:'1.0',
+    entries:[{
+      identifier:'urn:air:mcp.noetfield.com:mcp:foundry',
+      type:SERVER_CARD_MEDIA_TYPE,
+      url:'https://mcp.noetfield.com/mcp/foundry/server-card',
+    }],
+  });
+  assert.throws(()=>buildAICatalog('http://mcp.noetfield.com/mcp/foundry/server-card'),/INVALID_AI_CATALOG_SERVER_CARD_URL/);
+  assert.throws(()=>buildAICatalog('https://evil.example/mcp/foundry/server-card'),/INVALID_AI_CATALOG_SERVER_CARD_URL/);
+});
+
+test('well-known AI Catalog serves the standard media type and cache validators',async()=>{
+  const catalog=buildAICatalog('https://mcp.noetfield.com/mcp/foundry/server-card');
+  const app=express();
+  mountAICatalogRoute(app,catalog);
+  const server=app.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const url='http://127.0.0.1:'+server.address().port+AI_CATALOG_PATH;
+  try{
+    const first=await fetch(url,{headers:{Accept:AI_CATALOG_MEDIA_TYPE}});
+    assert.equal(first.status,200);
+    assert.equal(first.headers.get('content-type'),AI_CATALOG_MEDIA_TYPE);
+    assert.equal(first.headers.get('cache-control'),'public, max-age=3600');
+    assert.equal(first.headers.get('access-control-allow-origin'),'*');
+    const etag=first.headers.get('etag');
+    assert.ok(etag);
+    assert.deepEqual(await first.json(),catalog);
+    const again=await fetch(url,{headers:{'If-None-Match':etag}});
+    assert.equal(again.status,304);
+  }finally{
+    server.closeAllConnections();
+    await new Promise((resolve)=>server.close(resolve));
+  }
 });
