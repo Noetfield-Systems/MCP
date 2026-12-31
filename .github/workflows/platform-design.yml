@@ -15,6 +15,11 @@ on:
         description: 'Exact already deployed source SHA'
         type: string
         default: ''
+concurrency:
+  group: mcp-platform-design-${{ github.ref }}
+  # Cancel superseded PR runs only; main/dispatch runs queue (one pending)
+  # so every landed commit keeps a verdict. (COST-INTELLIGENCE#7)
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:

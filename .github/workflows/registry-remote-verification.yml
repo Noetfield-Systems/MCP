@@ -5,6 +5,11 @@ on:
       - 'server.json'
       - 'scripts/verify-registry-remote.mjs'
       - '.github/workflows/registry-remote-verification.yml'
+concurrency:
+  group: mcp-registry-remote-verification-${{ github.ref }}
+  # Cancel superseded PR runs only; main/dispatch runs queue (one pending)
+  # so every landed commit keeps a verdict. (COST-INTELLIGENCE#7)
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:

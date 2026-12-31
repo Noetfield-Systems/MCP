@@ -10,6 +10,11 @@ on:
         description: 'Exact already deployed source SHA'
         type: string
         default: ''
+concurrency:
+  group: mcp-live-expansion
+  # Singleton queue, never cancel: production acceptance / release
+  # runs must not overlap or be killed mid-flight. (COST-INTELLIGENCE#7)
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:

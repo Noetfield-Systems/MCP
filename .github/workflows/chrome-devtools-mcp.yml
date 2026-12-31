@@ -18,6 +18,11 @@ on:
       - "docs/CHROME-DEVTOOLS-MCP.md"
       - ".github/workflows/chrome-devtools-mcp.yml"
   workflow_dispatch:
+concurrency:
+  group: mcp-chrome-devtools-mcp-${{ github.ref }}
+  # Cancel superseded PR runs only; main/dispatch runs queue (one pending)
+  # so every landed commit keeps a verdict. (COST-INTELLIGENCE#7)
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
