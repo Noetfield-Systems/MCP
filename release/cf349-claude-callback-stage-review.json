@@ -1,0 +1,41 @@
+{
+  "schema": "foundry.same-resource-release-review.v1",
+  "owner_repo": "Noetfield-Systems/MCP",
+  "base_deployed_source": "2a94badcfa7b7bc392d3fdcb51f6e2bbcf535273",
+  "candidate_source": "3c2a2a1d8899cc5d8748bf043908a4506fd23a21",
+  "changed_paths": [
+    "AGENTS.md",
+    "docs/AUTHENTICATED-AGENT-ACCESS.md",
+    "src/inbound-oauth.mjs",
+    "tests/inbound-oauth.test.mjs"
+  ],
+  "candidate_blob_pins": {
+    "AGENTS.md": "85852663dc6b43ce28a25cc67e6c66e7b67e63a6",
+    "docs/AUTHENTICATED-AGENT-ACCESS.md": "9c0969da283d59c7949271093725d794b0e6a733",
+    "src/inbound-oauth.mjs": "59b9b843898c60b3606167298a3ec3c9e0213f3c",
+    "tests/inbound-oauth.test.mjs": "eed84e97569ae3d90c2325b6fe6e0157a1d5319a",
+    "wrangler.json": "57e156812fb7766c88c090a54639c2b05fbcc5ab",
+    "Dockerfile": "baafdec5ca319409bf5301590b5a3f48555d1f7f",
+    "cloudflare-runtime.mjs": "4b14379143496f12051ae1a53599f739ad332fa1",
+    "scripts/neon-cutover.mjs": "5ad6a84f6b2963b1a21fb4d017c3278f8fce8b0a",
+    "package.json": "bba2ff0e8d8867b443aebba72aada4cecc0b78aa"
+  },
+  "scope": "Exact Claude remote MCP OAuth callback allowlist, not GitHub App broker (#297)",
+  "reviewed_existing": {
+    "worker": "mcp-foundry",
+    "domain": "mcp.noetfield.com",
+    "active_worker_version": "4d99bc59-6b09-42a8-9f84-d5252133b9f2",
+    "existing_foundry_durable_namespace": "ff5b41e3ed734afa8c25220af11e838e",
+    "existing_container_application": "ff5b41e3ed734afa8c25220af11e838e",
+    "historical_image_digest": "sha256:6872759097145ae8c2ee7a8bf5dde9b3ef95f7904120dcebba5a7a9068765203",
+    "registry_retention_verified": false,
+    "metadata_receipts": [
+      "https://github.com/Noetfield-Systems/sina_founder_os/actions/runs/52042730384",
+      "https://github.com/Noetfield-Systems/sina_founder_os/actions/runs/52042941839"
+    ]
+  },
+  "deployment_authorized": false,
+  "cloudflare_credential_used_in_review": false,
+  "retained_owner_broker_authority_required": true,
+  "production_data_or_runtime_call_allowed": false
+}

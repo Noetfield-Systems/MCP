@@ -1,0 +1,52 @@
+name: CF349 Claude callback immutable source-stage review (offline)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'release/cf349-claude-callback-stage-review.json'
+      - 'docs/CF349-CLAUDE-CALLBACK-SAME-RESOURCE-REVIEW.md'
+      - '.github/workflows/cf349-claude-callback-stage-review.yml'
+permissions:
+  contents: read
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact candidate source checkout and blob pins
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import fs from "node:fs";import assert from "node:assert/strict";import {execFileSync} from "node:child_process";
+          const m=JSON.parse(fs.readFileSync("release/cf349-claude-callback-stage-review.json","utf8"));
+          const git=(...args)=>execFileSync("git",args,{encoding:"utf8"}).trim();
+          assert.equal(m.deployment_authorized,false);assert.equal(m.candidate_source,"3c2a2a1d8899cc5d8748bf043908a4506fd23a21");
+          assert.equal(m.base_deployed_source,"2a94badcfa7b7bc392d3fdcb51f6e2bbcf535273");
+          assert.deepEqual(git("diff","--name-only",m.base_deployed_source,m.candidate_source).split("\n").sort(),[...m.changed_paths].sort());
+          for(const [p,sha] of Object.entries(m.candidate_blob_pins))assert.equal(git("rev-parse",m.candidate_source+":"+p),sha,p);
+          for(const p of ["wrangler.json","Dockerfile","cloudflare-runtime.mjs","scripts/neon-cutover.mjs","package.json"])assert.equal(git("rev-parse",m.base_deployed_source+":"+p),git("rev-parse",m.candidate_source+":"+p),p);
+          console.log("Exact source review verified; no deployment permission.");
+          JS
+          mkdir -p "$RUNNER_TEMP/foundry-candidate"
+          git archive --format=tar 3c2a2a1d8899cc5d8748bf043908a4506fd23a21 | tee >(sha256sum | sed 's/  -/  exact-source-archive/') | tar -xf - -C "$RUNNER_TEMP/foundry-candidate"
+      - name: Build exact candidate locally; never run or push image
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/foundry-candidate"
+          docker build --tag foundry-cf349-reviewed-local:3c2a2a1 .
+          docker image inspect foundry-cf349-reviewed-local:3c2a2a1 --format 'local_build_image_id={{.Id}} size_bytes={{.Size}}'
+      - name: Test exact source without production credentials or runtime
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/foundry-candidate"
+          npm install --no-audit --no-fund
+          node --test tests/inbound-oauth.test.mjs
+          npm run check
+          npm test
