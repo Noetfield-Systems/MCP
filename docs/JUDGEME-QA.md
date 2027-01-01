@@ -1,6 +1,6 @@
 # Judge.me × MCP Foundry — Read-only pilot QA checklist
 
-Status: **deployed transport verified; provider OAuth not configured**. Complimentary private pilot is the delivery objective. This is not a Judge.me approval, merchant connection receipt, or submission receipt.
+Status: **production transport and OAuth configuration verified; real merchant consent and provider QA remain unverified**. Complimentary private pilot is the delivery objective. This is not a Judge.me approval, merchant connection receipt, or submission receipt.
 
 ## Version and boundaries
 
@@ -12,7 +12,7 @@ Status: **deployed transport verified; provider OAuth not configured**. Complime
   2. judgeme_list_published_review_evidence(product_handle,limit=5,rating?)
 - No review creation, edits, moderation, archive, sync, emails, checkout or webhooks.
 - Existing PostgreSQL, accounts and Foundry API keys are reused. No new service is required.
-- The connector is available in code but remains inoperable until OAuth credentials and merchant consent are supplied.
+- The connector is deployed and runtime OAuth configuration is verified. A specific merchant must authorize it before provider tool calls can succeed. Do not recreate existing credentials.
 
 ## Provider clarification — 2026-11-30
 - OAuth bearer token resolves the authorized shop; no legacy query credentials.
@@ -25,8 +25,7 @@ Status: **deployed transport verified; provider OAuth not configured**. Complime
 1. Create a Shopify Development Store, install Judge.me and create products with identifiable handles.
 2. In the Judge.me developer app settings, register a callback URL:
    https://mcp-foundry-web-production.up.railway.app/api/integrations/judgeme/callback
-3. Set JUDGEME_CLIENT_ID and JUDGEME_CLIENT_SECRET only as runtime secrets.
-   Use the existing FOUNDRY_OAUTH_ENCRYPTION_KEY (64 hex characters) and set PUBLIC_URL to the exact HTTPS Foundry origin.
+3. Reuse the existing runtime JUDGEME_CLIENT_ID, JUDGEME_CLIENT_SECRET and FOUNDRY_OAUTH_ENCRYPTION_KEY. Their names and live configured=true are verified; do not rotate them or change PUBLIC_URL or provider callbacks as part of this QA.
 4. Open /judgeme.html when signed in to Foundry. Connect and explicitly authorize read_products and read_reviews.
 5. Create an owner API key using the existing Foundry account/key flow. Connect a compatible Streamable HTTP MCP client to https://mcp-foundry-web-production.up.railway.app/mcp/judgeme with Authorization: Bearer YOUR_FOUNDRY_KEY.
 6. Capture a **redacted** run receipt: provider store identifier, test product handle, run timestamp, MCP host and host version, tool name, result checksum or scalar count; never persist bearer tokens or raw PII.
@@ -58,7 +57,7 @@ Create at least these samples in a single development store:
 | T10 Privacy | No reviewer email, phone, IP, raw HTML or secret leaks | UNVERIFIED |
 | T11 Real MCP host | Tools listed and both invoked from named client | PARTIAL — official Node SDK listed both and invoked both; unconnected calls denied; provider success pending |
 | T12 Disconnect | Local credential removed; subsequent invocations denied | UNVERIFIED |
-| T13 Deployment | /healthz and /mcp/judgeme work at a deployed commit SHA | PASS — HTTPS transport/health at 9db731f; not provider acceptance |
+| T13 Deployment | /healthz and /mcp/judgeme work at a deployed commit SHA | PASS — live official SDK transport at 414ddff; not provider acceptance |
 | T14 Regression | Existing MCP Builder, published revisions and payment routes unaffected | PARTIAL — existing builder, scoped access, browser and other main workflows passed; payment-specific live check not established |
 
 Unit test fixtures validate known edge cases but do NOT count as real-provider acceptance evidence.
@@ -85,3 +84,11 @@ Official references:
 ## Complimentary delivery checkpoint — 2026-12-03 Vancouver
 
 Existing Railway service recovered under `noetfield-platform / mcp-foundry-web`, deployment `9c3922fc-6c10-4ebe-9cef-3df4e78955b1` SUCCESS at the commit above. [Main workflow](https://github.com/Noetfield-Systems/MCP/actions/runs/47239135123) succeeded. Runtime inspection confirmed PUBLIC_URL present; JUDGEME_CLIENT_ID, JUDGEME_CLIENT_SECRET and FOUNDRY_OAUTH_ENCRYPTION_KEY absent. The existing Shopify QA sample/control products remain DRAFT; store is trial, not partner-development, and Judge.me is not installed. No new service, paid plan, or checkout required for Foundry's existing free account; it supports two servers and ten tools under existing limits. Connector evidence retrieval is capped at 20 pages per collection and 10 returned excerpts; this is not a per-account daily call quota. Use individual accounts, merchant consent and owner-issued keys; no precreated/shared credentials. Offer complimentary access without payment or card, and complete actual merchant QA before sending a final delivery claim. Do not treat this as official approval.
+
+
+## Current acceptance delta — 2026-12-03 Vancouver / 2026-12-04 UTC
+
+- Existing Railway production deployment `152fbd4f-4540-47ce-a149-4b93b1fed1a3` SUCCESS at `414ddff22a09673b20bd8fdbbacf54e4d260a3d3`; Railway lists `mcp.noetfield.com` and the legacy hostname on the same service. Branded hostname public browser verification is separate.
+- Railway variable-name readback confirms all three Judge.me secrets present, plus PUBLIC_URL. No secret values exported or changed.
+- [Actual production SDK receipt](https://github.com/Noetfield-Systems/MCP/actions/runs/47271475200/job/144834848499) at the same commit reports `LIVE_FOUNDRY_BOUNDARY_NOT_PROVIDER_QA`, PASS, configured=true, connected=false for the disposable acceptance account, both tool schemas, unauthorized and unconnected call denial, activation link. This supersedes historical configured=false; it does not prove any real merchant connection or disprove the Founder's reported separate consent session.
+- Continue from the intended authorized merchant account, not an unrelated trial store. Obtain two successful provider-backed calls from a named external client, execute remaining T01–T14 scenarios, use existing KB draft, capture real 1–2 minute demo and submit the official review. No fresh infrastructure, account credential rotation, duplicate partner proposal or change to complimentary scope. Approval/co-marketing are later external outcomes. Existing commercial offers can proceed independently.
