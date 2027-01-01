@@ -53,6 +53,7 @@ import {nativeChatRouter,initNativeChat} from './native-chat.mjs';
 import {workspaceAssetsRouter,initWorkspaceAssets} from './workspace-assets.mjs';
 import {workspaceContextGrantOwned} from './workspace-context-read.mjs';
 import {MCP_PROTOCOL_VERSION,SERVER_VERSION} from './version.mjs';
+import {buildServerCard,mountServerCardRoutes,buildAICatalog,mountAICatalogRoute} from './server-card.mjs';
 
 const app=express(),port=Number(process.env.PORT||3000);
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../public');
@@ -95,6 +96,10 @@ function indexPublicFiles(dir,prefix=''){
 indexPublicFiles(ROOT);
 // The dynamic, cacheable discovery document is a public page, not an API operation.
 publicFiles.set('/llms.txt','page');
+// Public MCP discovery metadata is a cacheable document, not an API operation.
+publicFiles.set('/.well-known/mcp/server-card.json','page');
+publicFiles.set('/.well-known/ai-catalog.json','page');
+publicFiles.set('/mcp/foundry/server-card','page');
 app.use(throttle({publicFiles}));
 const j=(res,code,error)=>res.status(code).json({error});
 const string=(v,max=240)=>typeof v==='string'?v.trim().slice(0,max):'';
@@ -702,6 +707,10 @@ app.post('/api/billing/agents/workspace/:product/run',auth,async(req,res)=>{
 const officialRegistryManifest=JSON.parse(readFileSync(new URL('../server.json',import.meta.url),'utf8'));
 app.get('/server.json',(_req,res)=>res.json(officialRegistryManifest));
 app.get('/.well-known/mcp/server.json',(req,res)=>res.redirect(307,'/server.json'));
+const officialServerCard=buildServerCard(officialRegistryManifest,MCP_PROTOCOL_VERSION);
+mountServerCardRoutes(app,officialServerCard);
+const officialAICatalog=buildAICatalog('https://mcp.noetfield.com/mcp/foundry/server-card');
+mountAICatalogRoute(app,officialAICatalog);
 // Exact generated installation package from PLUGIN; no extra service or credentials.
 const pluginKit=compileIntegration(JSON.parse(readFileSync(new URL('./plugin-kit/capability.json',import.meta.url),'utf8')));
 app.get('/agent-kit',(_req,res)=>res.redirect(302,'/agent-kit/connect.html'));
