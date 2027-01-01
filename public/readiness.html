@@ -6,40 +6,7 @@
 <meta name="description" content="Evaluate how ready your API is for an AI agent integration. Get a 12-point launch checklist and an actionable path to a tested MCP endpoint.">
 <link rel="canonical" href="https://mcp.noetfield.com/readiness">
 <link rel="stylesheet" href="/growth.css?v=74"><link rel="stylesheet" href="/ui-system.css?v=74">
-<style>
-.rdy{max-width:1120px;margin:0 auto;padding:48px 24px 100px;color:var(--text,#e9f0f6)}
-.rdy h1{font-size:clamp(2.3rem,5vw,4.2rem);letter-spacing:-.052em;line-height:1.1;margin:.45em 0}
-.rdy h2{font-size:clamp(1.4rem,3vw,2.3rem);letter-spacing:-.035em;margin:0 0 12px}
-.rdy p,.rdy li{line-height:1.65;color:#b8c4d0}
-.rdy-intro{max-width:780px;margin:0 0 32px}
-.rdy-mark{font-size:.76rem;font-weight:750;color:#95b5cf;letter-spacing:.14em;text-transform:uppercase}
-.rdy-grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(280px,.9fr);gap:20px}
-.rdy-panel{background:#111c2a;border:1px solid #324150;border-radius:13px;padding:26px}
-.rdy-field{padding:17px 0;border-bottom:1px solid #2c3b4b}
-.rdy-field:last-child{border:0}
-.rdy-field fieldset{border:0;padding:0;margin:0;min-width:0}
-.rdy-field legend{color:#eef2f6;font-weight:650;margin-bottom:11px;font-size:1rem}
-.rdy-radio{display:grid;gap:8px}
-.rdy-radio label{display:flex;align-items:flex-start;gap:9px;color:#c7d3df;font-size:.94rem;cursor:pointer;line-height:1.4}
-.rdy-radio input{accent-color:#78a9cb;flex-shrink:0;margin-top:4px}
-.rdy-sub{font-size:.85rem;color:#a1b2c2}
-.rdy-button{display:inline-flex;align-items:center;justify-content:center;border:1px solid #709dbf;background:#c5deee;color:#0b1520;border-radius:7px;font:inherit;font-weight:700;padding:12px 17px;text-decoration:none;cursor:pointer;margin:8px 9px 8px 0}
-.rdy-button.secondary{background:transparent;color:#d1e4f2;border-color:#50677a}
-.rdy-button:focus-visible,.rdy input:focus-visible{outline:3px solid #7cbbec;outline-offset:3px}
-.rdy-result{border-left:3px solid #8ab3d0;padding:5px 0 5px 16px;margin:18px 0}
-.rdy-status{min-height:25px}
-.rdy-panel input[type=text],.rdy-panel input[type=email],.rdy-panel input[type=url]{font:inherit;background:#0d1621;color:#f2f5f7;border:1px solid #536575;border-radius:6px;min-width:0;width:100%;box-sizing:border-box;padding:12px;margin:5px 0 15px}
-.rdy-consent{display:flex;gap:9px;align-items:flex-start;margin:11px 0;color:#d4dde5;font-size:.86rem}
-.rdy-consent input{margin-top:4px;accent-color:#8ab3d0}
-.rdy-steps{padding-left:24px;columns:2;column-gap:32px}
-.rdy-steps li{break-inside:avoid;padding:2px 0 9px}
-.rdy-foot{font-size:.88rem;margin-top:13px}
-@media(max-width:760px){.rdy{padding:28px 17px 65px}.rdy-grid{grid-template-columns:1fr}.rdy-panel{padding:19px}.rdy-steps{columns:1}}
-@media print{header,footer,.rdy-assessment,.rdy-actions,.rdy-contact,.rdy-no-print{display:none!important}
- body,.growth-body,.rdy{background:#fff!important;color:#151b21!important}
- .rdy-grid{display:block}.rdy-panel{background:#fff!important;color:#151b21!important;border:0;padding:0}
- .rdy-steps li,.rdy p{color:#111!important}.rdy{padding:0}.rdy h1{font-size:28pt}}
-</style><link rel="stylesheet" href="/foundry-shell.css?v=16"><script src="/foundry-shell.js?v=16"></script></head><body class="growth-body">
+<link rel="stylesheet" href="/foundry-shell.css?v=16"><script src="/foundry-shell.js?v=16"></script><link rel="stylesheet" href="/csp.css"></head><body class="growth-body">
 <a href="#main" class="skip-link">Skip to content</a>
 <header class="nav foundry-nav">
 <a href="/" class="foundry-brand" aria-label="MCP Foundry home"><span class="foundry-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>MCP <b>Foundry</b></span></a>
@@ -101,14 +68,14 @@
 <label for="rdy-website">Your API/company website (optional)</label><input id="rdy-website" type="url" name="website" maxlength="300" placeholder="https://example.com">
 <div class="rdy-consent"><input type="checkbox" id="rdy-accept" name="contact_consent" required><label for="rdy-accept">I request a reply about my API integration and agree to be contacted for this enquiry.</label></div>
 <div class="rdy-consent"><input type="checkbox" id="rdy-marketing" name="marketing_consent"><label for="rdy-marketing">Optional: Send me occasional MCP Foundry product updates.</label></div>
-<input name="nickname" type="text" aria-hidden="true" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px">
+<input class="csp-s47" name="nickname" type="text" aria-hidden="true" tabindex="-1" autocomplete="off">
 <button type="submit" class="rdy-button" id="rdy-submit">Request a scoped review</button>
 <p role="status" aria-live="polite" id="rdy-feedback" class="rdy-status"></p>
 <p class="rdy-foot">A request is not a booking, accepted order, guaranteed response time or completed payment. <a href="/privacy">Privacy notice</a>.</p>
 </form>
 </aside>
 </div>
-<section class="rdy-panel" style="margin-top:22px" aria-labelledby="checklist-heading">
+<section class="rdy-panel csp-s36" aria-labelledby="checklist-heading">
 <div class="rdy-mark">Actionable download · No email gate</div><h2 id="checklist-heading">12-point API-to-Agent launch checklist</h2>
 <p>Use this with your engineering lead or vendor. Select Print / Save as PDF to keep a portable copy.</p>
 <ol class="rdy-steps">

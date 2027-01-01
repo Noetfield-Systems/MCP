@@ -10,6 +10,10 @@ test('hosted operational assets and native effect declaration',()=>{
  assert.ok(m.operations.some(x=>x.effect==='write'&&x.conformance==='native_only'));
  assert.equal(m.connection.upstreamOAuth.configuration,'not_configured_observed');
  assert.ok(files['opencode-private.json']);
+ assert.ok(files['connect.css']);
+ assert.ok(files['connect.html'].includes('href="connect.css"'));
+ assert.ok(!files['connect.html'].includes('<style'));
+ assert.ok(!files['connect.html'].includes(' style='));
  const s=readFileSync(new URL('../src/server.mjs',import.meta.url),'utf8');
  assert.match(s,/app.get\('\/agent-kit\/operational\/:file'/);
  assert.match(s,/app.get\('\/agent-kit\/:file'/);

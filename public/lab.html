@@ -3,9 +3,9 @@
 <meta name="theme-color" content="#0b1121"><meta name="description" content="Run bounded real API tests, detect schema contract drift and inspect saved receipts on your owned MCP servers.">
 <title>Test Lab &amp; Contract Watch — MCP Foundry</title>
 <link rel="stylesheet" href="/style.css?v=74"><link rel="stylesheet" href="/premium.css?v=74"><link rel="stylesheet" href="/ui-system.css?v=74"><link rel="stylesheet" href="/lab.css?v=74">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<script src="/lab.js?v=2" defer></script><script src="/site-shell.js" defer></script><link rel="stylesheet" href="/foundry-shell.css?v=16"><script src="/foundry-shell.js?v=16"></script></head>
+
+
+<script src="/lab.js?v=2" defer></script><script src="/site-shell.js" defer></script><link rel="stylesheet" href="/foundry-shell.css?v=16"><script src="/foundry-shell.js?v=16"></script><link rel="stylesheet" href="/csp.css"></head>
 <body class="launch-page"><a class="skip-link" href="#main">Skip to content</a>
 <header class="nav foundry-nav">
  <a href="/" class="foundry-brand" aria-label="MCP Foundry home"><span class="foundry-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>MCP <b>Foundry</b></span></a>
@@ -18,7 +18,7 @@
 <div class="launch-grid">
 <section class="launch-panel wide" aria-labelledby="lab-title"><div class="launch-kicker">Owner / API Test Lab</div><h2 id="lab-title">Your existing servers</h2><p>Sign in to Foundry Studio, then load a server. A live GET uses the existing host and credential protections. Checks cannot modify upstream data.</p>
 <div class="launch-actions"><button class="launch-button" type="button" id="load-servers">Load my servers</button><a class="launch-link" href="/#studio">Studio account &amp; builder</a></div>
-<div class="launch-fields" style="margin-top:18px"><label class="launch-field">Your server<select id="owner-server"><option value="">Load your servers first</option></select></label><button class="launch-button alt" type="button" id="reload-owner" disabled>Refresh evidence</button></div>
+<div class="launch-fields csp-s19"><label class="launch-field">Your server<select id="owner-server"><option value="">Load your servers first</option></select></label><button class="launch-button alt" type="button" id="reload-owner" disabled>Refresh evidence</button></div>
 <p class="launch-feedback" id="owner-feedback" role="status" aria-live="polite"></p>
 <div class="launch-result" id="owner-report">No owned server selected.</div>
 <div id="tool-lab" class="launch-tools"></div>
@@ -29,7 +29,7 @@
 <div id="drift-output" class="launch-result">Select a server to inspect recent changes.</div></section>
 <section class="launch-panel"><div class="launch-kicker">Distribution / customer trust</div><h2>Share what is actually published.</h2><p>The published Passport and client setup page show real versioned definitions without exposing upstream URLs or bearer tokens. Copying a link is never counted as a real installation.</p><button type="button" class="launch-button alt" id="export-owner-passport" disabled>Export owner Integration Passport 2.0</button><p class="launch-small">Includes version-bound evidence, expiry and contract-watch status. Private report; share only with authorized recipients.</p><div id="distribution-output" class="launch-result">Select a public, published server for installation links.</div></section>
 </div><p class="launch-footnote">This is an owner-initiated source test, not a scheduled uptime monitor, external MCP host certification, partner approval or real-customer usage receipt. See <a class="launch-link" href="/developers">developer documentation</a>.</p>
-<section class="launch-panel" aria-labelledby="source-spec-title" style="max-width:1120px;margin:30px auto">
+<section class="launch-panel csp-s20" aria-labelledby="source-spec-title">
   <div class="launch-kicker">PUBLIC OPENAPI SOURCE WATCH · OWNER-INITIATED</div>
   <h2 id="source-spec-title">Compare a public API contract before your MCP breaks.</h2>
   <p>Pin an unauthenticated public OpenAPI document and compare later GET-operation signatures against that pinned baseline. This complements the response-structure checks above. It does not run on a schedule, repair tools automatically or access credentialed specs.</p>
@@ -47,7 +47,7 @@
   <button id="spec-watch-import" type="button" class="launch-button alt" disabled>Import selected into editable draft</button>
   <p class="launch-small">Public HTTPS only; URLs with embedded credentials, query strings or fragments are rejected. Suggested rankings are deterministic heuristics, not evidence of customer demand or provider approval.</p>
 </section>
-<section class="launch-panel" aria-labelledby="repair-title" style="max-width:1120px;margin:24px auto">
+<section class="launch-panel csp-s21" aria-labelledby="repair-title">
  <div class="launch-kicker">SELF-HEALING / NO AUTOMATIC PUBLICATION</div>
  <h2 id="repair-title">Prepare a safe repair draft.</h2>
  <p>Compare this server's draft GET tools with the latest pinned public OpenAPI source. Review specific change proposals, then explicitly apply up to five selected corrections to your editable draft. The live published revision stays unchanged until you run real source tests and choose Publish.</p>

@@ -6,6 +6,7 @@ import {spawnSync} from 'node:child_process';
 import {registerHooks} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import {resolve} from 'node:path';
+import {SECURITY_HEADERS} from '../src/security-headers.mjs';
 registerHooks({resolve(specifier,context,next){if(specifier==='cloudflare:workers')return{url:'data:text/javascript,export class DurableObject{constructor(ctx,env){this.ctx=ctx;this.env=env}}',shortCircuit:true};return next(specifier,context);}});
 const {FoundryRuntime,default:worker}=await import('../cloudflare-runtime.mjs');
 const oldPath=process.env.FOUNDRY_OLD_SOURCE;
@@ -58,7 +59,12 @@ const setup=(Ctor,outer,running)=>{
 const sleeping=setup(FoundryRuntime,worker,false),active=setup(FoundryRuntime,worker,true),baseline=setup(OldRuntime,oldWorker,true);
 const oldCommerce=await baseline.call('/api/agent-commerce');assert.equal(oldCommerce.status,200);const expected=await oldCommerce.json();
 const edgeCommerce=await sleeping.call('/api/agent-commerce');assert.equal(edgeCommerce.status,200);assert.deepEqual(await edgeCommerce.json(),expected);
-for(const header of ['content-type','cache-control','x-content-type-options','content-security-policy','referrer-policy','x-frame-options'])assert.equal(edgeCommerce.headers.get(header),oldCommerce.headers.get(header),header);
+// Application semantics and stable transport headers remain compatible. The
+// security headers intentionally differ: the Worker edge now enforces the
+// hardened shared policy even while the upstream image is still old.
+for(const header of ['content-type','cache-control','x-content-type-options','referrer-policy','x-frame-options'])assert.equal(edgeCommerce.headers.get(header),oldCommerce.headers.get(header),header);
+for(const [name,value] of Object.entries(SECURITY_HEADERS))assert.equal(edgeCommerce.headers.get(name.toLowerCase()),value,name);
+assert.notEqual(edgeCommerce.headers.get('content-security-policy'),oldCommerce.headers.get('content-security-policy'),'edge hardening must override the old image CSP');
 const oldHead=await baseline.call('/api/agent-commerce','HEAD'),newHead=await sleeping.call('/api/agent-commerce','HEAD');assert.equal(newHead.status,oldHead.status);assert.equal(await newHead.text(),'');
 assert.equal((await sleeping.call('/server.json')).status,200);assert.equal((await sleeping.call('/.well-known/mcp/server.json')).status,307);assert.equal((await sleeping.call('/healthz')).headers.get('X-Foundry-Availability'),'asleep');
 assert.equal(sleeping.c.starts,0);assert.equal(sleeping.c.forwarded,0);assert.equal(sleeping.c.timeoutSets,0);assert.equal(sleeping.storage.writes,0);assert.equal(sleeping.storage.alarm,null);
@@ -76,4 +82,4 @@ const recommend=await parity('/api/agent-commerce/recommend','POST',{'content-ty
 assert.equal(recommend.status,200);assert.equal(recommend.data.route,'public-api-quickstart');
 assert.equal((await parity('/api/agent-commerce/recommend','POST',{'content-type':'application/json'},{})).status,400);
 assert.equal(active.c.starts,0);assert.equal(active.storage.alarm,null);
-console.log(JSON.stringify({oldImageSourceRebuilt:true,oldSource:'1545ea0bbe1ff30ee6b1d5322889a933e872c612',networkNone:true,passiveNoStartNoForwardNoTimeoutNoWrite:true,ownerAuthenticatedReadParity:true,expiredOwnerDenied:true,spoofedEdgeKeyOverridden:true,statusParity:true,recommendationParity:true,recoveryNotClaimed:true,production:false,providerCall:false}));
+console.log(JSON.stringify({oldImageSourceRebuilt:true,oldSource:'1545ea0bbe1ff30ee6b1d5322889a933e872c612',networkNone:true,passiveNoStartNoForwardNoTimeoutNoWrite:true,ownerAuthenticatedReadParity:true,expiredOwnerDenied:true,spoofedEdgeKeyOverridden:true,statusParity:true,recommendationParity:true,securityHeadersIntentionallyHardened:true,recoveryNotClaimed:true,production:false,providerCall:false}));

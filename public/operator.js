@@ -33,7 +33,8 @@ function displayFunnel(f){
     ['Submitted an implementation enquiry',f.scoped_pilot_enquiries]
   ];
   const max=Math.max(1,...points.map(item=>Number(item[1])||0));
-  $('#operator-funnel').innerHTML='<div class="funnel-grid">'+points.map(([name,count])=>'<div class="funnel-item"><div class="funnel-heading"><strong>'+escapeHtml(name)+'</strong><b>'+escapeHtml(count)+'</b></div><div class="funnel-track"><span style="width:'+Math.max(0,Math.min(100,Math.round((Number(count)||0)/max*100)))+'%"></span></div></div>').join('')+'</div><p class="hint">Rolling 30-day distinct account events; stages are not a linear cohort. Tool calls represent real upstream executions, not unique buyers. Revenue is not inferred from enquiry counts.</p>';
+  const funnelEl=$('#operator-funnel');funnelEl.innerHTML='<div class="funnel-grid">'+points.map(([name,count])=>'<div class="funnel-item"><div class="funnel-heading"><strong>'+escapeHtml(name)+'</strong><b>'+escapeHtml(count)+'</b></div><div class="funnel-track"><span class="funnel-fill" data-width="'+Math.max(0,Math.min(100,Math.round((Number(count)||0)/max*100)))+'"></span></div></div>').join('')+'</div><p class="hint">Rolling 30-day distinct account events; stages are not a linear cohort. Tool calls represent real upstream executions, not unique buyers. Revenue is not inferred from enquiry counts.</p>';
+  funnelEl.querySelectorAll('.funnel-fill').forEach(el=>{el.style.width=el.dataset.width+'%';});
 }
 function displayLeads(leads){
  const tbody=$('#operator-leads');
@@ -56,8 +57,9 @@ function displayOpportunities(people,counts){
  const labels={api_business:'API businesses',web3_builder:'Web3 builders',agency_partner:'Agencies',
   developer_contributor:'Developers',community_distribution:'Communities',strategic_partner:'Strategic'};
  $('#opportunity-track-counts').innerHTML='<div class="funnel-grid">'+
-  Object.entries(labels).map(([track,label])=>'<div class="funnel-item"><div class="funnel-heading"><strong>'+escapeHtml(label)+'</strong><b>'+escapeHtml(byTrack[track]||0)+'</b></div><div class="funnel-track"><span style="width:'+Math.min(100,Math.round(100*(byTrack[track]||0)/Math.max(1,total)))+'%"></span></div></div>').join('')+
+  Object.entries(labels).map(([track,label])=>'<div class="funnel-item"><div class="funnel-heading"><strong>'+escapeHtml(label)+'</strong><b>'+escapeHtml(byTrack[track]||0)+'</b></div><div class="funnel-track"><span class="funnel-fill" data-width="'+Math.min(100,Math.round(100*(byTrack[track]||0)/Math.max(1,total)))+'"></span></div></div>').join('')+
   '</div><p class="hint">'+total+' stored proposal(s), not accepted partnerships, unique people, signed contracts or paid orders.</p>';
+  document.querySelectorAll('#opportunity-track-counts .funnel-fill').forEach(el=>{el.style.width=el.dataset.width+'%';});
  $('#operator-opportunities').innerHTML=people.length?people.map(p=>{
   const received=new Date(p.created_at).toLocaleDateString('en-CA',{year:'numeric',month:'short',day:'numeric'});
   const email=encodeURIComponent(p.email);
@@ -147,7 +149,7 @@ function displayInvestorEvidence(e){
   ': '+escapeHtml(o.order_count)+' recorded order(s), '+escapeHtml(o.recorded_amount_minor_units)+' minor units</li>').join('')+'</ul>':
   '<p>No order status records exist.</p>';
  $('#operator-evidence').innerHTML=html+
-  '<div style="margin:16px 0"><strong>Order status (not processor reconciliation)</strong>'+orders+'</div>'+
+  '<div class="csp-op-margin"><strong>Order status (not processor reconciliation)</strong>'+orders+'</div>'+
   '<p class="hint">Evidence tier: '+escapeHtml(e.evidence_tier)+' · '+escapeHtml(e.period)+
   '. Processor-reconciled revenue: unavailable. Gross margin: unavailable.</p>'+
   '<p class="hint">'+e.important_boundaries.map(escapeHtml).join(' ')+'</p>';
