@@ -11,6 +11,11 @@ on:
       - 'src/native-workflows.mjs'
       - 'scripts/workflow-process-recovery.mjs'
       - '.github/workflows/workflow-process-recovery.yml'
+concurrency:
+  group: mcp-workflow-process-recovery-${{ github.ref }}
+  # Cancel superseded PR runs only; main/dispatch runs queue (one pending)
+  # so every landed commit keeps a verdict. (COST-INTELLIGENCE#7)
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:

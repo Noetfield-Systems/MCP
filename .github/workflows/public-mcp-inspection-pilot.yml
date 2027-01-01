@@ -7,6 +7,11 @@ on:
       - 'src/external-mcp.mjs'
       - '.github/workflows/public-mcp-inspection-pilot.yml'
   workflow_dispatch:
+concurrency:
+  group: mcp-public-mcp-inspection-pilot-${{ github.ref }}
+  # Cancel superseded PR runs only; main/dispatch runs queue (one pending)
+  # so every landed commit keeps a verdict. (COST-INTELLIGENCE#7)
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
