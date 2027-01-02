@@ -3,3 +3,7 @@ Before any architecture, infrastructure, runtime, deployment, provisioning, host
 
 ## Cross-system ecosystem navigation
 Consult [Noetfield ECOSYSTEM-ATLAS](https://github.com/Noetfield-Systems/ECOSYSTEM-ATLAS) for cross-system topology, data-authority and integration relationships. It is a navigation projection only; this repository's local source contract and Founder/Engineering authority precedence remain unchanged. See docs/atlas/ECOSYSTEM-ATLAS-ROUTE.md.
+
+
+## Universal access boundary
+Before changing MCP auth, OAuth, provider adapters, credentials, tool selection or service bindings, read docs/NCSP-ACCESS-BOUNDARY.md and INTEGRATION-STANDARDS doc 35. Keep inbound client auth, outbound provider auth, NCSP grants, tool allowlists and Runtime permits separate. Do not claim NCSP integration until source implementation and live E2E evidence exist. Never expose raw upstream credentials in MCP tool output, prompt, logs, traces or artifacts.

@@ -121,3 +121,7 @@ npm run dev
 - Source: [Noetfield-Systems/MCP](https://github.com/Noetfield-Systems/MCP)
 - Public MCP endpoint: `https://mcp.noetfield.com/mcp/foundry`
 - Authenticated OAuth resource: `https://mcp.noetfield.com/mcp/authorized`
+
+
+## Universal access boundary
+See [NCSP access boundary and credential contract](docs/NCSP-ACCESS-BOUNDARY.md) and the [normative Integration Standards doc 35](https://github.com/Noetfield-Systems/INTEGRATION-STANDARDS/blob/main/docs/35-UNIVERSAL-ACCESS-AND-CAPABILITY-ARCHITECTURE.md). Foundry owns MCP authentication, tool selection and provider adapters; NCSP owns credential custody/grants after commissioning; Runway owns job execution. Existing Foundry authentication is not proof of NCSP integration.
